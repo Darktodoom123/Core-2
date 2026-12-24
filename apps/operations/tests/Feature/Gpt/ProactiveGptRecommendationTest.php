@@ -11,8 +11,8 @@ use App\Platform\Gpt\Actions\RetryGptRecommendation;
 use App\Platform\Gpt\Jobs\GenerateGptRecommendationJob;
 use App\Platform\Gpt\Jobs\SweepProactiveGptRecommendationsJob;
 use App\Platform\Gpt\Models\GptRecommendation;
-use App\Platform\Gpt\Services\BoundedContextBuilder;
 use App\Platform\Gpt\Services\OpenAiClientWrapper;
+use App\Platform\Gpt\ViewModels\GptWorkspaceViewModel;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -134,15 +135,11 @@ test('healthy allocation is quiet but resource conflicts automatically generate 
         'asset' => $asset->update(['status' => AssetStatus::Unavailable]),
         'personnel' => $operator->personnelProfile()->update(['availability_status' => 'on_leave']),
         'rejection' => $this->dispatch->personnelAssignments()->update(['response_status' => 'rejected']),
-        'active_asset' => (function () use ($asset): void {
-            $this->dispatch->update(['status' => DispatchStatus::Working]);
-            $asset->update(['status' => AssetStatus::Unavailable]);
-        })(),
     };
     sweepProactiveRecommendations();
     expect(GptRecommendation::query()->count())->toBe(1)
         ->and($this->dispatch->assetAssignments()->count())->toBe(1);
-})->with(['asset', 'personnel', 'rejection', 'active_asset']);
+})->with(['asset', 'personnel', 'rejection']);
 
 test('resource availability changes refresh suggestions and expired failures allow explicit retry', function (): void {
     sweepProactiveRecommendations();
@@ -160,7 +157,6 @@ test('resource availability changes refresh suggestions and expired failures all
 test('automatic worker rechecks context and authority before spending a provider request', function (string $condition): void {
     sweepProactiveRecommendations();
     $recommendation = GptRecommendation::query()->firstOrFail();
-    $context = app(BoundedContextBuilder::class)->buildForDispatchJob($this->dispatch);
     match ($condition) {
         'access' => $this->owner->syncRoles([RoleName::CraneOperator->value]),
         'inactive' => $this->owner->forceFill(['is_active' => false])->save(),
@@ -169,7 +165,7 @@ test('automatic worker rechecks context and authority before spending a provider
         'completed' => $this->dispatch->update(['status' => DispatchStatus::Completed]),
         'resolved' => proactiveAllocation($this->dispatch, $this->owner),
     };
-    app()->call([new GenerateGptRecommendationJob($recommendation->id, $context['context'], true), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($recommendation->id, true), 'handle']);
     expect(OpenAiClientWrapper::recordedRequests())->toBeEmpty()
         ->and($recommendation->fresh()->status->value)->toBe('failed');
 })->with(['access', 'inactive', 'circuit', 'context', 'completed', 'resolved']);
@@ -178,8 +174,7 @@ test('automatic worker finishes with a workspace notification and still awaits h
     sweepProactiveRecommendations();
     Event::fake([WorkspaceUpdated::class]);
     $recommendation = GptRecommendation::query()->firstOrFail();
-    $context = app(BoundedContextBuilder::class)->buildForDispatchJob($this->dispatch);
-    app()->call([new GenerateGptRecommendationJob($recommendation->id, $context['context'], true), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($recommendation->id, true), 'handle']);
     expect($recommendation->fresh()->status->value)->toBe('pending_review')
         ->and($this->dispatch->assetAssignments()->count())->toBe(0)
         ->and($this->dispatch->personnelAssignments()->count())->toBe(0);
@@ -239,7 +234,8 @@ test('canonical mandatory slots trigger suggestions even with existing healthy l
     ]);
     sweepProactiveRecommendations();
     expect(GptRecommendation::query()->count())->toBe(1);
-    Queue::assertPushed(GenerateGptRecommendationJob::class, fn (GenerateGptRecommendationJob $job): bool => $job->boundedContext['plan_requirements']['mandatory_assignments'][0]['assignment_type'] === 'crane_operator');
+    app()->call([new GenerateGptRecommendationJob(GptRecommendation::query()->sole()->id, true), 'handle']);
+    expect(OpenAiClientWrapper::recordedRequests()[0]['context']['plan_requirements']['mandatory_assignments'][0]['assignment_type'])->toBe('crane_operator');
 });
 
 test('a failed job does not prevent other dispatches receiving suggestions', function (): void {
@@ -250,4 +246,54 @@ test('a failed job does not prevent other dispatches receiving suggestions', fun
     Bus::partialMock()->shouldReceive('dispatch')->once()->andReturnNull();
     sweepProactiveRecommendations();
     expect(GptRecommendation::query()->where('subject_id', $second->id)->exists())->toBeTrue();
+});
+
+test('stuck processing recommendation past 180s is retryable, allowed by policy, and transitioned to failed on retry or regenerate', function (): void {
+    sweepProactiveRecommendations();
+    $stuck = GptRecommendation::query()->firstOrFail();
+    $stuck->forceFill([
+        'status' => 'processing',
+        'updated_at' => now()->subSeconds(181),
+    ])->saveQuietly();
+
+    $vmRow = GptWorkspaceViewModel::gptRecommendations(collect([$stuck->fresh()]))[0];
+
+    expect($stuck->fresh()->isStuckPending())->toBeTrue()
+        ->and($vmRow['is_retryable'])->toBeTrue()
+        ->and(Gate::forUser($this->owner)->allows('retry', $stuck->fresh()))->toBeTrue();
+
+    $retry = app(RetryGptRecommendation::class)->handle($this->owner, $stuck->fresh());
+
+    expect($retry->id)->not->toBe($stuck->id)
+        ->and($retry->retry_of_id)->toBe($stuck->id)
+        ->and($stuck->fresh()->status->value)->toBe('failed')
+        ->and($stuck->fresh()->error_message)->toBe('Previous suggestion timed out before completing.');
+
+    // Also verify direct GenerateGptRecommendation replaces a stuck draft/processing row.
+    $retry->forceFill([
+        'status' => 'draft',
+        'updated_at' => now()->subSeconds(181),
+    ])->saveQuietly();
+    $fresh = app(GenerateGptRecommendation::class)->handle($this->owner, $this->dispatch);
+
+    expect($fresh->id)->not->toBe($retry->id)
+        ->and($retry->fresh()->status->value)->toBe('failed')
+        ->and($retry->fresh()->error_message)->toBe('Previous suggestion timed out before completing.');
+});
+
+test('fresh non-stuck processing recommendation is not marked retryable and still coalesces', function (): void {
+    sweepProactiveRecommendations();
+    $active = GptRecommendation::query()->firstOrFail();
+    $active->forceFill([
+        'status' => 'processing',
+        'updated_at' => now()->subSeconds(30),
+    ])->saveQuietly();
+
+    $vmRow = GptWorkspaceViewModel::gptRecommendations(collect([$active->fresh()]))[0];
+    $reused = app(GenerateGptRecommendation::class)->handle($this->owner, $this->dispatch);
+
+    expect($active->fresh()->isStuckPending())->toBeFalse()
+        ->and($vmRow['is_retryable'])->toBeFalse()
+        ->and(Gate::forUser($this->owner)->allows('retry', $active->fresh()))->toBeFalse()
+        ->and($reused->id)->toBe($active->id);
 });

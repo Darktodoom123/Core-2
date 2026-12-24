@@ -20,7 +20,7 @@ final class DispatchDeskIncomingQuery
     /**
      * @param  'all'|'service'|'rental'  $type
      * @return array{
-     *     items: list<array{key: string, mode: 'service'|'rental', sourceLabel: string, reference: string, client: string, detail: string, status: string, sourceId: int, hasEvidence?: bool, evidenceSignee?: string|null}>,
+     *     items: list<array{key: string, mode: 'service'|'rental', sourceLabel: string, reference: string, client: string, detail: string, status: string, sourceId: int, dispatch_jobs_count?: int, hasEvidence?: bool, evidenceSignee?: string|null}>,
      *     service_requests: list<array<string, mixed>>,
      *     rental_handoffs: list<array<string, mixed>>,
      *     total: int,
@@ -36,12 +36,13 @@ final class DispatchDeskIncomingQuery
         ?int $focusServiceRequestId = null,
         string $type = 'all',
         ?string $search = null,
+        bool $includeDispatched = false,
     ): array {
         $unfilteredCounts = $this->counts($user);
-        $sources = $this->sourceQueries($user, $type, $search);
+        $sources = $this->sourceQueries($user, $type, $search, $includeDispatched);
         $union = $this->union($sources);
         $base = DB::query()->fromSub($union, 'incoming_handoffs');
-        $total = ($type === 'all' && ($search === null || trim($search) === ''))
+        $total = ($type === 'all' && ($search === null || trim($search) === '') && ! $includeDispatched)
             ? $unfilteredCounts['total']
             : (int) (clone $base)->count();
         $lastPage = max(1, (int) ceil($total / self::PER_PAGE));
@@ -63,7 +64,7 @@ final class DispatchDeskIncomingQuery
 
         $serviceIds = $idsBySource->get('service', []);
         $serviceRequests = $this->serviceRequests($serviceIds);
-        $unfilteredServiceQuery = $this->sourceQueries($user)['service'] ?? null;
+        $unfilteredServiceQuery = $this->sourceQueries($user, includeDispatched: $includeDispatched)['service'] ?? null;
         if ($focusServiceRequestId !== null && $unfilteredServiceQuery !== null && ! in_array($focusServiceRequestId, $serviceIds, true)) {
             $focusExists = (clone $unfilteredServiceQuery)
                 ->where('incoming.id', $focusServiceRequestId)
@@ -127,7 +128,7 @@ final class DispatchDeskIncomingQuery
      * @param  'all'|'service'|'rental'  $type
      * @return array<string, Builder>
      */
-    private function sourceQueries(User $user, string $type = 'all', ?string $search = null): array
+    private function sourceQueries(User $user, string $type = 'all', ?string $search = null, bool $includeDispatched = false): array
     {
         if (! $user->can(PermissionName::DispatchCreate->value)) {
             return [];
@@ -145,11 +146,11 @@ final class DispatchDeskIncomingQuery
                 ->whereNull('client.deleted_at')
                 ->whereNull('incoming.deleted_at')
                 ->whereIn('incoming.status', ['submitted', 'dispatching'])
-                ->whereNotExists(static fn (Builder $jobs) => $jobs
+                ->when(! $includeDispatched, static fn (Builder $query) => $query->whereNotExists(static fn (Builder $jobs) => $jobs
                     ->selectRaw('1')
                     ->from('dispatch_jobs')
                     ->whereColumn('dispatch_jobs.service_request_id', 'incoming.id')
-                    ->whereNull('dispatch_jobs.deleted_at'))
+                    ->whereNull('dispatch_jobs.deleted_at')))
                 ->selectRaw(
                     "'service' as source_type, incoming.id, incoming.created_at, ".
                     "CASE incoming.priority WHEN 'emergency' THEN 1 WHEN 'priority' THEN 2 ELSE 3 END as priority_rank, ".
@@ -259,7 +260,7 @@ final class DispatchDeskIncomingQuery
     }
 
     /** @param array<string, mixed>|null $request
-     * @return array{key: string, mode: 'service', sourceLabel: string, reference: string, client: string, detail: string, status: string, sourceId: int}|null
+     * @return array{key: string, mode: 'service', sourceLabel: string, reference: string, client: string, detail: string, status: string, sourceId: int, dispatch_jobs_count?: int}|null
      */
     private function serviceItem(?array $request): ?array
     {
@@ -276,6 +277,7 @@ final class DispatchDeskIncomingQuery
             'detail' => $request['project_name'] ?: ($request['service_type'] ?: ($request['location'] ?: 'Service demand awaiting dispatch')),
             'status' => $request['status']['label'],
             'sourceId' => $request['id'],
+            'dispatch_jobs_count' => (int) ($request['dispatch_jobs_count'] ?? 0),
         ];
     }
 

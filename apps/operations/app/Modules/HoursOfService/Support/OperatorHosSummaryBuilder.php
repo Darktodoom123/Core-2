@@ -27,7 +27,8 @@ final class OperatorHosSummaryBuilder
      *     dole_warning: bool,
      *     dole_limit_reached: bool,
      *     fatigue_status: 'normal'|'warning'|'critical'|'violation',
-     *     current_duty_status: string
+     *     current_duty_status: string,
+     *     is_stale: bool
      * }>
      */
     public static function forUsers(Collection $users, ?CarbonInterface $at = null): array
@@ -74,6 +75,7 @@ final class OperatorHosSummaryBuilder
                 'dole_limit_reached' => $minutesUsed >= DoleOperatingLimit::CAP_MINUTES,
                 'fatigue_status' => $fatigueStatus,
                 'current_duty_status' => $currentDuty->label(),
+                'is_stale' => DoleOperatingLimit::isStaleShift($activeShift, $activeDutyLog, $now),
             ];
         }
 

@@ -484,6 +484,14 @@ it('executes smart dual equipment handover from operator A to relief operator B 
     /** @var User $operatorB */
     $operatorB = User::factory()->create(['is_active' => true]);
     $operatorB->syncRoles([RoleName::CraneOperator->value]);
+    $operatorB->personnelCredentials()->create([
+        'kind' => 'driver_license',
+        'credential_number' => 'ML-DL-'.$operatorB->id,
+        'credential_type' => 'professional',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
     $tokenB = $operatorB->createToken('Mobile Token B')->plainTextToken;
 
     /** @var OperationalAsset $crane */

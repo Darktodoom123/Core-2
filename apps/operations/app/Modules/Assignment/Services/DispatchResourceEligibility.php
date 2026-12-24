@@ -4,8 +4,12 @@ namespace App\Modules\Assignment\Services;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalOperatorAssignment;
+use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -33,7 +37,7 @@ final class DispatchResourceEligibility
      *     availability: array{value: string, label: string},
      *     account_status: array{value: string, label: string},
      *     credential: array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool},
-     *     schedule_conflicts: list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>,
+     *     schedule_conflicts: list<array{id: int, source: 'dispatch'|'rental', reference: string, scheduled_start: string|null, scheduled_end: string|null}>,
      *     already_assigned: bool
      * }
      */
@@ -89,17 +93,21 @@ final class DispatchResourceEligibility
         if ($ignoreCurrentJobAssignment) {
             $conflicts = array_values(array_filter(
                 $conflicts,
-                static fn (array $conflict): bool => $conflict['id'] !== $job->id,
+                static fn (array $conflict): bool => ! ($conflict['source'] === 'dispatch' && $conflict['id'] === $job->id),
             ));
         }
         $alreadyAssigned = collect($conflicts)->contains(
-            static fn (array $conflict): bool => $conflict['id'] === $job->id,
+            static fn (array $conflict): bool => $conflict['source'] === 'dispatch' && $conflict['id'] === $job->id,
         );
 
         foreach ($conflicts as $conflict) {
-            $reasons[] = $conflict['id'] === $job->id
-                ? 'Personnel is already assigned to this dispatch.'
-                : "Schedule overlaps dispatch {$conflict['reference']}.";
+            if ($conflict['source'] === 'rental') {
+                $reasons[] = "Schedule overlaps rental {$conflict['reference']}.";
+            } else {
+                $reasons[] = $conflict['id'] === $job->id
+                    ? 'Personnel is already assigned to this dispatch.'
+                    : "Schedule overlaps dispatch {$conflict['reference']}.";
+            }
         }
 
         return [
@@ -125,8 +133,14 @@ final class DispatchResourceEligibility
      *     already_assigned: bool
      * }
      */
-    public function asset(OperationalAsset $asset, string $assignmentType, DispatchJob $job, array $excludedAssignmentIds = [], bool $excludeCurrentJob = false): array
-    {
+    public function asset(
+        OperationalAsset $asset,
+        string $assignmentType,
+        DispatchJob $job,
+        array $excludedAssignmentIds = [],
+        bool $excludeCurrentJob = false,
+        bool $requireActivationClearance = false,
+    ): array {
         $reasons = [];
 
         $matchesKind = $asset->kind === $assignmentType
@@ -136,6 +150,7 @@ final class DispatchResourceEligibility
             $reasons[] = "Asset kind {$asset->kind} does not match {$assignmentType}.";
         }
 
+        $needsClearance = $excludeCurrentJob || $requireActivationClearance;
         $assessment = $this->availability->assess(new AssetUsageRequest(
             assetId: (int) $asset->id,
             usageType: $excludeCurrentJob
@@ -145,6 +160,7 @@ final class DispatchResourceEligibility
             windowEnd: $job->scheduled_end?->toImmutable(),
             source: new AssetUsageSource('dispatch_job', (int) $job->id),
             excludedAssignmentIds: $excludedAssignmentIds,
+            requireActivationClearance: $requireActivationClearance,
         ));
         $conflicts = [];
         $alreadyAssigned = false;
@@ -175,11 +191,11 @@ final class DispatchResourceEligibility
         }
 
         $asset->loadMissing(['inspections', 'latestDvirInspection']);
-        $inspectionBlocked = $excludeCurrentJob
+        $inspectionBlocked = $needsClearance
             ? $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection)
             : $this->inspectionReadiness->hasUnsafeEvidence($asset->inspections, $asset->latestDvirInspection);
         if ($inspectionBlocked) {
-            $reasons[] = $excludeCurrentJob
+            $reasons[] = $needsClearance
                 ? 'A completed passing workshop inspection is required before activation; a later defect removes clearance.'
                 : 'Recorded failed inspection or DVIR defects must be cleared before assignment.';
         }
@@ -187,7 +203,7 @@ final class DispatchResourceEligibility
         $activationConstraints = $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection)
             ? ['A passing workshop inspection is still required.']
             : [];
-        $maintenanceDueAt = $excludeCurrentJob ? null : $this->preventiveMaintenance->dueBefore($asset, $job->scheduled_end);
+        $maintenanceDueAt = $needsClearance ? null : $this->preventiveMaintenance->dueBefore($asset, $job->scheduled_end);
         if ($maintenanceDueAt !== null) {
             $activationConstraints[] = 'Preventive maintenance is due '.$this->preventiveMaintenance->describe($maintenanceDueAt).'; complete it before activation.';
         }
@@ -249,7 +265,7 @@ final class DispatchResourceEligibility
     {
         $kind = match ($assignmentType) {
             'driver' => 'driver_license',
-            'crane_operator', 'field_foreman', 'foreman', 'lead' => 'operator_certification',
+            'crane_operator', 'operator', 'field_foreman', 'foreman', 'lead' => 'operator_certification',
             default => null,
         };
 
@@ -321,7 +337,7 @@ final class DispatchResourceEligibility
     }
 
     /**
-     * @return list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>
+     * @return list<array{id: int, source: 'dispatch'|'rental', reference: string, scheduled_start: string|null, scheduled_end: string|null}>
      */
     private function personnelScheduleConflicts(User $user, DispatchJob $job): array
     {
@@ -335,12 +351,52 @@ final class DispatchResourceEligibility
                 ->get();
         }
 
-        return $this->scheduleConflicts($assignments, $job);
+        if ($user->relationLoaded('rentalOperatorAssignments')) {
+            /** @var Collection<int, RentalOperatorAssignment> $rentalAssignments */
+            $rentalAssignments = $user->getRelation('rentalOperatorAssignments');
+        } else {
+            $rentalAssignments = $user->rentalOperatorAssignments()
+                ->where(fn ($query) => $query->whereNull('active_until')->orWhere('active_until', '>', $job->scheduled_start ?? now()))
+                ->with('reservation:id,reference,status,dispatch_job_id')
+                ->get();
+        }
+
+        $conflicts = $this->scheduleConflicts($assignments, $job);
+
+        foreach ($rentalAssignments as $rentalAssignment) {
+            $reservation = $rentalAssignment->reservation;
+            if (! $reservation instanceof RentalReservation || $reservation->trashed()) {
+                continue;
+            }
+            if (in_array($reservation->status, [RentalReservationStatus::Returned, RentalReservationStatus::Cancelled], true)) {
+                continue;
+            }
+            if ((int) $reservation->dispatch_job_id === (int) $job->id
+                || ($job->source_type === DispatchSourceType::RentalReservation->value
+                    && $job->source_id !== null
+                    && (int) $job->source_id === (int) $reservation->id)) {
+                continue;
+            }
+
+            if (! $this->rentalAssignmentOverlapsJob($rentalAssignment, $job)) {
+                continue;
+            }
+
+            $conflicts['rental:'.$reservation->id] = [
+                'id' => (int) $reservation->getKey(),
+                'source' => 'rental',
+                'reference' => (string) $reservation->reference,
+                'scheduled_start' => $rentalAssignment->active_from->toIso8601String(),
+                'scheduled_end' => $rentalAssignment->active_until->toIso8601String(),
+            ];
+        }
+
+        return array_values($conflicts);
     }
 
     /**
      * @param  iterable<DispatchPersonnelAssignment|DispatchAssetAssignment>  $assignments
-     * @return list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>
+     * @return array<string, array{id: int, source: 'dispatch', reference: string, scheduled_start: string|null, scheduled_end: string|null}>
      */
     private function scheduleConflicts(iterable $assignments, DispatchJob $job): array
     {
@@ -351,20 +407,34 @@ final class DispatchResourceEligibility
                 continue;
             }
 
-            $assignedJob = $assignment->job;
+            $assignedJob = $assignment->relationLoaded('job') ? $assignment->getRelation('job') : $assignment->job;
+            if (! $assignedJob instanceof DispatchJob || $assignedJob->status->isTerminal()) {
+                continue;
+            }
             if (! $assignedJob->is($job) && ! $this->schedulesOverlap($job, $assignedJob)) {
                 continue;
             }
 
-            $conflicts[$assignedJob->id] = [
+            $conflicts['dispatch:'.$assignedJob->id] = [
                 'id' => (int) $assignedJob->getKey(),
+                'source' => 'dispatch',
                 'reference' => $assignedJob->reference,
                 'scheduled_start' => $assignedJob->scheduled_start?->toIso8601String(),
                 'scheduled_end' => $assignedJob->scheduled_end?->toIso8601String(),
             ];
         }
 
-        return array_values($conflicts);
+        return $conflicts;
+    }
+
+    private function rentalAssignmentOverlapsJob(RentalOperatorAssignment $rentalAssignment, DispatchJob $job): bool
+    {
+        if ($job->scheduled_start === null || $job->scheduled_end === null) {
+            return $rentalAssignment->active_until->gt(now());
+        }
+
+        return $rentalAssignment->active_from->lt($job->scheduled_end)
+            && $rentalAssignment->active_until->gt($job->scheduled_start);
     }
 
     private function schedulesOverlap(DispatchJob $left, DispatchJob $right): bool

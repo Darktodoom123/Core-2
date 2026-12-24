@@ -5,6 +5,7 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Gpt\Actions\AcceptGptRecommendation;
 use App\Platform\Gpt\Actions\GenerateGptRecommendation;
 use App\Platform\Gpt\Actions\RejectGptRecommendation;
+use App\Platform\Gpt\Actions\RetryGptRecommendation;
 use App\Platform\Gpt\Jobs\GenerateGptRecommendationJob;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Gpt\Services\OpenAiClientWrapper;
@@ -49,11 +50,11 @@ try {
     $actor = User::query()->findOrFail((int) $actorId);
     traceConcurrentGptWorker('actor-loaded');
 
-    if (in_array($mode, ['accept', 'reject'], true)) {
+    if (in_array($mode, ['accept', 'reject', 'retry'], true)) {
         DB::statement("set lock_timeout = '15s'");
     }
 
-    if (in_array($mode, ['accept', 'reject'], true) && is_string($barrier)) {
+    if (in_array($mode, ['accept', 'reject', 'retry'], true) && is_string($barrier)) {
         touch($barrier.'.ready.'.getmypid());
         traceConcurrentGptWorker('barrier-ready');
         $deadline = microtime(true) + 10;
@@ -65,7 +66,11 @@ try {
     if ($mode === 'accept') {
         traceConcurrentGptWorker('accept-started');
         $recommendation = GptRecommendation::query()->findOrFail((int) $recommendationId);
-        $app->make(AcceptGptRecommendation::class)->handle($actor, $recommendation);
+        $app->make(AcceptGptRecommendation::class)->handle($actor, $recommendation, (int) DispatchJob::query()->findOrFail($recommendation->subject_id)->version);
+    } elseif ($mode === 'retry') {
+        traceConcurrentGptWorker('retry-started');
+        $recommendation = GptRecommendation::query()->findOrFail((int) $recommendationId);
+        $app->make(RetryGptRecommendation::class)->handle($actor, $recommendation);
     } elseif ($mode === 'reject') {
         traceConcurrentGptWorker('reject-started');
         $recommendation = GptRecommendation::query()->findOrFail((int) $recommendationId);
@@ -90,7 +95,7 @@ try {
             ];
         });
 
-        (new GenerateGptRecommendationJob((int) $recommendationId, ['job' => ['id' => 1]]))->handle(
+        (new GenerateGptRecommendationJob((int) $recommendationId))->handle(
             $app->make(OpenAiClientWrapper::class),
             $app->make(RecordAuditEvent::class),
         );
@@ -103,7 +108,7 @@ try {
                 usleep(10_000);
             }
         }
-        (new GenerateGptRecommendationJob((int) $recommendationId, []))->failed(new RuntimeException('Late worker failure'));
+        (new GenerateGptRecommendationJob((int) $recommendationId))->failed(new RuntimeException('Late worker failure'));
     } elseif ($mode === 'generate') {
         if (is_string($barrier)) {
             touch($barrier.'.ready.'.getmypid());

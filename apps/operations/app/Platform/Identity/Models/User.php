@@ -3,6 +3,7 @@
 namespace App\Platform\Identity\Models;
 
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Rental\Models\RentalOperatorAssignment;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Notifications\ResetPasswordNotification;
 use App\Platform\Identity\Support\Username;
@@ -120,6 +121,12 @@ class User extends Authenticatable implements MustVerifyEmail
     public function dispatchAssignments(): HasMany
     {
         return $this->hasMany(DispatchPersonnelAssignment::class);
+    }
+
+    /** @return HasMany<RentalOperatorAssignment, $this> */
+    public function rentalOperatorAssignments(): HasMany
+    {
+        return $this->hasMany(RentalOperatorAssignment::class, 'user_id');
     }
 
     /** @return HasMany<TrustedDevice, $this> */

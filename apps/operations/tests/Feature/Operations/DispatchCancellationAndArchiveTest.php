@@ -4,10 +4,12 @@ use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
@@ -369,4 +371,77 @@ it('cancels a dispatch after its resource plan was edited, using the version the
     ])->assertRedirect();
 
     expect($job->fresh()->status)->toBe(DispatchStatus::Cancelled);
+});
+
+it('paginates and searches archived dispatches server-side and excludes completed or cancelled approvals', function (): void {
+    $sysAdmin = createTestUser(RoleName::SystemAdministrator);
+    $manager = createTestUser(RoleName::OperationsManager);
+
+    for ($i = 1; $i <= 30; $i++) {
+        $job = DispatchJob::query()->create([
+            'reference' => sprintf('ARC-%03d', $i),
+            'client' => $i === 30 ? 'Needle % Client' : 'Bulk Client',
+            'title' => "Archived Lift {$i}",
+            'site' => 'Site Z',
+            'priority' => DispatchPriority::Routine,
+            'status' => DispatchStatus::Cancelled,
+            'cancellation_reason' => $i === 30 ? 'Special cancel reason' : 'Bulk cancel',
+            'created_by' => $manager->id,
+        ]);
+        $job->delete();
+    }
+
+    $page1 = $this->actingAs($sysAdmin)
+        ->get('/operations?view=archive&archive_page=1')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('initial_section', 'archive')
+            ->loadDeferredProps('workspace-archive', fn ($section) => $section
+                ->has('archivedJobs', 25)
+                ->where('archivedJobs_total', 30)
+                ->where('archivedJobs_pagination.current_page', 1)
+                ->where('archivedJobs_pagination.last_page', 2)
+                ->where('archivedJobs_pagination.per_page', 25)
+            )
+        );
+
+    $this->actingAs($sysAdmin)
+        ->get('/operations?view=archive&archive_search='.urlencode('Needle % Client'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->loadDeferredProps('workspace-archive', fn ($section) => $section
+                ->has('archivedJobs', 1)
+                ->where('archivedJobs_total', 1)
+                ->where('archivedJobs.0.reference', 'ARC-030')
+            )
+        );
+
+    // Completed and cancelled jobs do not appear in pending approvals
+    $completedJob = createTestJob($manager, DispatchStatus::Completed);
+    ApprovalRequest::query()->create([
+        'kind' => 'reassignment_override',
+        'subject_type' => $completedJob->getMorphClass(),
+        'subject_id' => $completedJob->id,
+        'requested_by' => $manager->id,
+        'status' => 'pending',
+    ]);
+    $activeJob = createTestJob($manager, DispatchStatus::Scheduled);
+    ApprovalRequest::query()->create([
+        'kind' => 'reassignment_override',
+        'subject_type' => $activeJob->getMorphClass(),
+        'subject_id' => $activeJob->id,
+        'requested_by' => $manager->id,
+        'status' => 'pending',
+    ]);
+
+    $this->actingAs($manager)
+        ->get('/operations?view=approvals')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->loadDeferredProps('workspace-approvals', fn ($section) => $section
+                ->has('approvals', 1)
+            )
+        );
+
+    expect(OperationsWorkspaceViewModel::capabilities($sysAdmin)['edit_project_plan'])->toBeFalse();
 });

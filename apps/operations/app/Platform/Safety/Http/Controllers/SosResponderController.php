@@ -81,7 +81,7 @@ final class SosResponderController extends Controller
         }
 
         return redirect()->back()->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => $message,
         ]);
     }

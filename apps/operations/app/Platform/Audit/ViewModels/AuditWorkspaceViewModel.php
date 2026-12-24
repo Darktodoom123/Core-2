@@ -121,6 +121,7 @@ final class AuditWorkspaceViewModel
             'safety.sos_resolved' => 'SOS resolved',
             'safety.sos_cancelled' => 'SOS cancelled',
             'asset.safety_lockdown' => 'Unit safety lockdown',
+            'fleet.unit_link_force_released' => 'Unit link force-released',
             'asset.status_updated' => 'Unit status changed',
             'asset.registered' => 'Unit registered',
             'asset.inspected' => 'Unit inspected',

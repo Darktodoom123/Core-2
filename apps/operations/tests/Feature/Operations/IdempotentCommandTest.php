@@ -12,6 +12,7 @@ use App\Platform\Tracking\Models\LocationUpdate;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -220,4 +221,103 @@ it('forgets location retry refusals stored before 5xx answers stopped being kept
     expect(CommandLog::query()->whereKey($refused->id)->exists())->toBeFalse()
         ->and(CommandLog::query()->whereKey($accepted->id)->exists())->toBeTrue()
         ->and(CommandLog::query()->whereKey($otherAction->id)->exists())->toBeTrue();
+});
+
+it('preserves idempotency replay and payload mismatch detection after location:prune clears cached payloads', function (): void {
+    $driver = User::factory()->create();
+    $driver->syncRoles([RoleName::CraneOperator->value]);
+    $job = assignLocationJob($driver);
+    $oldCapturedAt = now()->subDays(35)->toIso8601String();
+    DispatchPersonnelAssignment::query()
+        ->where('dispatch_job_id', $job->id)
+        ->where('user_id', $driver->id)
+        ->update(['active_from' => now()->subDays(40)]);
+
+    $oldCommandId = (string) Str::uuid();
+    $oldPayload = [
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'accuracy_metres' => 5,
+        'sharing_enabled' => true,
+        'dispatch_job_id' => $job->id,
+        'captured_at' => $oldCapturedAt,
+    ];
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $oldCommandId)
+        ->postJson('/api/v1/locations', $oldPayload)
+        ->assertCreated();
+
+    DB::table('command_logs')
+        ->where('command_id', $oldCommandId)
+        ->update([
+            'created_at' => now()->subDays(35),
+            'updated_at' => now()->subDays(35),
+        ]);
+
+    $delayedCommandId = (string) Str::uuid();
+    $delayedPayload = [
+        'latitude' => 14.6010,
+        'longitude' => 120.9850,
+        'accuracy_metres' => 8,
+        'sharing_enabled' => true,
+        'dispatch_job_id' => $job->id,
+        'captured_at' => $oldCapturedAt,
+    ];
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $delayedCommandId)
+        ->postJson('/api/v1/locations', $delayedPayload)
+        ->assertCreated();
+
+    // Ensure cached response payload carries coordinates as if stored before redaction
+    $delayedLog = CommandLog::query()->where('command_id', $delayedCommandId)->sole();
+    $seeded = $delayedLog->response_payload ?? [];
+    $seeded['data'] = [
+        ...($seeded['data'] ?? []),
+        'latitude' => 14.6010,
+        'longitude' => 120.9850,
+        'accuracy_metres' => 8,
+        'place' => 'Manila',
+        'captured_at' => $oldCapturedAt,
+    ];
+    $delayedLog->forceFill(['response_payload' => $seeded])->save();
+
+    $this->artisan('location:prune')->assertSuccessful();
+
+    expect(CommandLog::query()->where('command_id', $oldCommandId)->sole()->response_payload)->toBeNull();
+    $scrubbed = CommandLog::query()->where('command_id', $delayedCommandId)->sole()->response_payload;
+    expect($scrubbed['data']['latitude'])->toBeNull()
+        ->and($scrubbed['data']['longitude'])->toBeNull()
+        ->and($scrubbed['data']['accuracy_metres'])->toBeNull()
+        ->and($scrubbed['data']['place'])->toBeNull();
+
+    // Replaying the cleared >30d command still deduplicates and rejects mismatches
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $oldCommandId)
+        ->postJson('/api/v1/locations', $oldPayload)
+        ->assertCreated()
+        ->assertJsonMissingPath('data.latitude');
+
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $oldCommandId)
+        ->postJson('/api/v1/locations', [...$oldPayload, 'latitude' => 14.7000])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['command_id']);
+
+    // Replaying the scrubbed delayed command returns redacted coordinates without duplicating writes
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $delayedCommandId)
+        ->postJson('/api/v1/locations', $delayedPayload)
+        ->assertCreated()
+        ->assertJsonPath('data.latitude', null)
+        ->assertJsonPath('data.longitude', null)
+        ->assertJsonPath('data.accuracy_metres', null)
+        ->assertJsonPath('data.place', null);
+
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $delayedCommandId)
+        ->postJson('/api/v1/locations', [...$delayedPayload, 'latitude' => 14.7000])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['command_id']);
+
+    expect(LocationUpdate::query()->where('user_id', $driver->id)->count())->toBe(2);
 });

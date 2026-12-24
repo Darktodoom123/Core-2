@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\HoursOfService\Jobs\SweepHosOperatingCapJob;
 use App\Platform\Attachments\Jobs\PruneExpiredAttachmentsJob;
 use App\Platform\Gpt\Jobs\PruneGptRecommendationsJob;
 use App\Platform\Gpt\Jobs\SweepProactiveGptRecommendationsJob;
@@ -60,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->job(new SweepProactiveGptRecommendationsJob, 'ai')->everyMinute()->withoutOverlapping()->name('gpt:proactive-sweep');
         $schedule->job(new PruneExpiredAttachmentsJob)->dailyAt('03:00')->withoutOverlapping()->name('attachments:prune-expired');
         $schedule->job(new SweepSosEscalationsJob)->everyMinute()->withoutOverlapping()->name('sos:escalation-sweep');
+        $schedule->job(new SweepHosOperatingCapJob)->everyMinute()->withoutOverlapping()->name('hos:cap-sweep');
         $schedule->job(new PruneSosIncidentCoordinatesJob)->dailyAt('03:15')->withoutOverlapping()->name('sos:prune-coordinates');
         $schedule->job(new ProcessPushReceiptsJob)->everyFifteenMinutes()->withoutOverlapping()->name('push:process-receipts');
         $schedule->command('dispatch:outbox:process')->everyMinute()->withoutOverlapping()->name('dispatch:outbox-process');

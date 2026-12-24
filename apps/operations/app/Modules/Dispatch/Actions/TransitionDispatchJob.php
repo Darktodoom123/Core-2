@@ -4,11 +4,15 @@ namespace App\Modules\Dispatch\Actions;
 
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Services\DispatchPreTripGate;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +22,7 @@ final class TransitionDispatchJob
     public function __construct(
         private RecordAuditEvent $audit,
         private DispatchPreTripGate $preTripGate,
+        private ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     public function handle(User $actor, DispatchJob $job, DispatchStatus $next, int $version): DispatchJob
@@ -51,10 +56,25 @@ final class TransitionDispatchJob
                 ]);
             }
 
+            if (in_array($next, [DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working], true)) {
+                $lockedOut = $this->preTripGate->lockedOutAssetCodes($job);
+                if ($lockedOut !== []) {
+                    throw ValidationException::withMessages([
+                        'assets' => 'Dispatch cannot continue while assigned asset '.implode(', ', $lockedOut).' is locked out for maintenance or unavailable.',
+                    ]);
+                }
+            }
+
             if ($next === DispatchStatus::EnRoute) {
                 if ($assignment?->response_status !== AssignmentResponse::Accepted) {
                     throw ValidationException::withMessages([
                         'assignment' => 'Accept your assignment before starting the route.',
+                    ]);
+                }
+
+                if ($this->preTripGate->requiresActiveAsset($job)) {
+                    throw ValidationException::withMessages([
+                        'assets' => 'Assign an active asset before starting the route or work.',
                     ]);
                 }
 
@@ -66,8 +86,28 @@ final class TransitionDispatchJob
                 }
             }
 
+            if ($next === DispatchStatus::Working && $this->preTripGate->requiresActiveAsset($job)) {
+                throw ValidationException::withMessages([
+                    'assets' => 'Assign an active asset before starting the route or work.',
+                ]);
+            }
+
             $before = $job->only(['status', 'version']);
             $job->transitionTo($next, ['version' => $job->version + 1]);
+
+            if ($next === DispatchStatus::Completed) {
+                $userIds = $job->personnelAssignments()->whereNull('active_until')->orderBy('id')->pluck('user_id')->all();
+                $assetIds = $job->assetAssignments()->whereNull('active_until')->orderBy('id')->pluck('operational_asset_id')->all();
+                ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchJob(
+                    $job->id,
+                    UnitLinkReleaseReason::DispatchCompleted,
+                    $userIds,
+                    $assetIds,
+                );
+                EquipmentHandover::cancelPendingForJob($job->id);
+                ApprovalRequest::closePendingForDispatch($job->id, $actor, 'Dispatch job was completed.', $this->audit);
+            }
+
             $this->audit->handle($actor, $job, 'dispatch.status_updated', $before, $job->only(['status', 'version']));
 
             return $job->refresh();

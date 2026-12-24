@@ -4,6 +4,7 @@ namespace App\Modules\Assignment\Actions;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -16,8 +17,10 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\DispatchAssignmentNotification;
 use App\Platform\Notifications\DispatchReassignmentNotification;
 use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -29,6 +32,7 @@ final class ReassignDispatchResources
         private RecordAuditEvent $audit,
         private DispatchResourceEligibility $eligibility,
         private OperationalAssetAvailability $availability,
+        private ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     /**
@@ -303,11 +307,41 @@ final class ReassignDispatchResources
         $personnelAssignmentsToEnd = $this->lockPersonnelAssignmentsToEnd($job, $endPersonnelIds);
         $assetAssignmentsToEnd = $this->lockAssetAssignmentsToEnd($job, $endAssetIds);
 
+        if ($this->isPostActivation($job)) {
+            if ($endPersonnelIds !== []) {
+                $remainingPersonnel = $job->personnelAssignments()->whereNull('active_until')->count()
+                    - $personnelAssignmentsToEnd->count()
+                    + count($newPersonnel);
+                if ($remainingPersonnel < 1) {
+                    throw ValidationException::withMessages([
+                        'personnel' => 'An active dispatch must keep at least one assigned field worker.',
+                    ]);
+                }
+            }
+
+            if ($endAssetIds !== []) {
+                $remainingAssets = $job->assetAssignments()->whereNull('active_until')->count()
+                    - $assetAssignmentsToEnd->count()
+                    + count($newAssets);
+                if ($remainingAssets < 1) {
+                    throw ValidationException::withMessages([
+                        'assets' => 'An active dispatch must keep at least one assigned asset.',
+                    ]);
+                }
+            }
+        }
+
+        $endedUserIds = $personnelAssignmentsToEnd
+            ->pluck('user_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
         $newPersonnelIds = array_column($newPersonnel, 'user_id');
         $newAssetIds = array_column($newAssets, 'operational_asset_id');
         $this->assertNoDuplicateResources($newPersonnelIds, $newAssetIds);
 
-        $candidateUsers = $this->lockPersonnel($newPersonnelIds);
+        // Lock ended and incoming users together in ascending ID order before locking assets.
+        $lockedUsers = $this->lockPersonnel(array_values(array_unique([...$endedUserIds, ...$newPersonnelIds])));
+        $candidateUsers = $lockedUsers->only($newPersonnelIds)->keyBy('id');
         $affectedAssetIds = [
             ...$assetAssignmentsToEnd
                 ->pluck('operational_asset_id')
@@ -317,10 +351,10 @@ final class ReassignDispatchResources
         ];
         $lockedAssets = $this->availability->lockAssetsForUpdate($affectedAssetIds);
         $this->assertResourcesExist($candidateUsers, $newPersonnelIds, $lockedAssets, $newAssetIds);
-        $this->loadEligibilityRelations($candidateUsers, $lockedAssets, $endPersonnelIds, $endAssetIds);
+        $this->loadEligibilityRelations($candidateUsers, $lockedAssets, $endPersonnelIds, $endAssetIds, $job);
 
         $personnelConflicts = $this->personnelConflicts($candidateUsers, $newPersonnel, $job);
-        $assetConflicts = $this->assetConflicts($lockedAssets, $newAssets, $job, $endAssetIds);
+        $assetConflicts = $this->assetConflicts($lockedAssets, $newAssets, $job, $endAssetIds, $this->isPostActivation($job));
         if ($personnelConflicts !== [] || $assetConflicts !== []) {
             throw ValidationException::withMessages([
                 'personnel' => $personnelConflicts,
@@ -496,6 +530,19 @@ final class ReassignDispatchResources
     ): void {
         $now = now();
 
+        $endedUserIds = $personnelAssignmentsToEnd
+            ->pluck('user_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $endedAssetIds = $assetAssignmentsToEnd
+            ->pluck('operational_asset_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
         foreach ($personnelAssignmentsToEnd as $assignment) {
             $attributes = ['active_until' => $now];
             if ($approvedBy !== null) {
@@ -510,6 +557,22 @@ final class ReassignDispatchResources
                 $attributes['approved_by'] = $approvedBy;
             }
             $assignment->update($attributes);
+        }
+
+        ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchResources(
+            $job->id,
+            $endedUserIds,
+            $endedAssetIds,
+            UnitLinkReleaseReason::Reassigned,
+        );
+        foreach ($endedUserIds as $endedUserId) {
+            EquipmentHandover::cancelPendingForJob($job->id, outgoingUserId: $endedUserId);
+        }
+        if ($endedAssetIds !== []) {
+            $endedCodes = OperationalAsset::query()->withTrashed()->whereIn('id', $endedAssetIds)->pluck('code');
+            foreach ($endedCodes as $endedCode) {
+                EquipmentHandover::cancelPendingForJob($job->id, assetCode: (string) $endedCode);
+            }
         }
 
         foreach ($newPersonnel as $assignment) {
@@ -643,7 +706,7 @@ final class ReassignDispatchResources
      * @param  list<int>  $endPersonnelIds
      * @param  list<int>  $endAssetIds
      */
-    private function loadEligibilityRelations(Collection $users, Collection $assets, array $endPersonnelIds, array $endAssetIds): void
+    private function loadEligibilityRelations(Collection $users, Collection $assets, array $endPersonnelIds, array $endAssetIds, DispatchJob $job): void
     {
         $users->load([
             'roles:id,name',
@@ -653,8 +716,10 @@ final class ReassignDispatchResources
                 ->whereNull('active_until')
                 ->when($endPersonnelIds !== [], fn ($q) => $q->whereNotIn('id', $endPersonnelIds))
                 ->with('job'),
+            'rentalOperatorAssignments' => fn ($query) => $query
+                ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $job->scheduled_start ?? now()))
+                ->with('reservation:id,reference,status,dispatch_job_id'),
         ]);
-
     }
 
     /**
@@ -688,7 +753,7 @@ final class ReassignDispatchResources
      * @param  list<int>  $excludedAssignmentIds
      * @return list<string>
      */
-    private function assetConflicts(Collection $assets, array $assignments, DispatchJob $job, array $excludedAssignmentIds = []): array
+    private function assetConflicts(Collection $assets, array $assignments, DispatchJob $job, array $excludedAssignmentIds = [], bool $requireActivationClearance = false): array
     {
         $conflicts = [];
 
@@ -698,7 +763,13 @@ final class ReassignDispatchResources
                 throw ValidationException::withMessages(['assets' => 'Selected assets no longer exist.']);
             }
 
-            $assessment = $this->eligibility->asset($asset, $assignment['assignment_type'], $job, $excludedAssignmentIds);
+            $assessment = $this->eligibility->asset(
+                $asset,
+                $assignment['assignment_type'],
+                $job,
+                $excludedAssignmentIds,
+                requireActivationClearance: $requireActivationClearance,
+            );
             if (! $assessment['eligible']) {
                 $label = $this->eligibility->assetAssignmentLabel($assignment['assignment_type']);
                 $conflicts[] = "{$asset->code} cannot be assigned as {$label}: ".implode(' ', $assessment['reasons']);
@@ -706,5 +777,10 @@ final class ReassignDispatchResources
         }
 
         return $conflicts;
+    }
+
+    private function isPostActivation(DispatchJob $job): bool
+    {
+        return $job->status->isPostActivation();
     }
 }

@@ -25,9 +25,14 @@ final class ClassifySosIncident
             if ($incident->status->isTerminal()) {
                 throw ValidationException::withMessages(['status' => 'A terminal SOS incident cannot be reclassified.']);
             }
+            if ($category === SosIncidentCategory::Unclassified && $incident->category !== SosIncidentCategory::Unclassified) {
+                throw ValidationException::withMessages(['category' => 'A classified SOS incident cannot be changed back to unclassified.']);
+            }
 
             $before = $incident->auditSnapshot();
-            $assetId ??= $incident->operational_asset_id;
+            $assetId = $category === SosIncidentCategory::Unclassified
+                ? $incident->operational_asset_id
+                : ($assetId ?? $incident->operational_asset_id);
             $this->context->resolve($actor, $incident->dispatch_job_id, $assetId);
             if ($category === SosIncidentCategory::CriticalAssetMalfunction && $assetId === null) {
                 throw ValidationException::withMessages(['operational_asset_id' => 'A currently assigned asset is required for this category.']);
@@ -35,7 +40,7 @@ final class ClassifySosIncident
 
             $updates = [
                 'category' => $category,
-                'operational_asset_id' => $category === SosIncidentCategory::CriticalAssetMalfunction ? $assetId : null,
+                'operational_asset_id' => in_array($category, [SosIncidentCategory::CriticalAssetMalfunction, SosIncidentCategory::Unclassified], true) ? $assetId : null,
                 'version' => $incident->version + 1,
             ];
 

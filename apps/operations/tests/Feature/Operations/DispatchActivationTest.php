@@ -1,11 +1,15 @@
 <?php
 
 use App\Modules\Dispatch\Enums\ApprovalStatus;
+use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -513,3 +517,70 @@ it('lets operations managers and administrators decide their own reassignment re
     'operations manager' => [RoleName::OperationsManager],
     'system administrator' => [RoleName::SystemAdministrator],
 ]);
+
+it('updates the linked execution attempt atomically on standard ActivateDispatchJob and auto-closes approvals on emergency abort', function () {
+    $manager = activationUser(RoleName::OperationsManager, 'Atomic Standard Manager');
+    $admin = activationUser(RoleName::SystemAdministrator, 'Abort Admin');
+    $job = activationJob($manager, 'CON-ATOMIC-1', DispatchPriority::Routine);
+    $job->update(['resource_requirements' => ['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]]]);
+    assignActivationResources($job, $manager, 'atomic1');
+
+    $handoff = DispatchHandoff::query()->create([
+        'workspace_key' => 'operations',
+        'source_type' => 'manual',
+        'source_id' => $job->id,
+        'source_reference' => $job->reference,
+        'legacy_dispatch_job_id' => $job->id,
+        'created_by' => $manager->id,
+        'compatibility_state' => 'v2_command',
+    ]);
+    $attempt = DispatchExecutionAttempt::query()->create([
+        'handoff_id' => $handoff->id,
+        'workspace_key' => 'operations',
+        'attempt_number' => 1,
+        'legacy_dispatch_job_id' => $job->id,
+        'status' => DispatchAttemptStatus::Draft,
+        'scheduled_start' => $job->scheduled_start,
+        'scheduled_end' => $job->scheduled_end,
+        'version' => 1,
+        'created_by' => $manager->id,
+    ]);
+
+    $this->actingAs($manager)
+        ->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => $job->version])
+        ->assertRedirect("/operations/dispatch-jobs/{$job->id}")
+        ->assertSessionHasNoErrors();
+
+    expect($job->fresh()->status)->toBe(DispatchStatus::Dispatched)
+        ->and($attempt->fresh()->status)->toBe(DispatchAttemptStatus::Dispatched)
+        ->and($attempt->fresh()->activated_by)->toBe($manager->id)
+        ->and($attempt->fresh()->version)->toBe(2);
+
+    $pending = retiredApprovalRecord($job->fresh(), $manager, 'reassignment_override', ApprovalStatus::Pending);
+
+    $this->actingAs($admin)
+        ->postJson("/operations/admin/dispatch-jobs/{$job->id}/emergency-abort", [
+            'reason' => 'Emergency weather halt',
+        ])
+        ->assertOk();
+
+    expect($pending->fresh()->status)->toBe(ApprovalStatus::Rejected)
+        ->and(AuditEvent::query()->where('action', 'approval.auto_closed')->where('subject_id', $pending->id)->exists())->toBeTrue();
+});
+
+it('makes an open AI suggestion stale when the dispatch is activated', function (): void {
+    $manager = activationUser(RoleName::OperationsManager, 'Advice manager');
+    $job = activationJob($manager, 'DSP-ADVICE');
+    assignActivationResources($job, $manager, 'ADVICE');
+    $advice = GptRecommendation::query()->create([
+        'subject_type' => $job->getMorphClass(), 'subject_id' => $job->id, 'requested_by' => $manager->id,
+        'purpose' => 'dispatch_assignment', 'context_hash' => 'hash', 'input_references' => [], 'recommendation' => [],
+        'conflicts' => [], 'model' => 'gpt-6-luna', 'status' => 'pending_review',
+        'generated_at' => now(), 'expires_at' => now()->addMinutes(15), 'purge_at' => now()->addDays(90),
+    ]);
+
+    $this->actingAs($manager)->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 1])->assertSessionHasNoErrors();
+
+    expect($job->fresh()->status)->toBe(DispatchStatus::Dispatched)
+        ->and($advice->fresh()->status->value)->toBe('stale');
+});

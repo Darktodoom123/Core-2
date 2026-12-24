@@ -33,6 +33,7 @@ final class FuelRequestController extends Controller
         'asset',
         'job',
         'logs',
+        'logs.anomalyReviewer:id,name',
         'approver:id,name',
         'verifier:id,name',
         'poIssuer:id,name',
@@ -196,7 +197,7 @@ final class FuelRequestController extends Controller
     {
         $shift = OperatorShift::query()
             ->where('user_id', $request->user()->id)
-            ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+            ->whereIn('status', ShiftStatus::openValues())
             ->latest('started_at')
             ->first(['operational_asset_id', 'dispatch_job_id']);
 

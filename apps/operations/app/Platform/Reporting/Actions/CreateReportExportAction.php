@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 class CreateReportExportAction
 {
+    private const int STUCK_PROCESSING_AFTER_SECONDS = 360;
+
     public function __construct(
         private readonly RecordAuditEvent $recordAudit,
         private readonly ReportExportCatalog $catalog,
@@ -42,7 +44,35 @@ class CreateReportExportAction
                     ->first();
 
                 if ($existing !== null) {
-                    return $existing;
+                    $stuckProcessing = $existing->status === ReportExportStatus::Processing
+                        && $existing->started_at !== null
+                        && $existing->started_at->lte(now()->subSeconds(self::STUCK_PROCESSING_AFTER_SECONDS));
+
+                    $isActivelyInFlight = in_array($existing->status, [ReportExportStatus::Queued, ReportExportStatus::Processing], true)
+                        && ! $existing->isExpired()
+                        && ! $stuckProcessing;
+
+                    if ($isActivelyInFlight) {
+                        return $existing;
+                    }
+
+                    $updates = ['request_fingerprint' => null];
+                    if ($stuckProcessing) {
+                        $updates['status'] = ReportExportStatus::Failed;
+                        $updates['error_message'] = 'Export generation timed out. Please retry or request a new export.';
+                    }
+
+                    $existing->update($updates);
+                    if ($stuckProcessing) {
+                        $this->recordAudit->handle(
+                            actor: $user,
+                            subject: $existing,
+                            action: 'report_export.failed',
+                            after: [
+                                'reason' => 'stale_processing_timeout',
+                            ]
+                        );
+                    }
                 }
 
                 $export = ReportExport::query()->create([

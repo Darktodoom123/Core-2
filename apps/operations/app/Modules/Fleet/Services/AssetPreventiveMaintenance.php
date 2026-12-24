@@ -6,6 +6,7 @@ use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Reads an asset's next preventive maintenance date from its most recent
@@ -13,6 +14,31 @@ use Carbon\CarbonInterface;
  */
 final class AssetPreventiveMaintenance
 {
+    /**
+     * Attach the latest released work order's `next_due_at` as a scalar subquery
+     * so workspace view models can check overdue PM with zero extra queries.
+     *
+     * @param  Builder<OperationalAsset>  $query
+     * @return Builder<OperationalAsset>
+     */
+    public static function addLatestDueAtSelect(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select($query->qualifyColumn('*'));
+        }
+
+        return $query->addSelect([
+            'latest_pm_due_at' => MaintenanceWorkOrder::query()
+                ->select('next_due_at')
+                ->whereColumn('operational_asset_id', 'operational_assets.id')
+                ->whereNotNull('released_at')
+                ->whereNotNull('next_due_at')
+                ->orderByDesc('released_at')
+                ->orderByDesc('id')
+                ->limit(1),
+        ]);
+    }
+
     /** The due date when preventive maintenance falls before the work ends. */
     public function dueBefore(OperationalAsset $asset, ?CarbonInterface $workEnds = null): ?CarbonImmutable
     {
@@ -30,17 +56,26 @@ final class AssetPreventiveMaintenance
         }
 
         $workEnds = CarbonImmutable::instance($workEnds ?? now());
-        $latestIds = MaintenanceWorkOrder::query()
-            ->selectRaw('max(id)')
+        $orders = MaintenanceWorkOrder::query()
             ->whereIn('operational_asset_id', $assetIds)
+            ->whereNotNull('released_at')
             ->whereNotNull('next_due_at')
-            ->groupBy('operational_asset_id');
+            ->orderByDesc('released_at')
+            ->orderByDesc('id')
+            ->get(['id', 'operational_asset_id', 'released_at', 'next_due_at']);
 
+        $seen = [];
         $due = [];
-        foreach (MaintenanceWorkOrder::query()->whereIn('id', $latestIds)->get(['id', 'operational_asset_id', 'next_due_at']) as $order) {
+        foreach ($orders as $order) {
+            $assetId = (int) $order->operational_asset_id;
+            if (isset($seen[$assetId])) {
+                continue;
+            }
+            $seen[$assetId] = true;
+
             $dueAt = $order->next_due_at?->toImmutable();
             if ($dueAt !== null && $dueAt->lt($workEnds)) {
-                $due[(int) $order->operational_asset_id] = $dueAt;
+                $due[$assetId] = $dueAt;
             }
         }
 

@@ -30,7 +30,7 @@ it('puts a person on leave from the web and audits the before and after values',
             'emergency_contact_phone' => '+639171234567',
         ])
         ->assertRedirect('/operations?view=personnel')
-        ->assertSessionHas('status', 'Personnel profile updated.');
+        ->assertSessionHas('flash', ['tone' => 'success', 'message' => 'Personnel profile updated.']);
 
     expect($this->operator->personnelProfile()->first())
         ->availability_status->toBe('on_leave')

@@ -7,6 +7,7 @@ use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
 use App\Platform\Identity\Models\User;
+use App\Platform\Workspace\ViewModels\WorkspaceAssetsViewModel;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
@@ -133,4 +134,86 @@ test('activation readiness lists due maintenance as a blocker', function (): voi
         ->and($eligibility['reasons'])->toContain('Preventive maintenance is due Oct 5, 2026 12:00 PM, before this work ends.')
         ->and($candidate['eligible'])->toBeFalse()
         ->and($candidate['reasons'])->toContain('Preventive maintenance is due Oct 5, 2026 12:00 PM, before this work ends.');
+});
+
+test('requireActivationClearance enforces both workshop clearance and overdue preventive maintenance on assign requests', function (): void {
+    $asset = pmAsset();
+    pmWorkOrder($asset, '2026-10-05 12:00:00');
+
+    $conflicts = collect(app(OperationalAssetAvailability::class)->assess(AssetUsageRequest::dispatch(
+        $asset->id,
+        AssetUsageType::DispatchAssign,
+        CarbonImmutable::parse('2026-10-05 07:00:00', 'Asia/Manila'),
+        CarbonImmutable::parse('2026-10-05 17:00:00', 'Asia/Manila'),
+        requireActivationClearance: true,
+    ))->conflicts)->pluck('code')->all();
+
+    expect($conflicts)->toContain('asset.inspection_required')
+        ->and($conflicts)->toContain('asset.preventive_maintenance_due');
+});
+
+test('dueBeforeForAssets ignores unreleased work orders and picks the latest released order', function (): void {
+    $asset = pmAsset();
+
+    // Released earlier with overdue date
+    MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $asset->id,
+        'status' => 'released',
+        'defect' => 'Earlier PM',
+        'dispatch_blocking' => false,
+        'released_at' => now()->subDays(10),
+        'next_due_at' => now()->subDays(2),
+    ]);
+
+    // Unreleased newer WO with future due date must be ignored
+    MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $asset->id,
+        'status' => 'pending',
+        'defect' => 'Open PM not yet released',
+        'dispatch_blocking' => false,
+        'released_at' => null,
+        'next_due_at' => now()->addMonths(6),
+    ]);
+
+    $service = app(AssetPreventiveMaintenance::class);
+    $due = $service->dueBeforeForAssets([$asset->id], now());
+
+    expect($due)->toHaveKey($asset->id);
+
+    // Released even later with future due date clears overdue status
+    MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $asset->id,
+        'status' => 'released',
+        'defect' => 'Completed PM',
+        'dispatch_blocking' => false,
+        'released_at' => now()->subDay(),
+        'next_due_at' => now()->addMonth(),
+    ]);
+
+    expect($service->dueBeforeForAssets([$asset->id], now()))->toBeEmpty();
+});
+
+test('WorkspaceAssetsViewModel blocks dispatchability when preventive maintenance is overdue', function (): void {
+    $asset = pmAsset();
+    $technician = User::factory()->create();
+    $asset->inspections()->create([
+        'technician_id' => $technician->id,
+        'type' => 'safety',
+        'result' => 'passed',
+        'checklist' => ['boom' => true],
+        'completed_at' => now()->subHour(),
+    ]);
+    pmWorkOrder($asset, '2026-09-25 08:00:00');
+
+    $loaded = OperationalAsset::query()
+        ->whereKey($asset->id)
+        ->withCount(['maintenanceWorkOrders as blocking_work_orders_count' => fn ($query) => $query->where('dispatch_blocking', true)->whereNull('released_at')])
+        ->with(['inspections', 'maintenanceWorkOrders'])
+        ->get();
+
+    $vm = WorkspaceAssetsViewModel::assets($loaded)[0];
+    $blockerCodes = collect($vm['dispatchability']['blockers'])->pluck('code')->all();
+
+    expect($vm['is_dispatchable'])->toBeFalse()
+        ->and($blockerCodes)->toContain('preventive_maintenance');
 });

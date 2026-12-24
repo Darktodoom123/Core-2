@@ -6,6 +6,7 @@ use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
+use App\Platform\Gpt\Support\AdviceUnderReview;
 use App\Platform\Identity\Models\User;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -18,6 +19,7 @@ final class BlockerAdviceAttribution
         private readonly RecordGptOperationalMetric $metrics,
         private readonly BlockerResolutionContextBuilder $contexts,
         private readonly DispatchActivationReadinessQuery $readiness,
+        private readonly AdviceUnderReview $underReview,
     ) {}
 
     /**
@@ -28,9 +30,20 @@ final class BlockerAdviceAttribution
      */
     public function before(User $actor, DispatchJob $job, ?int $adviceId, ?int $optionId): ?array
     {
-        return $adviceId !== null && $optionId !== null
+        $proposal = $adviceId !== null && $optionId !== null
             ? $this->review->prefill($actor, $job, $adviceId, $optionId)
             : null;
+        if ($proposal !== null) {
+            $this->underReview->hold($proposal['advice_id']);
+        }
+
+        return $proposal;
+    }
+
+    /** Ends the protection `before()` gave the advice, also when the save was refused. */
+    public function release(): void
+    {
+        $this->underReview->release();
     }
 
     /** @param array<string, mixed>|null $proposal

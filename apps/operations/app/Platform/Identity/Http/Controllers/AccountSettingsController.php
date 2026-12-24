@@ -5,6 +5,7 @@ namespace App\Platform\Identity\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Http\Middleware\ValidateActiveSession;
 use App\Platform\Identity\Models\EmailOneTimeCode;
 use App\Platform\Identity\Models\User;
@@ -134,10 +135,16 @@ final class AccountSettingsController extends Controller
                 ];
             });
 
+        $requestedTab = $request->query('tab');
+        $currentTab = is_string($requestedTab) && in_array($requestedTab, ['profile', 'security', 'activity'], true)
+            ? $requestedTab
+            : 'profile';
+
         return Inertia::render('account', [
             // The v2 sidebar, from the same role and permission source as the workspace.
             'navigation' => OperationsWorkspaceViewModel::navigation($user),
             'badges' => app(WorkspaceBadgesQuery::class)->forUser($user),
+            'can_view_tracking' => $user->can(PermissionName::TrackingViewAll->value),
             'profile' => [
                 'name' => $user->name,
                 'username' => $user->username,
@@ -157,7 +164,7 @@ final class AccountSettingsController extends Controller
             'trusted_devices' => $trustedDevicesData,
             'sessions' => $sessionsData,
             'recent_activity' => $recentActivity,
-            'current_tab' => $request->query('tab', 'profile'),
+            'current_tab' => $currentTab,
             'status' => session('status'),
             'challenge_id' => session('challenge_id'),
             'otp_challenge_id' => session('otp_challenge_id'),

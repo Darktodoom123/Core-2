@@ -15,17 +15,18 @@ class DatabaseTrackingClient implements TrackingClientInterface
 {
     public function ingestLocation(LocationSampleDto $sample): LatestLocationDto
     {
+        $sharingEnabled = $sample->sharingEnabled;
         $update = LocationUpdate::query()->create([
             'user_id' => $sample->userId,
             'operational_asset_id' => $sample->operationalAssetId,
             'dispatch_job_id' => $sample->dispatchJobId,
-            'latitude' => $sample->latitude,
-            'longitude' => $sample->longitude,
-            'accuracy_metres' => $sample->accuracyMetres,
-            'speed' => $sample->speed,
+            'latitude' => $sharingEnabled ? $sample->latitude : null,
+            'longitude' => $sharingEnabled ? $sample->longitude : null,
+            'accuracy_metres' => $sharingEnabled ? $sample->accuracyMetres : null,
+            'speed' => $sharingEnabled ? $sample->speed : null,
             'remarks' => $sample->remarks,
             'source' => $sample->source,
-            'sharing_enabled' => $sample->sharingEnabled,
+            'sharing_enabled' => $sharingEnabled,
             'captured_at' => $sample->capturedAt ?? now(),
             'received_at' => $sample->receivedAt ?? now(),
         ]);
@@ -49,7 +50,7 @@ class DatabaseTrackingClient implements TrackingClientInterface
             $subQuery->visibleTo($user);
         }
         $latestIds = $subQuery->selectRaw('MAX(id)')
-            ->groupBy('user_id', 'operational_asset_id');
+            ->groupBy('user_id');
 
         $updatesQuery = LocationUpdate::query()
             ->whereIn('id', $latestIds);
@@ -83,7 +84,12 @@ class DatabaseTrackingClient implements TrackingClientInterface
 
     public function getLatestLocationForAsset(int $assetId): ?LatestLocationDto
     {
+        $latestIds = LocationUpdate::query()
+            ->selectRaw('MAX(id)')
+            ->groupBy('user_id');
+
         $update = LocationUpdate::query()
+            ->whereIn('id', $latestIds)
             ->where('operational_asset_id', $assetId)
             ->latest('received_at')
             ->latest('id')

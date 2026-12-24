@@ -3,6 +3,8 @@
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Enums\ReportExportType;
+use App\Platform\Reporting\Models\ReportExport;
 use App\Platform\Safety\Enums\SosIncidentCategory;
 use App\Platform\Safety\Enums\SosIncidentStatus;
 use App\Platform\Safety\Enums\SosResolutionCode;
@@ -269,4 +271,32 @@ it('loads activeSosIncidents and closed sosHistory for view=sos while leaving so
 
     expect($activeIds)->toBe([(string) $active->id])
         ->and($historyIds)->toBe([(string) $resolved->id, (string) $cancelled->id]);
+});
+
+it('exposes release_unit_link and cancel_rental capabilities and loads fuel reportExports on the fuel section', function (): void {
+    $admin = User::factory()->create();
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+
+    ReportExport::query()->create([
+        'user_id' => $admin->id,
+        'export_type' => ReportExportType::FuelLogs,
+        'format' => 'csv',
+        'status' => 'completed',
+    ]);
+    ReportExport::query()->create([
+        'user_id' => $admin->id,
+        'export_type' => ReportExportType::SystemAudit,
+        'format' => 'csv',
+        'status' => 'completed',
+    ]);
+
+    $this->actingAs($admin)->get('/?view=fuel')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('initial_section', 'fuel')
+            ->where('capabilities.release_unit_link', true)
+            ->where('capabilities.cancel_rental', $admin->can(PermissionName::RentalCancel->value))
+            ->loadDeferredProps('workspace-fuel', fn (Assert $section) => $section
+                ->has('reportExports', 1)
+                ->where('reportExports.0.export_type.value', 'fuel_logs')));
 });

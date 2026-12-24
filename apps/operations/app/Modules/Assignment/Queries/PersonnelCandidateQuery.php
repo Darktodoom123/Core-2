@@ -5,6 +5,7 @@ namespace App\Modules\Assignment\Queries;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\HoursOfService\Support\OperatorHosSummaryBuilder;
 use App\Platform\Identity\Enums\RoleName;
@@ -80,14 +81,34 @@ final class PersonnelCandidateQuery
      */
     private function assess(User $user, DispatchJob $job, ListDispatchCandidatesRequest $filters, ?array $hosSummary = null): ?array
     {
-        $assignmentType = $filters->type() === 'driver'
-            ? 'driver'
-            : $this->eligibility->personnelAssignmentType($user);
-        if ($assignmentType === null) {
-            return null;
+        if ($filters->type() === null && $this->prefersDriver($job)) {
+            $baseType = $this->eligibility->personnelAssignmentType($user);
+            if ($baseType === null) {
+                return null;
+            }
+
+            $assignmentType = 'driver';
+            $evaluation = $this->eligibility->personnel($user, $assignmentType, $job);
+        } else {
+            $assignmentType = $filters->type() === 'driver'
+                ? 'driver'
+                : $this->eligibility->personnelAssignmentType($user);
+            if ($assignmentType === null) {
+                return null;
+            }
+
+            $evaluation = $this->eligibility->personnel($user, $assignmentType, $job);
+            if ($filters->type() === null
+                && $assignmentType === 'crane_operator'
+                && $evaluation['credential']['status'] !== 'valid') {
+                $driverEvaluation = $this->eligibility->personnel($user, 'driver', $job);
+                if ($driverEvaluation['credential']['status'] === 'valid') {
+                    $assignmentType = 'driver';
+                    $evaluation = $driverEvaluation;
+                }
+            }
         }
 
-        $evaluation = $this->eligibility->personnel($user, $assignmentType, $job);
         $warnings = $this->warnings($hosSummary, $evaluation['credential']);
 
         return [
@@ -99,6 +120,19 @@ final class PersonnelCandidateQuery
             'hos_summary' => $hosSummary,
             'warnings' => $warnings,
         ];
+    }
+
+    private function prefersDriver(DispatchJob $job): bool
+    {
+        $personnel = $job->resource_requirements['personnel'] ?? null;
+        if (! is_array($personnel)) {
+            return false;
+        }
+
+        $drivers = (int) ($personnel['driver'] ?? 0);
+        $operators = (int) ($personnel['crane_operator'] ?? 0);
+
+        return $drivers > 0 && $operators === 0;
     }
 
     /**
@@ -176,7 +210,10 @@ final class PersonnelCandidateQuery
                         ->when(
                             $scheduledStart !== null && $scheduledEnd !== null,
                             fn (Builder $assignment): Builder => $assignment->whereHas('job', function (Builder $dispatch) use ($scheduledStart, $scheduledEnd): void {
-                                $dispatch->where(function (Builder $window) use ($scheduledStart, $scheduledEnd): void {
+                                $dispatch->whereNotIn('status', [
+                                    DispatchStatus::Completed->value,
+                                    DispatchStatus::Cancelled->value,
+                                ])->where(function (Builder $window) use ($scheduledStart, $scheduledEnd): void {
                                     $window->whereNull('scheduled_start')
                                         ->orWhereNull('scheduled_end')
                                         ->orWhere(function (Builder $complete) use ($scheduledStart, $scheduledEnd): void {
@@ -185,9 +222,16 @@ final class PersonnelCandidateQuery
                                         });
                                 });
                             }),
+                            fn (Builder $assignment): Builder => $assignment->whereHas('job', fn (Builder $dispatch): Builder => $dispatch->whereNotIn('status', [
+                                DispatchStatus::Completed->value,
+                                DispatchStatus::Cancelled->value,
+                            ])),
                         )
-                        ->with('job:id,reference,scheduled_start,scheduled_end');
+                        ->with('job:id,reference,status,scheduled_start,scheduled_end');
                 },
+                'rentalOperatorAssignments' => fn ($query) => $query
+                    ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $scheduledStart ?? now()))
+                    ->with('reservation:id,reference,status,dispatch_job_id'),
             ])
             ->when($filters->search() !== null, function (Builder $query) use ($filters): void {
                 $search = $filters->search();

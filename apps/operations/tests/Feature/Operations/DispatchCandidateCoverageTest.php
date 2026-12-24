@@ -229,3 +229,40 @@ test('eligible-only driver pages skip unlicensed operators and report eligible t
         ->and($first->data[0]['name'])->toBe('B Licensed')
         ->and($second->data[0]['name'])->toBe('D Licensed');
 });
+
+test('default personnel picker falls back to driver when operator_certification is missing and prefers driver when job only requests drivers', function (): void {
+    $driverOnly = coverageOperator('A Driver Only', 'valid');
+    $operatorWithCert = User::factory()->create(['name' => 'B Operator Cert']);
+    $operatorWithCert->syncRoles([RoleName::CraneOperator->value]);
+    $operatorWithCert->personnelProfile()->create(['availability_status' => 'available']);
+    $operatorWithCert->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OC-COV-1',
+        'credential_type' => 'TESDA',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+        'status' => 'active',
+    ]);
+
+    $defaultPage = app(PersonnelCandidateQuery::class)->page($this->job, ListDispatchCandidatesRequest::create('/', 'GET', [
+        'resource' => 'personnel',
+    ]));
+    $driverRow = collect($defaultPage->data)->firstWhere('id', $driverOnly->id);
+    $operatorRow = collect($defaultPage->data)->firstWhere('id', $operatorWithCert->id);
+    expect($driverRow['assignment_type'])->toBe('driver')
+        ->and($driverRow['eligible'])->toBeTrue()
+        ->and($operatorRow['assignment_type'])->toBe('crane_operator')
+        ->and($operatorRow['eligible'])->toBeTrue();
+
+    $this->job->update([
+        'resource_requirements' => [
+            'personnel' => ['driver' => 1, 'crane_operator' => 0],
+            'assets' => ['truck' => 1],
+        ],
+    ]);
+    $driverPrefPage = app(PersonnelCandidateQuery::class)->page($this->job->fresh(), ListDispatchCandidatesRequest::create('/', 'GET', [
+        'resource' => 'personnel',
+    ]));
+    expect(collect($driverPrefPage->data)->firstWhere('id', $operatorWithCert->id)['assignment_type'])->toBe('driver')
+        ->and(collect($driverPrefPage->data)->firstWhere('id', $driverOnly->id)['assignment_type'])->toBe('driver');
+});

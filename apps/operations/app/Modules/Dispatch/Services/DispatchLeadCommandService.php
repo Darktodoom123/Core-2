@@ -4,11 +4,15 @@ namespace App\Modules\Dispatch\Services;
 
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -74,6 +78,9 @@ final class DispatchLeadCommandService
                     'personnelProfile',
                     'personnelCredentials',
                     'dispatchAssignments' => fn ($assignmentQuery) => $assignmentQuery->whereNull('active_until')->with('job'),
+                    'rentalOperatorAssignments' => fn ($rentalQuery) => $rentalQuery
+                        ->where(fn ($q) => $q->whereNull('active_until')->orWhere('active_until', '>', $lockedAttempt->scheduled_start ?? now()))
+                        ->with('reservation:id,reference,status,dispatch_job_id'),
                 ])->lockForUpdate()->first();
                 if (! $user instanceof User || ! $this->eligible($user, (string) $offer->assignment_type, $plan, $lockedAttempt)) {
                     throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The proposed lead is not currently eligible for this dispatch.', status: 422);
@@ -122,7 +129,7 @@ final class DispatchLeadCommandService
             return false;
         }
         $roleOkay = match ($assignmentType) {
-            'crane_operator', 'operator', 'lead', 'foreman', 'driver' => $user->hasRole(RoleName::CraneOperator->value),
+            'crane_operator', 'operator', 'lead', 'foreman', 'field_foreman', 'driver' => $user->hasRole(RoleName::CraneOperator->value),
             default => false,
         };
         if (! $roleOkay) {
@@ -130,7 +137,7 @@ final class DispatchLeadCommandService
         }
         $kind = match ($assignmentType) {
             'driver' => 'driver_license',
-            'crane_operator' => 'operator_certification',
+            'crane_operator', 'operator', 'lead', 'foreman', 'field_foreman' => 'operator_certification',
             default => null,
         };
         if ($kind === null) {
@@ -148,7 +155,10 @@ final class DispatchLeadCommandService
     private function hasScheduleConflict(User $user, DispatchExecutionAttempt $attempt): bool
     {
         foreach ($user->dispatchAssignments as $assignment) {
-            $job = $assignment->job;
+            $job = $assignment->relationLoaded('job') ? $assignment->getRelation('job') : $assignment->job;
+            if (! $job instanceof DispatchJob || $job->status->isTerminal()) {
+                continue;
+            }
             if ($job->id === $attempt->legacy_dispatch_job_id) {
                 continue;
             }
@@ -156,6 +166,36 @@ final class DispatchLeadCommandService
                 return true;
             }
             if ($job->scheduled_start->lt($attempt->scheduled_end) && $job->scheduled_end->gt($attempt->scheduled_start)) {
+                return true;
+            }
+        }
+
+        $handoff = $attempt->relationLoaded('handoff') ? $attempt->handoff : null;
+        foreach ($user->rentalOperatorAssignments as $rentalAssignment) {
+            $reservation = $rentalAssignment->reservation;
+            if (! $reservation instanceof RentalReservation || $reservation->trashed()) {
+                continue;
+            }
+            if (in_array($reservation->status, [RentalReservationStatus::Returned, RentalReservationStatus::Cancelled], true)) {
+                continue;
+            }
+            if ($attempt->legacy_dispatch_job_id !== null && (int) $reservation->dispatch_job_id === (int) $attempt->legacy_dispatch_job_id) {
+                continue;
+            }
+            if ($handoff !== null
+                && $handoff->source_type === DispatchSourceType::RentalReservation->value
+                && (int) $handoff->source_id === (int) $reservation->id) {
+                continue;
+            }
+            if ($attempt->scheduled_start === null || $attempt->scheduled_end === null) {
+                if ($rentalAssignment->active_until->gt(now())) {
+                    return true;
+                }
+
+                continue;
+            }
+            if ($rentalAssignment->active_from->lt($attempt->scheduled_end)
+                && $rentalAssignment->active_until->gt($attempt->scheduled_start)) {
                 return true;
             }
         }

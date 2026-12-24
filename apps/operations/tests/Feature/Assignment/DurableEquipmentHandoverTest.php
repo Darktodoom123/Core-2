@@ -8,6 +8,8 @@ use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Idempotency\Models\CommandLog;
 use App\Platform\Identity\Enums\RoleName;
@@ -39,6 +41,14 @@ function durableHandoverFixture(): array
     /** @var User $relief */
     $relief = User::factory()->create(['is_active' => true, 'name' => 'Relief Operator']);
     $relief->syncRoles([RoleName::CraneOperator->value]);
+    $relief->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-DUR-'.$relief->id,
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
 
     /** @var OperationalAsset $asset */
     $asset = OperationalAsset::query()->create([
@@ -194,17 +204,29 @@ it('completes handover by unit and by token even after Cache::flush()', function
     Cache::flush();
     app('auth')->forgetGuards();
 
-    $this->withToken($fixtureA['relief']->createToken('in-b')->plainTextToken)
+    /** @var User $reliefB */
+    $reliefB = User::factory()->create(['is_active' => true, 'name' => 'Relief Operator B']);
+    $reliefB->syncRoles([RoleName::CraneOperator->value]);
+    $reliefB->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-DUR-B-'.$reliefB->id,
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
+
+    $this->withToken($reliefB->createToken('in-b')->plainTextToken)
         ->postJson("/api/v1/dispatch-jobs/{$jobB->id}/handover/claim", [
             'handover_token' => $tokenB,
         ])
         ->assertOk()
         ->assertJsonPath('data.status', 'transferred')
-        ->assertJsonPath('data.active_operator_id', $fixtureA['relief']->id);
+        ->assertJsonPath('data.active_operator_id', $reliefB->id);
 
     $claimedB = EquipmentHandover::query()->where('dispatch_job_id', $jobB->id)->firstOrFail();
     expect($claimedB->claimed_at)->not->toBeNull()
-        ->and($claimedB->claimed_by)->toBe($fixtureA['relief']->id);
+        ->and($claimedB->claimed_by)->toBe($reliefB->id);
 });
 
 it('persists wrong PIN attempts and permanently cancels handover after MAX_WRONG_PINS across Cache::flush()', function (): void {
@@ -481,4 +503,87 @@ it('replays a recorded UnitLink 201 response even after the linked asset is soft
         ->assertCreated();
 
     expect($replay->json('data.id'))->toBe($first->json('data.id'));
+});
+
+it('enforces multi-asset selection, lockout, job state, credential, HoS cap, and pending PIN cancellation', function (): void {
+    $fixture = durableHandoverFixture();
+    $outgoing = $fixture['outgoing'];
+    $relief = $fixture['relief'];
+    $asset = $fixture['asset'];
+    $job = $fixture['job'];
+    $outToken = $outgoing->createToken('out-hard')->plainTextToken;
+    $reliefToken = $relief->createToken('relief-hard')->plainTextToken;
+
+    // Second asset on the job makes bare initiate ambiguous (422) until specified.
+    $secondAsset = OperationalAsset::query()->create([
+        'code' => 'DUR-CRN-02',
+        'name' => 'Second Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $secondAsset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $outgoing->id,
+    ]);
+
+    $this->withToken($outToken)
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/handover/initiate")
+        ->assertUnprocessable();
+
+    $init = $this->withToken($outToken)
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/handover/initiate", [
+            'operational_asset_id' => $asset->id,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.asset_code', 'DUR-CRN-01');
+    $pin = (string) $init->json('data.pin');
+
+    // Relief without valid operator certification is rejected (422).
+    $unqualified = User::factory()->create(['is_active' => true]);
+    $unqualified->syncRoles([RoleName::CraneOperator->value]);
+    app('auth')->forgetGuards();
+    $this->withToken($unqualified->createToken('unqual')->plainTextToken)
+        ->postJson('/api/v1/equipment-handovers/claim', ['asset_code' => 'DUR-CRN-01', 'pin' => $pin])
+        ->assertUnprocessable();
+
+    // Relief at DOLE 10h HoS limit is rejected (422).
+    OperatorShift::query()->create([
+        'user_id' => $relief->id,
+        'status' => ShiftStatus::ACTIVE,
+        'started_at' => now()->subHours(10),
+        'operating_minutes' => 600,
+        'driving_minutes' => 0,
+        'standby_minutes' => 0,
+        'break_minutes' => 0,
+    ]);
+    app('auth')->forgetGuards();
+    $this->withToken($reliefToken)
+        ->postJson('/api/v1/equipment-handovers/claim', ['asset_code' => 'DUR-CRN-01', 'pin' => $pin])
+        ->assertUnprocessable();
+
+    // Safety lockout cancels pending handovers for that asset.
+    EquipmentHandover::cancelPendingForAsset($asset->code);
+    $handover = EquipmentHandover::query()->where('dispatch_job_id', $job->id)->latest('id')->firstOrFail();
+    expect($handover->cancelled_at)->not->toBeNull();
+
+    // Completed job rejects handover initiation (422).
+    $job->update(['status' => DispatchStatus::Completed]);
+    app('auth')->forgetGuards();
+    $this->withToken($outToken)
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/handover/initiate", [
+            'operational_asset_id' => $asset->id,
+        ])
+        ->assertUnprocessable();
+
+    // Locked-out asset rejects handover initiation (422).
+    $job->update(['status' => DispatchStatus::Working]);
+    $secondAsset->update(['status' => AssetStatus::UnderMaintenance]);
+    app('auth')->forgetGuards();
+    $this->withToken($outToken)
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/handover/initiate", [
+            'operational_asset_id' => $secondAsset->id,
+        ])
+        ->assertUnprocessable();
 });

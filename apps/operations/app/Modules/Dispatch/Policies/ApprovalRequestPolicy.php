@@ -35,4 +35,10 @@ final class ApprovalRequestPolicy
 
         return $permission !== null && $user->can($permission->value);
     }
+
+    public function withdraw(User $user, ApprovalRequest $approval): bool
+    {
+        return $approval->status === ApprovalStatus::Pending
+            && (int) $approval->requested_by === (int) $user->id;
+    }
 }

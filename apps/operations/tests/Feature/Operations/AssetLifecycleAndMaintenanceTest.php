@@ -1,17 +1,21 @@
 <?php
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dvir\Models\DvirInspection;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\Inspection;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -372,3 +376,147 @@ it('exposes open dispatch commitments as asset occupancy without changing the fl
         ->and($viewModels['CRN-BUSY']['dispatch_occupancy']['open_jobs_count'])->toBe(2)
         ->and($viewModels['CRN-FINISHED']['dispatch_occupancy'])->toBeNull();
 });
+
+it('releases open unit links on inspection lockout, maintenance open, and status lockout transitions', function (string $path): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-UL-'.strtoupper($path),
+        'name' => 'Lockout Unit Link Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    $link = UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_at' => now(),
+    ]);
+
+    if ($path === 'inspection') {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/inspections", [
+            'type' => 'safety',
+            'result' => 'failed',
+            'checklist' => [['id' => 'boom', 'label' => 'Boom crack', 'status' => 'critical']],
+        ])->assertCreated();
+    } elseif ($path === 'maintenance') {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/maintenance", [
+            'defect' => 'Hydraulic cylinder failure',
+            'dispatch_blocking' => true,
+        ])->assertCreated();
+    } else {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/status", [
+            'status' => $path,
+            'reason' => 'Taken out of service',
+        ])->assertOk();
+    }
+
+    expect($link->refresh()->released_at)->not->toBeNull()
+        ->and($link->release_reason)->toBe(UnitLinkReleaseReason::SafetyLockout);
+})->with(['inspection', 'maintenance', 'under_maintenance', 'awaiting_parts', 'unavailable']);
+
+it('rejects status restoration when only a clean DVIR exists or when a clean DVIR masks an unresolved defective DVIR', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-CLEAN-DVIR',
+        'name' => 'Clean DVIR Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::UnderMaintenance,
+    ]);
+
+    DvirInspection::query()->create([
+        'user_id' => $manager->id,
+        'operational_asset_id' => $asset->id,
+        'inspection_type' => 'pre_trip',
+        'has_defects' => false,
+        'critical_defects_count' => 0,
+        'signature_captured' => true,
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/status", [
+        'status' => AssetStatus::ReadyForService->value,
+        'reason' => 'Clean DVIR only',
+    ])->assertUnprocessable()->assertJsonValidationErrors('status');
+
+    Inspection::query()->create([
+        'operational_asset_id' => $asset->id,
+        'technician_id' => $manager->id,
+        'type' => 'safety',
+        'result' => 'passed',
+        'checklist' => ['boom' => true],
+        'completed_at' => now()->subHours(2),
+    ]);
+    DvirInspection::query()->create([
+        'user_id' => $manager->id,
+        'operational_asset_id' => $asset->id,
+        'inspection_type' => 'post_trip',
+        'has_defects' => true,
+        'critical_defects_count' => 1,
+        'signature_captured' => true,
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/status", [
+        'status' => AssetStatus::ReadyForService->value,
+        'reason' => 'Clean DVIR after defective DVIR',
+    ])->assertUnprocessable()->assertJsonValidationErrors('status');
+
+    expect($asset->refresh()->status)->toBe(AssetStatus::UnderMaintenance);
+});
+
+it('cancels pending equipment handovers on maintenance open, critical inspection lockout, and status lockout', function (string $path): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-HO-'.strtoupper($path),
+        'name' => 'Handover Lockout Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-HO-'.strtoupper($path),
+        'client' => 'Handover Client',
+        'title' => 'Handover Test',
+        'site' => 'Site H',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Working,
+        'created_by' => $manager->id,
+    ]);
+    $handover = EquipmentHandover::query()->create([
+        'dispatch_job_id' => $job->id,
+        'outgoing_user_id' => $operator->id,
+        'asset_code' => $asset->code,
+        'handover_token_hash' => hash('sha256', 'token-'.$path),
+        'pin_hash' => hash('sha256', '1234'),
+        'payload' => [],
+        'expires_at' => now()->addHour(),
+    ]);
+
+    if ($path === 'inspection') {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/inspections", [
+            'type' => 'safety',
+            'result' => 'failed',
+            'checklist' => [['id' => 'boom', 'label' => 'Boom crack', 'status' => 'critical']],
+        ])->assertCreated();
+    } elseif ($path === 'maintenance') {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/maintenance", [
+            'defect' => 'Hydraulic failure',
+            'dispatch_blocking' => true,
+        ])->assertCreated();
+    } else {
+        $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/status", [
+            'status' => $path,
+            'reason' => 'Locked out for safety',
+        ])->assertOk();
+    }
+
+    expect($handover->fresh()->cancelled_at)->not->toBeNull();
+})->with(['inspection', 'maintenance', 'under_maintenance', 'awaiting_parts', 'unavailable']);

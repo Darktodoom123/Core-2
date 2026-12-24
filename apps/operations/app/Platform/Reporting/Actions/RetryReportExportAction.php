@@ -37,6 +37,7 @@ final class RetryReportExportAction
             $now = now();
             $locked->update([
                 'status' => ReportExportStatus::Queued,
+                'request_fingerprint' => null,
                 'file_path' => null,
                 'mime_type' => null,
                 'checksum_sha256' => null,

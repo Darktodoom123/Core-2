@@ -4,6 +4,7 @@ namespace App\Platform\Gpt\Jobs;
 
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Gpt\Actions\SetGptCircuitBreaker;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Gpt\Services\BlockerAdviceFormatter;
@@ -13,16 +14,16 @@ use App\Platform\Gpt\Services\DispatchAdviceQualityGate;
 use App\Platform\Gpt\Services\DispatchAdvisoryNeed;
 use App\Platform\Gpt\Services\GptRecommendationTransition;
 use App\Platform\Gpt\Services\OpenAiClientWrapper;
+use App\Platform\Gpt\Services\ProposedResourceResolver;
 use App\Platform\Gpt\Services\RecordGptOperationalMetric;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
-use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -38,10 +39,9 @@ final class GenerateGptRecommendationJob implements ShouldQueue
 
     public int $timeout = 120;
 
-    /** @param array<string, mixed> $boundedContext */
+    /** Carries only the id: the worker rebuilds the context from current records. */
     public function __construct(
         public int $recommendationId,
-        public array $boundedContext,
         public bool $automatic = false,
     ) {
         $this->queue = 'ai';
@@ -63,155 +63,224 @@ final class GenerateGptRecommendationJob implements ShouldQueue
             GptRecommendationStatus::Processing,
         );
 
+        if (! $claimed && $this->job !== null && $this->attempts() > 1) {
+            $claimed = DB::transaction(function (): bool {
+                $locked = GptRecommendation::query()->lockForUpdate()->find($this->recommendationId);
+                if (! $locked instanceof GptRecommendation || $locked->status !== GptRecommendationStatus::Processing) {
+                    return false;
+                }
+
+                return GptRecommendation::query()
+                    ->whereKey($locked->id)
+                    ->where('status', GptRecommendationStatus::Processing->value)
+                    ->update(['updated_at' => now()]) === 1;
+            });
+        }
+
         if (! $claimed) {
             return;
         }
 
-        $recommendation = GptRecommendation::query()->find($this->recommendationId);
-        if (! $recommendation instanceof GptRecommendation) {
-            return;
-        }
-
-        if (($this->automatic || $recommendation->purpose === 'dispatch_blocker_resolution') && ! $this->automaticRequestIsCurrent($recommendation)) {
-            $transitions->compareAndSet($recommendation->id, GptRecommendationStatus::Processing, GptRecommendationStatus::Failed, [
-                'error_message' => 'Automatic suggestion deferred because dispatch context or access changed. Request a fresh suggestion when ready.',
-            ]);
-
-            return;
-        }
-
-        $startedAt = microtime(true);
-        $result = $openAi->withModel($recommendation->model)->generateRecommendation($this->boundedContext);
-        $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
-
-        if ($recommendation->purpose === 'dispatch_blocker_resolution' && ! $this->automaticRequestIsCurrent($recommendation)) {
-            $transitions->compareAndSet($recommendation->id, GptRecommendationStatus::Processing, GptRecommendationStatus::Failed, [
-                'error_message' => 'Dispatch resources changed while advice was generated. Request a fresh suggestion.',
-            ]);
-
-            return;
-        }
-
-        if ($result['success'] && $recommendation->purpose !== 'dispatch_blocker_resolution' && (
-            ! $this->proposedCandidatesAreEligible($result['recommendation'] ?? [])
-            || ! app(DispatchAdviceQualityGate::class)->hasSupportedClockTimes($result['recommendation'] ?? [], $this->boundedContext)
-        )) {
-            $result['success'] = false;
-            $result['recommendation'] = null;
-            $result['response_summary'] = null;
-        }
-
-        if ($result['success']) {
-            $recPayload = $result['recommendation'] ?? [];
-            $recPayload = $recommendation->purpose === 'dispatch_blocker_resolution'
-                ? app(BlockerAdviceFormatter::class)->build($this->boundedContext, $recPayload['options'] ?? [])
-                : $this->hydrateRecommendationDetails($recPayload, $this->boundedContext);
-            if ($recommendation->purpose !== 'dispatch_blocker_resolution') {
-                $recPayload = $this->markOptionalResources($recPayload);
-            }
-            if (isset($this->boundedContext['job']['version'])) {
-                $recPayload['job_version'] = $this->boundedContext['job']['version'];
-            }
-            $updated = $transitions->compareAndSet(
-                $recommendation->id,
-                GptRecommendationStatus::Processing,
-                GptRecommendationStatus::PendingReview,
-                [
-                    'recommendation' => $recPayload,
-                    'conflicts' => $recPayload['conflicts'] ?? [],
-                    'response_summary' => $result['response_summary'],
-                    'usage' => $result['usage'],
-                    'cost_usd' => $result['cost_usd'],
-                    'expires_at' => now()->addMinutes(15),
-                    'generated_at' => now(),
-                    'latency_ms' => $latencyMs,
-                    'error_message' => null,
-                ],
-            );
-
-            if (! $updated) {
+        try {
+            $recommendation = GptRecommendation::query()->find($this->recommendationId);
+            if (! $recommendation instanceof GptRecommendation) {
                 return;
             }
 
-            $this->recordMetric($metrics, $recommendation, 'generated', [
-                'status' => GptRecommendationStatus::PendingReview->value,
-                'usage' => $result['usage'],
-                'cost_usd' => $result['cost_usd'],
-                'latency_ms' => $latencyMs,
-            ]);
+            $isBlockerAdvice = $recommendation->purpose === 'dispatch_blocker_resolution';
+            if (SetGptCircuitBreaker::isPaused()) {
+                $this->markFailed($transitions, $recommendation, 'AI advice is paused by a System Administrator. Request a fresh suggestion after it resumes.');
 
-            $recommendation->refresh();
+                return;
+            }
+            $contextData = $this->currentContext($recommendation);
+            if ($contextData === null) {
+                $this->markFailed($transitions, $recommendation, 'Suggestion was not prepared because dispatch context or access changed. Request a fresh suggestion when ready.');
 
-            $requestedBy = $recommendation->requestedBy;
-            if ($requestedBy !== null && $recommendation->subject !== null) {
-                $audit->handle(
-                    $requestedBy,
-                    $recommendation->subject,
-                    'gpt.recommendation_generated',
-                    null,
+                return;
+            }
+            $context = $contextData['context'];
+
+            $startedAt = microtime(true);
+            $result = $openAi->withModel($recommendation->model)->generateRecommendation($context);
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+            if (! $this->dispatchIsUnchanged($recommendation, $contextData)) {
+                $this->recordFailure($transitions, $metrics, $recommendation, $result, $latencyMs, 'Dispatch resources changed while advice was generated. Request a fresh suggestion.');
+
+                return;
+            }
+
+            if ($result['success'] && ! $isBlockerAdvice) {
+                $result['recommendation'] = $this->verifiedSuggestion($recommendation, $result['recommendation'] ?? [], $context);
+                $result['success'] = $result['recommendation'] !== null;
+            }
+
+            if ($result['success']) {
+                $recPayload = $result['recommendation'] ?? [];
+                if ($isBlockerAdvice) {
+                    $recPayload = app(BlockerAdviceFormatter::class)->build($context, $recPayload['options'] ?? []);
+                }
+                $recPayload['job_version'] = $context['job']['version'];
+                $updated = $transitions->compareAndSet(
+                    $recommendation->id,
+                    GptRecommendationStatus::Processing,
+                    GptRecommendationStatus::PendingReview,
                     [
-                        'recommendation_id' => $recommendation->id,
-                        'purpose' => $recommendation->purpose,
-                        'model' => $recommendation->model,
+                        'context_hash' => $contextData['context_hash'],
+                        'automation_hash' => $contextData['automation_hash'],
+                        'input_references' => $contextData['input_references'],
+                        'recommendation' => $recPayload,
+                        'conflicts' => $recPayload['conflicts'] ?? [],
+                        'response_summary' => $result['response_summary'],
+                        'usage' => $result['usage'],
                         'cost_usd' => $result['cost_usd'],
-                        'expires_at' => $recommendation->expires_at instanceof CarbonInterface ? $recommendation->expires_at->toIso8601String() : null,
-                    ]
+                        'expires_at' => now()->addMinutes(15),
+                        'generated_at' => now(),
+                        'latency_ms' => $latencyMs,
+                        'error_message' => null,
+                    ],
+                );
+
+                if (! $updated) {
+                    return;
+                }
+
+                $this->recordMetric($metrics, $recommendation, 'generated', [
+                    'status' => GptRecommendationStatus::PendingReview->value,
+                    'usage' => $result['usage'],
+                    'cost_usd' => $result['cost_usd'],
+                    'latency_ms' => $latencyMs,
+                ]);
+
+                $recommendation->refresh();
+
+                $requestedBy = $recommendation->requestedBy;
+                if ($requestedBy !== null && $recommendation->subject !== null) {
+                    $audit->handle(
+                        $requestedBy,
+                        $recommendation->subject,
+                        'gpt.recommendation_generated',
+                        null,
+                        [
+                            'recommendation_id' => $recommendation->id,
+                            'purpose' => $recommendation->purpose,
+                            'model' => $recommendation->model,
+                            'cost_usd' => $result['cost_usd'],
+                            'expires_at' => $recommendation->expires_at instanceof CarbonInterface ? $recommendation->expires_at->toIso8601String() : null,
+                        ]
+                    );
+                }
+            } else {
+                $this->recordFailure($transitions, $metrics, $recommendation, $result, $latencyMs, $result['is_timeout'] ? 'GPT generation timed out. Please retry.' : 'GPT generation failed. Please retry.');
+            }
+        } catch (Throwable $e) {
+            if ($this->job === null || $this->attempts() >= $this->tries) {
+                $transitions->compareAndSet(
+                    $this->recommendationId,
+                    GptRecommendationStatus::Processing,
+                    GptRecommendationStatus::Failed,
+                    ['error_message' => 'GPT generation failed. Retry to create a fresh recommendation.'],
                 );
             }
-        } else {
-            $updated = $transitions->compareAndSet(
-                $recommendation->id,
-                GptRecommendationStatus::Processing,
-                GptRecommendationStatus::Failed,
-                [
-                    'error_message' => $result['is_timeout'] ? 'GPT generation timed out. Please retry.' : 'GPT generation failed. Please retry.',
-                    'response_summary' => null,
-                    'usage' => $result['usage'],
-                    'cost_usd' => $result['cost_usd'],
-                    'latency_ms' => $latencyMs,
-                ],
-            );
 
-            if (! $updated) {
-                return;
-            }
-
-            $this->recordMetric($metrics, $recommendation, 'failed', [
-                'status' => GptRecommendationStatus::Failed->value,
-                'usage' => $result['usage'],
-                'cost_usd' => $result['cost_usd'],
-                'latency_ms' => $latencyMs,
-            ]);
-
-            Log::warning('GPT recommendation generation failed.', [
-                'recommendation_id' => $recommendation->id,
-                'reason' => $result['is_timeout'] ? 'timeout' : 'provider_or_schema_failure',
-            ]);
+            throw $e;
         }
     }
 
-    private function automaticRequestIsCurrent(GptRecommendation $recommendation): bool
+    private function markFailed(GptRecommendationTransition $transitions, GptRecommendation $recommendation, string $message): void
+    {
+        $transitions->compareAndSet($recommendation->id, GptRecommendationStatus::Processing, GptRecommendationStatus::Failed, ['error_message' => $message]);
+    }
+
+    /** @param array<string, mixed> $result */
+    private function recordFailure(GptRecommendationTransition $transitions, RecordGptOperationalMetric $metrics, GptRecommendation $recommendation, array $result, int $latencyMs, string $message): void
+    {
+        $updated = $transitions->compareAndSet($recommendation->id, GptRecommendationStatus::Processing, GptRecommendationStatus::Failed, [
+            'error_message' => $message,
+            'response_summary' => null,
+            'usage' => $result['usage'],
+            'cost_usd' => $result['cost_usd'],
+            'latency_ms' => $latencyMs,
+        ]);
+        if (! $updated) {
+            return;
+        }
+
+        $this->recordMetric($metrics, $recommendation, 'failed', [
+            'status' => GptRecommendationStatus::Failed->value,
+            'usage' => $result['usage'],
+            'cost_usd' => $result['cost_usd'],
+            'latency_ms' => $latencyMs,
+        ]);
+        Log::warning('GPT recommendation generation failed.', [
+            'recommendation_id' => $recommendation->id,
+            'reason' => $result['is_timeout'] ? 'timeout' : 'provider_schema_or_context_failure',
+        ]);
+    }
+
+    /**
+     * Context rebuilt under the requester's current access, or null when the
+     * request should no longer be sent to the provider.
+     *
+     * @return array{context: array<string, mixed>, context_hash: string, automation_hash: string, input_references: array{user_ids: list<int>, asset_ids: list<int>}, prompt_summary: string}|null
+     */
+    private function currentContext(GptRecommendation $recommendation): ?array
     {
         $actor = $recommendation->requestedBy;
         $subject = $recommendation->subject;
-
         $isBlockerAdvice = $recommendation->purpose === 'dispatch_blocker_resolution';
-        $context = $subject instanceof DispatchJob
-            ? ($isBlockerAdvice
-                ? app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($subject)
-                : app(BoundedContextBuilder::class)->buildForDispatchJob($subject))
-            : null;
+        if (($this->automatic && ! config('services.openai.proactive_enabled', true))
+            || ($isBlockerAdvice && ! config('services.openai.blocker_resolution_enabled', false))
+            || ! $actor instanceof User || ! $actor->is_active || $actor->suspended_at !== null
+            || ! $actor->can(PermissionName::GptUseDispatch->value)
+            || ! $subject instanceof DispatchJob || $subject->status->isTerminal()
+            || (! $isBlockerAdvice && ! $subject->status->acceptsNewAssignments())
+            || Gate::forUser($actor)->denies('view', $subject)
+            || ($this->automatic && ! $isBlockerAdvice && ! app(DispatchAdvisoryNeed::class)->exists($subject))) {
+            return null;
+        }
 
-        return (! $this->automatic || (bool) config('services.openai.proactive_enabled', true))
-            && (! $isBlockerAdvice || (bool) config('services.openai.blocker_resolution_enabled', false))
-            && ! Cache::get('gpt_circuit_breaker_disabled', false)
-            && $actor instanceof User && $actor->is_active && $actor->suspended_at === null
-            && $actor->can(PermissionName::GptUseDispatch->value)
-            && $subject instanceof DispatchJob
-            && Gate::forUser($actor)->allows('view', $subject)
-            && ($isBlockerAdvice || app(DispatchAdvisoryNeed::class)->exists($subject))
-            && $context !== null
-            && $recommendation->context_hash === $context['context_hash'];
+        $contextData = $isBlockerAdvice
+            ? app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($subject)
+            : app(BoundedContextBuilder::class)->buildForDispatchJob($subject);
+
+        // A person asked about the dispatch as it is now. Automatic and blocker
+        // requests answer one recorded problem, so they stop when it changed.
+        return $contextData !== null && ($this->automatic || $isBlockerAdvice) && $contextData['context_hash'] !== $recommendation->context_hash
+            ? null
+            : $contextData;
+    }
+
+    /** @param array{context: array<string, mixed>, context_hash: string} $contextData */
+    private function dispatchIsUnchanged(GptRecommendation $recommendation, array $contextData): bool
+    {
+        if ($recommendation->purpose === 'dispatch_blocker_resolution') {
+            $recommendation->unsetRelation('subject')->unsetRelation('requestedBy');
+
+            return $this->currentContext($recommendation) !== null;
+        }
+
+        return DispatchJob::query()
+            ->whereKey($recommendation->subject_id)
+            ->where('version', $contextData['context']['job']['version'])
+            ->where('status', $contextData['context']['job']['status'])
+            ->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>|null
+     */
+    private function verifiedSuggestion(GptRecommendation $recommendation, array $payload, array $context): ?array
+    {
+        $subject = $recommendation->subject;
+        if (! $subject instanceof DispatchJob || ! app(DispatchAdviceQualityGate::class)->hasSupportedClockTimes($payload, $context)) {
+            return null;
+        }
+
+        return app(ProposedResourceResolver::class)->resolve($subject, $payload, $context);
     }
 
     /** @param array<string, mixed> $values */
@@ -228,98 +297,6 @@ final class GenerateGptRecommendationJob implements ShouldQueue
         }
     }
 
-    /** @param array<string, mixed> $payload */
-    private function proposedCandidatesAreEligible(array $payload): bool
-    {
-        $eligiblePersonnel = [];
-        foreach ($this->boundedContext['personnel_candidates'] ?? [] as $candidate) {
-            if (is_array($candidate) && ($candidate['eligible'] ?? false) === true) {
-                $eligiblePersonnel[(int) ($candidate['user_id'] ?? 0)] = true;
-            }
-        }
-
-        $eligibleAssets = [];
-        foreach ($this->boundedContext['asset_candidates'] ?? [] as $candidate) {
-            if (is_array($candidate) && ($candidate['eligible'] ?? false) === true) {
-                $eligibleAssets[(int) ($candidate['asset_id'] ?? 0)] = true;
-            }
-        }
-
-        $seenPersonnel = [];
-        foreach ($payload['proposed_personnel'] ?? [] as $person) {
-            $id = is_array($person) ? $person['user_id'] ?? null : null;
-            if (! $this->isEligibleCandidateId($id, $eligiblePersonnel, $seenPersonnel)) {
-                return false;
-            }
-        }
-
-        $seenAssets = [];
-        foreach ($payload['proposed_assets'] ?? [] as $asset) {
-            $id = is_array($asset) ? ($asset['operational_asset_id'] ?? $asset['asset_id'] ?? null) : null;
-            if (! $this->isEligibleCandidateId($id, $eligibleAssets, $seenAssets)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * @param  array<int, true>  $eligible
-     * @param  array<int, true>  $seen
-     */
-    private function isEligibleCandidateId(mixed $value, array $eligible, array &$seen): bool
-    {
-        if (! is_int($value) && (! is_string($value) || ! ctype_digit($value))) {
-            return false;
-        }
-
-        $id = (int) $value;
-        if ($id <= 0 || ! isset($eligible[$id]) || isset($seen[$id])) {
-            return false;
-        }
-
-        $seen[$id] = true;
-
-        return true;
-    }
-
-    /** @param array<string, mixed> $payload
-     * @return array<string, mixed>
-     */
-    private function markOptionalResources(array $payload): array
-    {
-        $requirements = $this->boundedContext['job']['resource_requirements'] ?? null;
-        if (! is_array($requirements)) {
-            return $payload;
-        }
-
-        foreach (['proposed_personnel' => ['personnel', 'assigned_personnel'], 'proposed_assets' => ['assets', 'assigned_assets']] as $key => [$group, $assignedKey]) {
-            $alreadyAssigned = [];
-            foreach ($this->boundedContext['job'][$assignedKey] ?? [] as $assignment) {
-                if (is_array($assignment) && is_string($assignment['assignment_type'] ?? null)) {
-                    $type = $assignment['assignment_type'];
-                    $alreadyAssigned[$type] = ($alreadyAssigned[$type] ?? 0) + 1;
-                }
-            }
-            $covered = [];
-            $resources = $payload[$key] ?? [];
-            foreach ($resources as &$resource) {
-                $type = $resource['assignment_type'] ?? null;
-                if (! is_string($type)) {
-                    continue;
-                }
-                $required = (int) ($requirements[$group][$type] ?? 0);
-                $covered[$type] = ($covered[$type] ?? 0) + 1;
-                $resource['optional'] = $covered[$type] > max(0, $required - ($alreadyAssigned[$type] ?? 0));
-            }
-            unset($resource);
-            $payload[$key] = $resources;
-        }
-
-        return $payload;
-    }
-
     public function failed(Throwable $exception): void
     {
         $recommendation = GptRecommendation::query()->find($this->recommendationId);
@@ -333,150 +310,5 @@ final class GenerateGptRecommendationJob implements ShouldQueue
                 $transitions->compareAndSet($recommendation->id, GptRecommendationStatus::Processing, GptRecommendationStatus::Failed, $attributes);
             }
         }
-    }
-
-    /**
-     * @param  array<string, mixed>  $recPayload
-     * @param  array<string, mixed>  $boundedContext
-     * @return array<string, mixed>
-     */
-    private function hydrateRecommendationDetails(array $recPayload, array $boundedContext): array
-    {
-        $personnelCandidates = [];
-        if (isset($boundedContext['personnel_candidates']) && is_iterable($boundedContext['personnel_candidates'])) {
-            foreach ($boundedContext['personnel_candidates'] as $candidate) {
-                if (is_array($candidate) && isset($candidate['user_id'])) {
-                    $personnelCandidates[(int) $candidate['user_id']] = $candidate;
-                }
-            }
-        }
-
-        $assetCandidates = [];
-        if (isset($boundedContext['asset_candidates']) && is_iterable($boundedContext['asset_candidates'])) {
-            foreach ($boundedContext['asset_candidates'] as $candidate) {
-                if (is_array($candidate)) {
-                    $cId = (int) ($candidate['asset_id'] ?? $candidate['operational_asset_id'] ?? 0);
-                    if ($cId > 0) {
-                        $assetCandidates[$cId] = $candidate;
-                    }
-                }
-            }
-        }
-
-        $missingUserIds = [];
-        if (isset($recPayload['proposed_personnel']) && is_array($recPayload['proposed_personnel'])) {
-            foreach ($recPayload['proposed_personnel'] as $person) {
-                $userId = is_array($person)
-                    ? (int) ($person['user_id'] ?? 0)
-                    : (is_numeric($person) ? (int) $person : 0);
-
-                if ($userId > 0 && (! isset($personnelCandidates[$userId]) || empty($person['name']) || empty($person['role']))) {
-                    $missingUserIds[] = $userId;
-                }
-            }
-        }
-
-        $missingAssetIds = [];
-        if (isset($recPayload['proposed_assets']) && is_array($recPayload['proposed_assets'])) {
-            foreach ($recPayload['proposed_assets'] as $asset) {
-                $assetId = is_array($asset)
-                    ? (int) ($asset['operational_asset_id'] ?? $asset['asset_id'] ?? 0)
-                    : (is_numeric($asset) ? (int) $asset : 0);
-
-                if ($assetId > 0 && (! isset($assetCandidates[$assetId]) || empty($asset['name']) || empty($asset['asset_code']))) {
-                    $missingAssetIds[] = $assetId;
-                }
-            }
-        }
-
-        $dbUsers = $missingUserIds !== []
-            ? User::query()->whereIn('id', array_unique($missingUserIds))->get()->keyBy('id')
-            : collect();
-
-        $dbAssets = $missingAssetIds !== []
-            ? OperationalAsset::query()->withTrashed()->whereIn('id', array_unique($missingAssetIds))->get()->keyBy('id')
-            : collect();
-
-        if (isset($recPayload['proposed_personnel']) && is_array($recPayload['proposed_personnel'])) {
-            $recPayload['proposed_personnel'] = array_values(array_filter(array_map(function ($person) use ($personnelCandidates, $dbUsers) {
-                $userId = is_array($person)
-                    ? (int) ($person['user_id'] ?? 0)
-                    : (is_numeric($person) ? (int) $person : 0);
-
-                if ($userId <= 0) {
-                    return null;
-                }
-
-                $candidate = $personnelCandidates[$userId] ?? null;
-                $userModel = $dbUsers->get($userId);
-
-                $userName = $userModel instanceof User ? $userModel->name : null;
-                $userRole = ($userModel instanceof User && $userModel->operationalRole() !== null)
-                    ? $userModel->operationalRole()->value
-                    : null;
-
-                $candidateName = (isset($candidate['name']) && is_string($candidate['name'])) ? $candidate['name'] : null;
-                $candidateRole = (isset($candidate['role']) && is_string($candidate['role'])) ? $candidate['role'] : null;
-
-                $name = $candidateName ?? $userName;
-                $role = $candidateRole ?? $userRole;
-                $assignmentType = $candidate['assignment_type'] ?? 'crew';
-
-                return array_filter([
-                    'user_id' => $userId,
-                    'name' => $name,
-                    'role' => $role,
-                    'assignment_type' => $assignmentType,
-                ], static fn ($v) => $v !== null);
-            }, $recPayload['proposed_personnel'])));
-        }
-
-        if (isset($recPayload['proposed_assets']) && is_array($recPayload['proposed_assets'])) {
-            $recPayload['proposed_assets'] = array_values(array_filter(array_map(function ($asset) use ($assetCandidates, $dbAssets) {
-                $assetId = is_array($asset)
-                    ? (int) ($asset['operational_asset_id'] ?? $asset['asset_id'] ?? 0)
-                    : (is_numeric($asset) ? (int) $asset : 0);
-
-                if ($assetId <= 0) {
-                    return null;
-                }
-
-                $candidate = $assetCandidates[$assetId] ?? null;
-                $assetModel = $dbAssets->get($assetId);
-
-                $assetName = $assetModel instanceof OperationalAsset ? $assetModel->name : null;
-                $assetCode = $assetModel instanceof OperationalAsset ? $assetModel->code : null;
-                $assetKind = $assetModel instanceof OperationalAsset ? $assetModel->kind : null;
-                $assetCapacity = ($assetModel instanceof OperationalAsset && $assetModel->rated_capacity !== null)
-                    ? trim(((float) $assetModel->rated_capacity).' '.$assetModel->capacity_unit)
-                    : null;
-
-                $candidateName = (isset($candidate['name']) && is_string($candidate['name'])) ? $candidate['name'] : null;
-                $candidateCode = (isset($candidate['code']) && is_string($candidate['code']))
-                    ? $candidate['code']
-                    : ((isset($candidate['asset_code']) && is_string($candidate['asset_code'])) ? $candidate['asset_code'] : null);
-                $candidateKind = (isset($candidate['kind']) && is_string($candidate['kind'])) ? $candidate['kind'] : null;
-                $candidateCapacity = isset($candidate['rated_capacity'])
-                    ? trim(((float) $candidate['rated_capacity']).' '.($candidate['capacity_unit'] ?? ''))
-                    : null;
-
-                $name = $candidateName ?? $assetName;
-                $code = $candidateCode ?? $assetCode;
-                $kind = $candidateKind ?? $assetKind;
-                $capacity = $candidateCapacity ?? $assetCapacity;
-                $assignmentType = $kind ?? 'equipment';
-
-                return array_filter([
-                    'operational_asset_id' => $assetId,
-                    'name' => $name,
-                    'asset_code' => $code,
-                    'kind' => $kind,
-                    'capacity' => $capacity,
-                    'assignment_type' => $assignmentType,
-                ], static fn ($v) => $v !== null);
-            }, $recPayload['proposed_assets'])));
-        }
-
-        return $recPayload;
     }
 }

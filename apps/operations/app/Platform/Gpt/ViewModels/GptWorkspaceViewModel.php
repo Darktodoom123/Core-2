@@ -68,7 +68,14 @@ final class GptWorkspaceViewModel
             ? OperationalAsset::query()->withTrashed()->whereIn('id', array_unique($assetIds))->get()->keyBy('id')
             : collect();
 
-        return $recommendations->map(static function (GptRecommendation $rec) use ($dispatchMorphClass, $users, $assets): array {
+        // Suggestions for a live or finished dispatch are history and cannot be asked for again.
+        $openDispatchIds = DispatchJob::query()
+            ->whereKey($recommendations->where('purpose', 'dispatch_assignment')->pluck('subject_id')->unique()->values()->all())
+            ->get(['id', 'status'])
+            ->filter(static fn (DispatchJob $job): bool => $job->status->acceptsNewAssignments())
+            ->modelKeys();
+
+        return $recommendations->map(static function (GptRecommendation $rec) use ($dispatchMorphClass, $users, $assets, $openDispatchIds): array {
             $rawPersonnel = is_array($rec->recommendation['proposed_personnel'] ?? null)
                 ? $rec->recommendation['proposed_personnel']
                 : [];
@@ -182,6 +189,12 @@ final class GptWorkspaceViewModel
             }
             $recData['proposed_personnel'] = $proposedPersonnel;
             $recData['proposed_assets'] = $proposedAssets;
+            $recData['reasons'] = self::textList($recData['reasons'] ?? null);
+            $recData['assumptions'] = self::textList($recData['assumptions'] ?? null);
+            $isOpen = $rec->status === GptRecommendationStatus::PendingReview;
+            $isExpired = $rec->status === GptRecommendationStatus::Expired || ($isOpen && $rec->isExpired());
+            $wasCheckedByServer = $isOpen && ! $isExpired && $rec->purpose === 'dispatch_assignment'
+                && ($proposedPersonnel !== [] || $proposedAssets !== []);
 
             return [
                 'id' => (int) $rec->getKey(),
@@ -199,7 +212,7 @@ final class GptWorkspaceViewModel
                 'blocker_options' => $rec->purpose === 'dispatch_blocker_resolution' ? $recData['options'] : null,
                 'proposed_personnel' => $proposedPersonnel,
                 'proposed_assets' => $proposedAssets,
-                'conflicts' => $rec->conflicts ?? [],
+                'conflicts' => self::textList($rec->conflicts),
                 'model' => $rec->model,
                 'cost_usd' => $rec->cost_usd !== null ? (float) $rec->cost_usd : null,
                 'usage' => is_array($rec->usage) ? [
@@ -208,14 +221,21 @@ final class GptWorkspaceViewModel
                     'total_tokens' => (int) ($rec->usage['total_tokens'] ?? 0),
                 ] : null,
                 'generated_at' => $rec->generated_at?->toIso8601String(),
+                // Every proposed resource passed the server's own checks at this time.
+                'eligibility_checked_at' => $wasCheckedByServer ? $rec->generated_at?->toIso8601String() : null,
                 'latency_ms' => $rec->latency_ms,
                 'purge_at' => $rec->purge_at?->toIso8601String(),
                 'expires_at' => $rec->expires_at instanceof CarbonInterface ? $rec->expires_at->toIso8601String() : null,
                 'expires_in_seconds' => $rec->expires_at instanceof CarbonInterface ? max(0, (int) now()->diffInSeconds($rec->expires_at, false)) : 0,
-                'is_expired' => $rec->isExpired(),
-                'is_retryable' => ! ($rec->purpose === 'dispatch_assignment' && config('services.openai.blocker_resolution_enabled', false))
+                'is_expired' => $isExpired,
+                'is_retryable' => ! ($rec->purpose === 'dispatch_assignment'
+                    && (config('services.openai.blocker_resolution_enabled', false) || ! in_array((int) $rec->subject_id, $openDispatchIds, true)))
                     && $rec->status !== GptRecommendationStatus::Accepted
-                    && ($rec->status->isTerminal() || ($rec->status === GptRecommendationStatus::PendingReview && $rec->isExpired())),
+                    && (
+                        $rec->status->isTerminal()
+                        || ($rec->status === GptRecommendationStatus::PendingReview && $rec->isExpired())
+                        || $rec->isStuckPending()
+                    ),
                 'retry_url' => "/operations/gpt-recommendations/{$rec->id}/retry",
                 'error_message' => $rec->error_message,
                 'requested_by' => [
@@ -232,5 +252,11 @@ final class GptWorkspaceViewModel
                 'is_advisory' => true,
             ];
         })->values()->all();
+    }
+
+    /** @return list<string> */
+    private static function textList(mixed $value): array
+    {
+        return array_values(array_filter(is_array($value) ? $value : [$value], static fn (mixed $item): bool => is_string($item) && trim($item) !== ''));
     }
 }

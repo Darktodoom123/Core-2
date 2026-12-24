@@ -8,11 +8,16 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Modules\Fleet\Services\AssetPermitCompliance;
+use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
 use App\Modules\HoursOfService\Queries\CalculateHosClocksQuery;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetCategory;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 final class WorkspaceAssetsViewModel
@@ -37,8 +42,10 @@ final class WorkspaceAssetsViewModel
      * @param  Collection<int, OperationalAsset>  $assets
      * @return array<int, array<string, mixed>>
      */
-    public static function assets(Collection $assets): array
+    public static function assets(Collection $assets, ?User $actor = null): array
     {
+        $resolvedActor = $actor ?? auth()->user();
+        $resolvedActor = $resolvedActor instanceof User ? $resolvedActor : null;
         $assetIds = $assets
             ->map(static fn (OperationalAsset $asset): string => (string) $asset->getKey())
             ->values();
@@ -61,9 +68,32 @@ final class WorkspaceAssetsViewModel
 
         $inspectionReadiness = app(AssetInspectionReadiness::class);
         $permitComplianceService = app(AssetPermitCompliance::class);
+        $preventiveMaintenance = app(AssetPreventiveMaintenance::class);
+        $now = CarbonImmutable::now();
+        $overduePmByAsset = [];
+        $missingPmAssetIds = [];
+        foreach ($assets as $asset) {
+            $attributes = $asset->getAttributes();
+            if (array_key_exists('latest_pm_due_at', $attributes)) {
+                $rawDueAt = $attributes['latest_pm_due_at'];
+                if ($rawDueAt !== null && $rawDueAt !== '') {
+                    $dueAt = $rawDueAt instanceof CarbonInterface
+                        ? CarbonImmutable::instance($rawDueAt)
+                        : CarbonImmutable::parse((string) $rawDueAt);
+                    if ($dueAt->lt($now)) {
+                        $overduePmByAsset[(int) $asset->getKey()] = $dueAt;
+                    }
+                }
+            } else {
+                $missingPmAssetIds[] = (int) $asset->getKey();
+            }
+        }
+        if ($missingPmAssetIds !== []) {
+            $overduePmByAsset += $preventiveMaintenance->dueBeforeForAssets($missingPmAssetIds, $now);
+        }
         $hosClocksQuery = app(CalculateHosClocksQuery::class);
 
-        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges, $inspectionReadiness, $permitComplianceService, $hosClocksQuery): array {
+        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges, $inspectionReadiness, $permitComplianceService, $preventiveMaintenance, $overduePmByAsset, $hosClocksQuery, $resolvedActor): array {
             $blockingCount = (int) $asset->getAttribute('blocking_work_orders_count');
             $inspectionsCount = $asset->getAttribute('inspections_count');
             $dvirInspectionsCount = $asset->getAttribute('dvir_inspections_count');
@@ -87,7 +117,9 @@ final class WorkspaceAssetsViewModel
                 ? $permitComplianceService->summary($asset, $asset->documents)
                 : null;
             $permitBlocked = $permitCompliance['blocks_dispatch'] ?? false;
-            $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked;
+            $pmDueAt = $overduePmByAsset[(int) $asset->getKey()] ?? null;
+            $pmOverdue = $pmDueAt !== null;
+            $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked && ! $pmOverdue;
             $dispatchabilityBlockers = [];
             if (! $asset->status->dispatchable()) {
                 $dispatchabilityBlockers[] = [
@@ -117,15 +149,28 @@ final class WorkspaceAssetsViewModel
                     'detail' => 'Renew or upload the permit in Permits and compliance before dispatch.',
                 ];
             }
+            if ($pmOverdue) {
+                $dispatchabilityBlockers[] = [
+                    'code' => 'preventive_maintenance',
+                    'label' => 'Preventive maintenance is overdue',
+                    'detail' => "Preventive maintenance was due {$preventiveMaintenance->describe($pmDueAt)}. Complete and release maintenance before dispatch.",
+                ];
+            }
 
             $statusChange = $latestStatusChanges->get((string) $asset->getKey())
                 ?? $latestStatusChanges->get($asset->getKey());
 
             // The operator who linked the unit first: their shift usually
             // started before the link, so it does not name the unit itself.
-            $linkShift = $asset->relationLoaded('openUnitLink')
-                ? $asset->openUnitLink?->activeShift
-                : null;
+            $openUnitLink = $asset->relationLoaded('openUnitLink') ? $asset->openUnitLink : null;
+            $openUnitLinkData = $openUnitLink === null ? null : [
+                'id' => (int) $openUnitLink->id,
+                'user_id' => (int) $openUnitLink->user_id,
+                'operator_name' => $openUnitLink->relationLoaded('user') ? $openUnitLink->user->name : null,
+                'dispatch_job_id' => $openUnitLink->dispatch_job_id !== null ? (int) $openUnitLink->dispatch_job_id : null,
+                'linked_at' => $openUnitLink->linked_at->toIso8601String(),
+            ];
+            $linkShift = $openUnitLink?->activeShift;
             $activeShift = $linkShift
                 ?? ($asset->relationLoaded('activeOperatorShift') ? $asset->activeOperatorShift : null);
             $activeOperator = null;
@@ -235,18 +280,25 @@ final class WorkspaceAssetsViewModel
                 : ($asset->relationLoaded('maintenanceWorkOrders')
                     ? $asset->maintenanceWorkOrders->first(fn ($o) => (bool) $o->dispatch_blocking && $o->released_at === null)
                     : null);
-            $isLockedOut = $asset->status->value === 'under_maintenance' || $blockingCount > 0 || $blockingOrder !== null;
+            $isUnavailable = $asset->status->value === 'unavailable';
+            $isLockedOut = $asset->status->value === 'under_maintenance' || $isUnavailable || $blockingCount > 0 || $blockingOrder !== null;
             $lockoutReason = null;
             if ($isLockedOut) {
                 $lockoutReason = $blockingOrder !== null
                     ? $blockingOrder->defect
-                    : ($blockingCount > 0 ? "Blocked by {$blockingCount} active maintenance order(s)" : 'Equipment under maintenance');
+                    : ($blockingCount > 0
+                        ? "Blocked by {$blockingCount} active maintenance order(s)"
+                        : ($isUnavailable ? 'Asset unavailable / safety lockdown active' : 'Equipment under maintenance'));
             }
+            $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
+            $canOverride = $resolvedActor instanceof User
+                && $resolvedActor->can(($isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain)->value);
             $lockoutData = [
                 'is_locked_out' => $isLockedOut,
+                'is_unavailable' => $isUnavailable,
                 'lockout_reason' => $lockoutReason,
                 'critical_defects_count' => $latestDvir !== null ? (int) $latestDvir->critical_defects_count : 0,
-                'can_override' => true,
+                'can_override' => $canOverride,
                 'blocking_work_order_id' => $blockingOrder?->id,
             ];
             $assetCategory = AssetCategory::fromAsset($asset->kind, $asset->subtype);
@@ -297,6 +349,7 @@ final class WorkspaceAssetsViewModel
                     ],
                 ] : null,
                 'active_operator' => $activeOperator,
+                'open_unit_link' => $openUnitLinkData,
                 'hos' => $hosData,
                 'latest_dvir' => $dvirData,
                 'dvir_inspections' => $dvirInspections,

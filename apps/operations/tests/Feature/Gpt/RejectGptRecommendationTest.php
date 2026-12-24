@@ -49,7 +49,8 @@ test('authorized dispatcher can reject a pending gpt recommendation with reason'
     ]);
 
     $response->assertRedirect();
-    $response->assertSessionHas('flash.info');
+    $response->assertSessionHas('flash.tone', 'info')
+        ->assertSessionHas('flash.message');
 
     $recommendation->refresh();
     expect($recommendation->status->value)->toBe('rejected')

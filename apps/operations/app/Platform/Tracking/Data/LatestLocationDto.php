@@ -57,13 +57,13 @@ final readonly class LatestLocationDto
         };
     }
 
-    public static function computeFreshness(?CarbonInterface $timestamp, bool $sharingEnabled): string
+    public static function computeFreshness(?CarbonInterface $timestamp, bool $sharingEnabled, bool $hasCoordinates = true): string
     {
-        if (! $sharingEnabled || ! $timestamp) {
+        if (! $sharingEnabled || ! $hasCoordinates || ! $timestamp) {
             return 'offline';
         }
 
-        $secondsAgo = (int) abs(now()->diffInSeconds($timestamp));
+        $secondsAgo = now()->getTimestamp() - $timestamp->getTimestamp();
 
         if ($secondsAgo <= 180) {
             return 'fresh';
@@ -85,22 +85,27 @@ final readonly class LatestLocationDto
         $capturedAt = $update->captured_at ? CarbonImmutable::instance($update->captured_at) : null;
         $receivedAt = $update->received_at ? CarbonImmutable::instance($update->received_at) : null;
         $freshnessTimestamp = $receivedAt ?? $capturedAt;
+        $sharingEnabled = (bool) $update->sharing_enabled;
+        $latitude = $sharingEnabled && $update->latitude !== null ? (float) $update->latitude : null;
+        $longitude = $sharingEnabled && $update->longitude !== null ? (float) $update->longitude : null;
+        $accuracyMetres = $sharingEnabled && $update->accuracy_metres !== null ? (float) $update->accuracy_metres : null;
+        $speed = $sharingEnabled && $update->speed !== null ? (float) $update->speed : null;
 
         return new self(
             id: (int) $update->getKey(),
             userId: (int) $update->user_id,
             operationalAssetId: $update->operational_asset_id !== null ? (int) $update->operational_asset_id : null,
             dispatchJobId: $update->dispatch_job_id !== null ? (int) $update->dispatch_job_id : null,
-            latitude: $update->latitude !== null ? (float) $update->latitude : null,
-            longitude: $update->longitude !== null ? (float) $update->longitude : null,
-            accuracyMetres: $update->accuracy_metres !== null ? (float) $update->accuracy_metres : null,
-            speed: $update->speed !== null ? (float) $update->speed : null,
+            latitude: $latitude,
+            longitude: $longitude,
+            accuracyMetres: $accuracyMetres,
+            speed: $speed,
             remarks: $update->remarks,
             source: (string) ($update->source ?? 'mobile'),
-            sharingEnabled: (bool) $update->sharing_enabled,
+            sharingEnabled: $sharingEnabled,
             capturedAt: $capturedAt,
             receivedAt: $receivedAt,
-            freshnessStatus: self::computeFreshness($freshnessTimestamp, (bool) $update->sharing_enabled),
+            freshnessStatus: self::computeFreshness($freshnessTimestamp, $sharingEnabled, $latitude !== null && $longitude !== null),
         );
     }
 
@@ -110,9 +115,16 @@ final readonly class LatestLocationDto
         $capturedAt = self::parseCarbon($data['captured_at'] ?? $data['capturedAt'] ?? null);
         $receivedAt = self::parseCarbon($data['received_at'] ?? $data['receivedAt'] ?? null);
         $sharing = (bool) ($data['sharing_enabled'] ?? $data['sharingEnabled'] ?? true);
+        $latitude = $sharing && isset($data['latitude']) ? (float) $data['latitude'] : null;
+        $longitude = $sharing && isset($data['longitude']) ? (float) $data['longitude'] : null;
+        $accuracyMetres = $sharing
+            ? (isset($data['accuracy_metres']) ? (float) $data['accuracy_metres'] : (isset($data['accuracyMetres']) ? (float) $data['accuracyMetres'] : null))
+            : null;
+        $speed = $sharing && isset($data['speed']) ? (float) $data['speed'] : null;
+        $hasCoordinates = $latitude !== null && $longitude !== null;
         $freshness = isset($data['freshness_status'])
             ? (string) $data['freshness_status']
-            : self::computeFreshness($receivedAt ?? $capturedAt, $sharing);
+            : self::computeFreshness($receivedAt ?? $capturedAt, $sharing, $hasCoordinates);
 
         /** @var array{id: int, name: string}|null $userPayload */
         $userPayload = isset($data['user']) && is_array($data['user']) ? [
@@ -141,7 +153,7 @@ final readonly class LatestLocationDto
             'site' => isset($data['job']['site']) ? (string) $data['job']['site'] : null,
         ] : null;
 
-        $hasGps = (bool) ($data['has_gps_report'] ?? $data['hasGpsReport'] ?? ($data['latitude'] !== null && $data['longitude'] !== null));
+        $hasGps = (bool) ($data['has_gps_report'] ?? $data['hasGpsReport'] ?? $hasCoordinates);
         $isAssigned = (bool) ($data['is_assigned'] ?? $data['isAssigned'] ?? ($data['dispatch_job_id'] ?? $data['dispatchJobId'] ?? null) !== null);
         $assignmentStatus = (string) ($data['assignment_status'] ?? $data['assignmentStatus'] ?? ($isAssigned ? 'assigned' : 'unassigned'));
         $recordedLocation = isset($data['recorded_location']) ? (string) $data['recorded_location'] : ($assetPayload['location'] ?? null);
@@ -154,10 +166,10 @@ final readonly class LatestLocationDto
             userId: (int) ($data['user_id'] ?? $data['userId'] ?? 0),
             operationalAssetId: isset($data['operational_asset_id']) ? (int) $data['operational_asset_id'] : (isset($data['operationalAssetId']) ? (int) $data['operationalAssetId'] : null),
             dispatchJobId: isset($data['dispatch_job_id']) ? (int) $data['dispatch_job_id'] : (isset($data['dispatchJobId']) ? (int) $data['dispatchJobId'] : null),
-            latitude: isset($data['latitude']) ? (float) $data['latitude'] : null,
-            longitude: isset($data['longitude']) ? (float) $data['longitude'] : null,
-            accuracyMetres: isset($data['accuracy_metres']) ? (float) $data['accuracy_metres'] : (isset($data['accuracyMetres']) ? (float) $data['accuracyMetres'] : null),
-            speed: isset($data['speed']) ? (float) $data['speed'] : null,
+            latitude: $latitude,
+            longitude: $longitude,
+            accuracyMetres: $accuracyMetres,
+            speed: $speed,
             remarks: isset($data['remarks']) ? (string) $data['remarks'] : null,
             source: (string) ($data['source'] ?? 'mobile'),
             sharingEnabled: $sharing,

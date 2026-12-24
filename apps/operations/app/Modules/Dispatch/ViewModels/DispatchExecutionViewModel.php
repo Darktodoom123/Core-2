@@ -2,7 +2,11 @@
 
 namespace App\Modules\Dispatch\ViewModels;
 
+use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Rental\Models\RentalHandoverEvidence;
 use App\Modules\Rental\Models\RentalReservation;
@@ -51,6 +55,7 @@ final class DispatchExecutionViewModel
         $record = self::completionRecord($job, $user);
         $delays = self::delays($job, $user);
         $location = self::latestLocation($job, $user);
+        $rentalData = self::rentalExecutionData($job, $user);
 
         return [
             'status' => [
@@ -72,7 +77,8 @@ final class DispatchExecutionViewModel
             ],
             'completion_record' => $record,
             'delays' => $delays,
-            'handoff_evidence' => self::handoffEvidence($job, $user),
+            'handoff_evidence' => $rentalData['handoff_evidence'],
+            'rental_control' => $rentalData['rental_control'],
             'activity' => self::activity($milestones, $record, $location, $delays),
         ];
     }
@@ -326,8 +332,8 @@ final class DispatchExecutionViewModel
             ->all());
     }
 
-    /** @return array<string, mixed>|null */
-    private static function handoffEvidence(DispatchJob $job, User $user): ?array
+    /** @return array{handoff_evidence: array<string, mixed>|null, rental_control: array<string, mixed>|null} */
+    private static function rentalExecutionData(DispatchJob $job, User $user): array
     {
         $sourceType = $job->sourceType();
         $source = $job->relationLoaded('source') ? $job->getRelationValue('source') : null;
@@ -348,61 +354,144 @@ final class DispatchExecutionViewModel
             }
         }
 
-        $firstAsset = $job->assetAssignments->first();
-        $assetContext = $firstAsset !== null ? [
-            'code' => $firstAsset->asset_code ?? 'Assigned Unit',
-            'name' => $firstAsset->asset_name ?? 'Heavy Equipment Unit',
-        ] : null;
-
-        // Check if rental reservation
-        if ($source instanceof RentalReservation) {
-            $latest = $source->latestHandoverEvidence;
-            if ($latest === null) {
-                $latest = RentalHandoverEvidence::query()
-                    ->where('rental_reservation_id', $source->id)
-                    ->orWhere('dispatch_job_id', $job->id)
-                    ->latest('submitted_at')
-                    ->first();
-            }
-
-            if ($latest !== null) {
-                $status = $source->status;
-
-                return [
-                    'type' => 'rental',
-                    'source_id' => (int) $source->id,
-                    'source_reference' => $source->reference,
-                    'handover_type' => $latest->handover_type,
-                    'submitted_at' => $latest->submitted_at?->toIso8601String(),
-                    'received_at' => $latest->created_at?->toIso8601String(),
-                    'submitted_by' => $latest->submitter ? [
-                        'id' => (int) $latest->submitter->id,
-                        'name' => $latest->submitter->name,
-                    ] : null,
-                    'signee_name' => $latest->signee_name,
-                    'signee_role' => $latest->signee_role,
-                    'hour_meter' => (float) $latest->hour_meter,
-                    'fuel_percent' => (int) $latest->fuel_percent,
-                    'condition_assessment' => $latest->condition_assessment,
-                    'condition_notes' => $latest->condition_notes,
-                    'damage_noted' => (bool) $latest->damage_noted,
-                    'damage_notes' => $latest->damage_notes,
-                    'photos' => array_map(static fn (array $photo): array => [
-                        'path' => (string) ($photo['file_path'] ?? $photo['path'] ?? ''),
-                        'url' => $photo['url'] ?? null,
-                        'label' => $photo['label'] ?? 'Evidence Photo',
-                    ], $latest->photoItems(false)),
-                    'signature_path' => $latest->signature_path,
-                    'signature_url' => $latest->signatureUrl(false),
-                    'managerial_status' => $status->value,
-                    'managerial_status_label' => str($status->value)->replace('_', ' ')->title()->toString(),
-                    'can_checkout' => $user->can(PermissionName::RentalCheckout->value) && $status->canCheckout(),
-                    'can_return' => $user->can(PermissionName::RentalReturn->value) && $status->canReturn(),
-                    'asset' => $assetContext,
-                ];
-            }
+        if (! $source instanceof RentalReservation) {
+            return ['handoff_evidence' => null, 'rental_control' => null];
         }
 
-        return null;
+        $firstAsset = $job->assetAssignments->first();
+        if ($firstAsset !== null && ! $firstAsset->relationLoaded('asset')) {
+            $firstAsset->load('asset:id,code,name');
+        }
+        $resolvedAsset = $firstAsset?->asset;
+
+        $latest = $source->latestHandoverEvidence;
+        if ($latest === null) {
+            $latest = RentalHandoverEvidence::query()
+                ->where('rental_reservation_id', $source->id)
+                ->orWhere('dispatch_job_id', $job->id)
+                ->latest('submitted_at')
+                ->first();
+        }
+
+        if ($resolvedAsset === null && $latest?->operational_asset_id !== null) {
+            $latest->loadMissing('asset:id,code,name');
+            $resolvedAsset = $latest->asset;
+        }
+
+        $evidenceTypes = RentalHandoverEvidence::query()
+            ->where('rental_reservation_id', $source->id)
+            ->distinct()
+            ->pluck('handover_type')
+            ->all();
+        $hasCheckoutEvidence = in_array('checkout', $evidenceTypes, true);
+        $hasReturnEvidence = in_array('return', $evidenceTypes, true);
+
+        $status = $source->status;
+        $statusLabel = str($status->value)->replace('_', ' ')->title()->toString();
+        $canCheckout = $user->can(PermissionName::RentalCheckout->value)
+            && $status->canCheckout()
+            && self::hasCompletedDeliveryAttempt($source);
+        $canReturn = $user->can(PermissionName::RentalReturn->value) && $status->canReturn();
+        $canCancel = $user->can(PermissionName::RentalCancel->value) && $status->canCancel();
+
+        $rentalControl = [
+            'reservation_id' => (int) $source->id,
+            'reference' => (string) $source->reference,
+            'fulfillment_mode' => $source->fulfillmentMode()->value,
+            'status' => $status->value,
+            'status_label' => $statusLabel,
+            'has_checkout_evidence' => $hasCheckoutEvidence,
+            'has_return_evidence' => $hasReturnEvidence,
+            'can_checkout' => $canCheckout,
+            'can_return' => $canReturn,
+            'can_cancel' => $canCancel,
+            'asset' => $resolvedAsset !== null ? [
+                'id' => (int) $resolvedAsset->id,
+                'code' => $resolvedAsset->code,
+                'name' => $resolvedAsset->name,
+            ] : null,
+        ];
+
+        $handoffEvidence = null;
+        if ($latest !== null) {
+            $assetContext = $resolvedAsset !== null
+                ? [
+                    'code' => $resolvedAsset->code,
+                    'name' => $resolvedAsset->name,
+                ]
+                : ($firstAsset !== null ? [
+                    'code' => 'Assigned Unit',
+                    'name' => 'Heavy Equipment Unit',
+                ] : null);
+
+            $handoffEvidence = [
+                'type' => 'rental',
+                'source_id' => (int) $source->id,
+                'source_reference' => $source->reference,
+                'handover_type' => $latest->handover_type,
+                'submitted_at' => $latest->submitted_at?->toIso8601String(),
+                'received_at' => $latest->created_at?->toIso8601String(),
+                'submitted_by' => $latest->submitter ? [
+                    'id' => (int) $latest->submitter->id,
+                    'name' => $latest->submitter->name,
+                ] : null,
+                'signee_name' => $latest->signee_name,
+                'signee_role' => $latest->signee_role,
+                'hour_meter' => (float) $latest->hour_meter,
+                'fuel_percent' => (int) $latest->fuel_percent,
+                'condition_assessment' => $latest->condition_assessment,
+                'condition_notes' => $latest->condition_notes,
+                'damage_noted' => (bool) $latest->damage_noted,
+                'damage_notes' => $latest->damage_notes,
+                'photos' => array_map(static fn (array $photo): array => [
+                    'path' => (string) ($photo['file_path'] ?? $photo['path'] ?? ''),
+                    'url' => $photo['url'] ?? null,
+                    'label' => $photo['label'] ?? 'Evidence Photo',
+                ], $latest->photoItems(false)),
+                'signature_path' => $latest->signature_path,
+                'signature_url' => $latest->signatureUrl(false),
+                'managerial_status' => $status->value,
+                'managerial_status_label' => $statusLabel,
+                'can_checkout' => $canCheckout,
+                'can_return' => $canReturn,
+                'can_cancel' => $canCancel,
+                'asset' => $assetContext,
+            ];
+        }
+
+        return [
+            'handoff_evidence' => $handoffEvidence,
+            'rental_control' => $rentalControl,
+        ];
+    }
+
+    /** Matches DispatchDeliveryAttemptGuard::requireCompleted() without taking row locks. */
+    private static function hasCompletedDeliveryAttempt(RentalReservation $reservation): bool
+    {
+        if (! $reservation->requiresDispatch()) {
+            return true;
+        }
+
+        if ($reservation->dispatch_job_id === null) {
+            return false;
+        }
+
+        $handoff = DispatchHandoff::query()
+            ->where('workspace_key', 'operations')
+            ->where('legacy_dispatch_job_id', $reservation->dispatch_job_id)
+            ->first(['id', 'workspace_key', 'source_type', 'source_id']);
+
+        if ($handoff === null
+            || $handoff->source_type !== DispatchSourceType::RentalReservation->value
+            || (int) $handoff->source_id !== (int) $reservation->id) {
+            return false;
+        }
+
+        return DispatchExecutionAttempt::query()
+            ->where('handoff_id', $handoff->id)
+            ->where('workspace_key', $handoff->workspace_key)
+            ->where('status', DispatchAttemptStatus::Completed)
+            ->whereNull('archived_at')
+            ->exists();
     }
 }

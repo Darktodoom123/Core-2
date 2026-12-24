@@ -149,8 +149,11 @@ it('keeps pings refused during a tracking outage retryable', function (): void {
     {
         public bool $down = true;
 
+        public int $calls = 0;
+
         public function ingestLocation(LocationSampleDto $sample): LatestLocationDto
         {
+            $this->calls++;
             if ($this->down) {
                 throw new TrackingServiceUnavailableException;
             }
@@ -163,7 +166,12 @@ it('keeps pings refused during a tracking outage retryable', function (): void {
     $job = batchJob($worker);
     $pings = [batchPing($job), batchPing($job)];
 
-    sendBatch($worker, $pings)->assertOk()->assertJsonPath('data.0.status', 503);
+    sendBatch($worker, $pings)
+        ->assertStatus(503)
+        ->assertHeader('Retry-After', '5')
+        ->assertJsonPath('data.0.status', 503)
+        ->assertJsonCount(1, 'data');
+    expect($tracking->calls)->toBe(1);
     expect(CommandLog::query()->where('user_id', $worker->id)->count())->toBe(0);
 
     $tracking->down = false;

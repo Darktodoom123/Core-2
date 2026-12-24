@@ -47,6 +47,17 @@ function v2CommandUser(RoleName $role, string $name): User
 /** @return array{job: DispatchJob, handoff: DispatchHandoff, attempt: DispatchExecutionAttempt, plan: DispatchPlanVersion, leadOffer: DispatchAssignmentOffer} */
 function v2ReadyAggregate(User $creator, User $lead, string $workspace = 'operations'): array
 {
+    if (! $lead->personnelCredentials()->where('kind', 'operator_certification')->exists()) {
+        $lead->personnelCredentials()->create([
+            'kind' => 'operator_certification',
+            'credential_number' => 'OC-LEAD-'.$lead->id,
+            'credential_type' => 'TESDA',
+            'status' => 'active',
+            'issued_at' => now()->subYear(),
+            'expires_at' => now()->addYear(),
+        ]);
+    }
+
     $job = DispatchJob::query()->create([
         'reference' => 'V2-CMD-'.uniqid(),
         'client' => 'Command Customer',

@@ -26,9 +26,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $price_per_litre
  * @property string|null $total_cost
  * @property string|null $fuel_station
+ * @property string|null $normalized_fuel_station
  * @property string|null $remarks
  * @property string|null $receipt_path
  * @property string|null $receipt_number
+ * @property string|null $normalized_receipt_number
  * @property string|null $no_receipt_reason
  * @property string|null $no_receipt_note
  * @property int|null $receipt_reviewed_by
@@ -40,6 +42,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $burn_rate_unit
  * @property bool $is_anomaly
  * @property string|null $anomaly_reason
+ * @property int|null $anomaly_reviewed_by
+ * @property Carbon|null $anomaly_reviewed_at
+ * @property string|null $anomaly_review_note
  * @property Carbon|null $recorded_at
  * @property Carbon|null $dispensed_at
  * @property FuelRequest $request
@@ -76,7 +81,56 @@ class FuelLog extends Model
         'burn_rate_unit',
         'is_anomaly',
         'anomaly_reason',
+        'anomaly_reviewed_by',
+        'anomaly_reviewed_at',
+        'anomaly_review_note',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (FuelLog $log): void {
+            $log->normalized_fuel_station = self::normalizeStation($log->fuel_station);
+            $log->normalized_receipt_number = self::normalizeReceiptNumber($log->receipt_number);
+        });
+    }
+
+    public static function normalizeStation(?string $station): string
+    {
+        if ($station === null) {
+            return '';
+        }
+
+        $trimmed = mb_strtolower(trim($station));
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $normalized = preg_replace('/[^a-z0-9]+/', ' ', $trimmed);
+
+        return mb_substr(trim($normalized ?? $trimmed), 0, 255);
+    }
+
+    public static function normalizeReceiptNumber(?string $receiptNumber): ?string
+    {
+        if ($receiptNumber === null) {
+            return null;
+        }
+
+        $trimmed = trim($receiptNumber);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $upper = mb_strtoupper($trimmed);
+        $normalized = preg_replace('/[\s\-]+/', '', $upper);
+        $result = $normalized ?? $upper;
+
+        if ($result === '') {
+            return null;
+        }
+
+        return mb_substr($result, 0, 64);
+    }
 
     protected function casts(): array
     {
@@ -93,6 +147,7 @@ class FuelLog extends Model
             'recorded_at' => 'datetime',
             'dispensed_at' => 'datetime',
             'receipt_reviewed_at' => 'datetime',
+            'anomaly_reviewed_at' => 'datetime',
         ];
     }
 
@@ -209,6 +264,17 @@ class FuelLog extends Model
         }
 
         return $this->burn_rate_unit;
+    }
+
+    public function requiresAnomalyReview(): bool
+    {
+        return (bool) $this->is_anomaly && $this->anomaly_reviewed_at === null;
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function anomalyReviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'anomaly_reviewed_by');
     }
 
     /** @return BelongsTo<User, $this> */

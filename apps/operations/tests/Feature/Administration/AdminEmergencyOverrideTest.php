@@ -2,15 +2,23 @@
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Models\Notification as AppNotification;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -275,4 +283,284 @@ it('redirects back with success flash when emergency force-abort is submitted vi
 
     expect($job->refresh()->status)->toBe(DispatchStatus::Cancelled);
     expect($asset->refresh()->status)->toBe(AssetStatus::Available);
+});
+
+it('releases unit links and cancels pending handovers on emergency force-abort', function (): void {
+    $admin = User::factory()->create();
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $driver = User::factory()->create();
+    $driver->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRANE-ABORT-UL',
+        'name' => 'Abort Unit Link Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Working,
+    ]);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-ABORT-UL-001',
+        'title' => 'Abort Cleanup Job',
+        'client' => 'Harbor Corp',
+        'site' => 'Berth 2',
+        'priority' => DispatchPriority::Emergency,
+        'status' => DispatchStatus::Working,
+        'created_by' => $admin->id,
+        'version' => 1,
+    ]);
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $driver->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary_crane',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+    $link = UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $driver->id,
+        'dispatch_job_id' => null,
+        'linked_at' => now()->subHour(),
+    ]);
+    $handover = EquipmentHandover::query()->create([
+        'dispatch_job_id' => $job->id,
+        'outgoing_user_id' => $driver->id,
+        'asset_code' => $asset->code,
+        'handover_token_hash' => hash('sha256', 'abort-token-1'),
+        'pin_hash' => hash('sha256', '123456'),
+        'payload' => ['note' => 'pending'],
+        'expires_at' => now()->addHour(),
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/operations/admin/dispatch-jobs/{$job->id}/emergency-abort", [
+            'reason' => 'Sudden squall line crossing port operations.',
+        ])
+        ->assertOk();
+
+    expect($link->refresh()->released_at)->not->toBeNull()
+        ->and($link->release_reason)->toBe(UnitLinkReleaseReason::DispatchCancelled)
+        ->and($handover->refresh()->cancelled_at)->not->toBeNull();
+});
+
+it('bumps affected dispatch job and v2 attempt versions, audits, cancels handovers, and notifies office on asset safety lockdown', function (): void {
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $dispatcher = User::factory()->create(['is_active' => true]);
+    $dispatcher->givePermissionTo(PermissionName::DispatchViewAll->value);
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRANE-LOCK-JOB-1',
+        'name' => 'Locked Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Working,
+    ]);
+    $spareAsset = OperationalAsset::query()->create([
+        'code' => 'CRANE-SPARE-1',
+        'name' => 'Spare Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Working,
+    ]);
+
+    $soloJob = DispatchJob::query()->create([
+        'reference' => 'DSP-LOCK-SOLO',
+        'title' => 'Solo Asset Job',
+        'client' => 'Harbor Corp',
+        'site' => 'Berth 9',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Working,
+        'created_by' => $admin->id,
+        'version' => 2,
+    ]);
+    $handoff = DispatchHandoff::query()->create([
+        'source_type' => 'manual',
+        'source_id' => $soloJob->id,
+        'source_reference' => $soloJob->reference,
+        'legacy_dispatch_job_id' => $soloJob->id,
+        'created_by' => $admin->id,
+    ]);
+    $attempt = DispatchExecutionAttempt::query()->create([
+        'handoff_id' => $handoff->id,
+        'attempt_number' => 1,
+        'legacy_dispatch_job_id' => $soloJob->id,
+        'status' => DispatchAttemptStatus::Working,
+        'version' => 4,
+        'created_by' => $admin->id,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $soloJob->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary_crane',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $sharedJob = DispatchJob::query()->create([
+        'reference' => 'DSP-LOCK-SHARED',
+        'title' => 'Shared Asset Job',
+        'client' => 'Harbor Corp',
+        'site' => 'Berth 10',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Working,
+        'created_by' => $admin->id,
+        'version' => 1,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $sharedJob->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary_crane',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $sharedJob->id,
+        'operational_asset_id' => $spareAsset->id,
+        'assignment_type' => 'support_crane',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $link = UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'dispatch_job_id' => $soloJob->id,
+        'linked_at' => now()->subHour(),
+    ]);
+    $handover = EquipmentHandover::query()->create([
+        'dispatch_job_id' => $soloJob->id,
+        'outgoing_user_id' => $operator->id,
+        'asset_code' => $asset->code,
+        'handover_token_hash' => hash('sha256', 'lockdown-token-1'),
+        'pin_hash' => hash('sha256', '654321'),
+        'payload' => ['note' => 'pending'],
+        'expires_at' => now()->addHour(),
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/operations/admin/assets/{$asset->id}/safety-lockdown", [
+            'reason' => 'Boom cylinder seal rupture confirmed by yard engineer.',
+        ])
+        ->assertOk();
+
+    expect($asset->refresh()->status)->toBe(AssetStatus::Unavailable)
+        ->and($soloJob->refresh()->version)->toBe(3)
+        ->and($attempt->refresh()->version)->toBe(5)
+        ->and($sharedJob->refresh()->version)->toBe(2)
+        ->and($link->refresh()->release_reason)->toBe(UnitLinkReleaseReason::SafetyLockout)
+        ->and($handover->refresh()->cancelled_at)->not->toBeNull();
+
+    $soloAudit = AuditEvent::query()
+        ->where('action', 'dispatch.asset_locked_down')
+        ->where('subject_id', (string) $soloJob->id)
+        ->firstOrFail();
+    expect($soloAudit->after)->toMatchArray([
+        'asset_id' => $asset->id,
+        'asset_code' => $asset->code,
+        'remaining_active_assets_count' => 0,
+    ]);
+
+    $sharedAudit = AuditEvent::query()
+        ->where('action', 'dispatch.asset_locked_down')
+        ->where('subject_id', (string) $sharedJob->id)
+        ->firstOrFail();
+    expect($sharedAudit->after)->toMatchArray([
+        'asset_id' => $asset->id,
+        'asset_code' => $asset->code,
+        'remaining_active_assets_count' => 1,
+    ]);
+
+    $alerts = AppNotification::query()
+        ->where('notifiable_id', $dispatcher->id)
+        ->get()
+        ->filter(fn (AppNotification $n): bool => ($n->data['event'] ?? null) === 'dispatch.asset_locked_down')
+        ->keyBy(fn (AppNotification $n): int => (int) ($n->data['dispatch_job_id'] ?? 0));
+
+    expect($alerts)->toHaveCount(2)
+        ->and($alerts[$soloJob->id]->data['urgent'])->toBeTrue()
+        ->and($alerts[$soloJob->id]->data['remaining_active_assets_count'])->toBe(0)
+        ->and($alerts[$sharedJob->id]->data['urgent'])->toBeFalse()
+        ->and($alerts[$sharedJob->id]->data['remaining_active_assets_count'])->toBe(1);
+});
+
+it('force-releases an open unit link non-destructively with audit and enforces authorization', function (): void {
+    $admin = User::factory()->create();
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $overrideUser = User::factory()->create();
+    $overrideUser->givePermissionTo(PermissionName::AssignmentsOverride->value);
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRANE-FORCE-REL',
+        'name' => 'Force Release Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Working,
+    ]);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-FORCE-REL-001',
+        'title' => 'Active Lift',
+        'client' => 'Harbor Corp',
+        'site' => 'Berth 3',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Working,
+        'created_by' => $admin->id,
+        'version' => 1,
+    ]);
+    $assignment = DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary_crane',
+        'assigned_by' => $admin->id,
+        'active_from' => now()->subHour(),
+    ]);
+    $link = UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'dispatch_job_id' => $job->id,
+        'linked_at' => now()->subHour(),
+    ]);
+
+    // Unauthorized role rejected.
+    $this->actingAs($operator)
+        ->postJson("/operations/admin/assets/{$asset->id}/release-unit-link", [
+            'reason' => 'Operator attempting override',
+        ])
+        ->assertForbidden();
+
+    // Authorized via assignments.override releases link without touching status or assignment.
+    $this->actingAs($overrideUser)
+        ->postJson("/operations/admin/assets/{$asset->id}/release-unit-link", [
+            'reason' => 'Operator phone battery died during shift handover.',
+        ])
+        ->assertOk()
+        ->assertJsonPath('released', true);
+
+    expect($link->refresh()->released_at)->not->toBeNull()
+        ->and($link->release_reason)->toBe(UnitLinkReleaseReason::OfficeOverride)
+        ->and($asset->refresh()->status)->toBe(AssetStatus::Working)
+        ->and($assignment->refresh()->active_until)->toBeNull();
+
+    $audit = AuditEvent::query()
+        ->where('action', 'fleet.unit_link_force_released')
+        ->where('subject_id', (string) $asset->id)
+        ->sole();
+    expect($audit->actor_id)->toBe($overrideUser->id)
+        ->and($audit->reason)->toBe('Operator phone battery died during shift handover.');
+
+    // Calling again when no open link exists returns released: false and writes no extra audit event.
+    $this->actingAs($admin)
+        ->postJson("/operations/admin/assets/{$asset->id}/release-unit-link", [
+            'reason' => 'Retry when already released.',
+        ])
+        ->assertOk()
+        ->assertJsonPath('released', false);
+
+    expect(AuditEvent::query()->where('action', 'fleet.unit_link_force_released')->count())->toBe(1);
 });

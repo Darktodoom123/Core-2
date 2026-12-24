@@ -33,6 +33,7 @@ function r6AuthorizationRoutes(): array
         ['route' => 'rental.approve', 'permission' => PermissionName::RentalApprove, 'adjacent' => PermissionName::RentalCreate],
         ['route' => 'rental.checkout', 'permission' => PermissionName::RentalCheckout, 'adjacent' => PermissionName::RentalApprove],
         ['route' => 'rental.return', 'permission' => PermissionName::RentalReturn, 'adjacent' => PermissionName::RentalCheckout],
+        ['route' => 'rental.cancel', 'permission' => PermissionName::RentalCancel, 'adjacent' => PermissionName::RentalReturn],
     ];
 }
 
@@ -67,10 +68,10 @@ function r6AuthorizationContext(string $route): array
     $asset = r6AuthorizationAsset($route === 'rental.return' ? AssetStatus::Assigned : AssetStatus::Available);
     $reservation = null;
 
-    if (in_array($route, ['rental.approve', 'rental.checkout', 'rental.return'], true)) {
+    if (in_array($route, ['rental.approve', 'rental.checkout', 'rental.return', 'rental.cancel'], true)) {
         $status = match ($route) {
             'rental.approve' => RentalReservationStatus::Requested,
-            'rental.checkout' => RentalReservationStatus::Reserved,
+            'rental.checkout', 'rental.cancel' => RentalReservationStatus::Reserved,
             default => RentalReservationStatus::CheckedOut,
         };
         $reservation = RentalReservation::query()->create([
@@ -123,6 +124,7 @@ function r6InvokeAuthorizationRoute(TestCase $test, string $route, User $actor, 
         'rental.approve' => $test->actingAs($actor)->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/approve'),
         'rental.checkout' => $test->actingAs($actor)->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/checkout', ['condition' => ['engine' => 'good']]),
         'rental.return' => $test->actingAs($actor)->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/return', ['condition' => ['engine' => 'good']]),
+        'rental.cancel' => $test->actingAs($actor)->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/cancel', ['reason' => 'Customer rescheduled project']),
     };
 }
 
@@ -152,6 +154,7 @@ it('rejects guests at the session boundary for every Rental route', function (st
         'rental.approve' => $this->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/approve'),
         'rental.checkout' => $this->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/checkout', ['condition' => ['engine' => 'good']]),
         'rental.return' => $this->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/return', ['condition' => ['engine' => 'good']]),
+        'rental.cancel' => $this->postJson('/operations/rental-reservations/'.$context['reservation']->id.'/cancel', ['reason' => 'Customer rescheduled project']),
     };
 
     expect($response->status())->toBeIn([401, 302]);
@@ -193,4 +196,4 @@ it('rejects every unauthorized mutation without domain, asset, evidence, or succ
         };
         expect($actual, $table)->toBe($count);
     }
-})->with(array_values(array_filter(r6AuthorizationRoutes(), static fn (array $case): bool => str_ends_with($case['route'], '.store') || in_array($case['route'], ['rental.approve', 'rental.checkout', 'rental.return'], true))));
+})->with(array_values(array_filter(r6AuthorizationRoutes(), static fn (array $case): bool => str_ends_with($case['route'], '.store') || in_array($case['route'], ['rental.approve', 'rental.checkout', 'rental.return', 'rental.cancel'], true))));

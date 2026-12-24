@@ -53,6 +53,20 @@ final class LocationController extends Controller
             $result = $this->storeOne($user, $ping, $record);
             $stored = $stored || ($result['status'] >= 200 && $result['status'] < 300);
             $results[] = $result;
+
+            if ($result['status'] === 503) {
+                if ($stored) {
+                    $broadcast->afterCommit();
+                }
+
+                return response()
+                    ->json([
+                        'message' => $result['message'] ?: 'Tracking service is temporarily unavailable.',
+                        'error' => 'service_unavailable',
+                        'data' => $results,
+                    ], 503)
+                    ->header('Retry-After', '5');
+            }
         }
 
         if ($stored) {

@@ -53,24 +53,18 @@ final class GptRecommendationController extends Controller
         $generateAction->handle($request->user(), $subject, $purpose, refresh: $purpose === 'dispatch_blocker_resolution' && (bool) ($validated['refresh'] ?? false));
 
         return redirect()->back()->with('flash', [
-            'success' => 'GPT recommendation request queued for processing.',
+            'tone' => 'success',
+            'message' => 'GPT recommendation request queued for processing.',
         ]);
     }
 
     public function accept(AcceptGptRecommendationRequest $request, GptRecommendation $recommendation, AcceptGptRecommendation $acceptAction): RedirectResponse
     {
-        if ($recommendation->purpose === 'dispatch_blocker_resolution') {
-            throw ValidationException::withMessages(['gpt' => 'Review a blocker option in the assignment workspace.']);
-        }
-        $acceptAction->handle(
-            $request->user(),
-            $recommendation,
-            $request->selectedPersonnel(),
-            $request->selectedAssets(),
-        );
+        $acceptAction->handle($request->user(), $recommendation, $request->integer('expected_version'));
 
         return redirect()->back()->with('flash', [
-            'success' => 'GPT recommendation accepted. Resource plan confirmed.',
+            'tone' => 'success',
+            'message' => 'Suggestion acknowledged. No assignments were changed.',
         ]);
     }
 
@@ -83,7 +77,8 @@ final class GptRecommendationController extends Controller
         $rejectAction->handle($request->user(), $recommendation, $validated['reason'] ?? null);
 
         return redirect()->back()->with('flash', [
-            'info' => 'GPT recommendation rejected.',
+            'tone' => 'info',
+            'message' => 'GPT recommendation rejected.',
         ]);
     }
 
@@ -92,7 +87,8 @@ final class GptRecommendationController extends Controller
         $retryAction->handle($request->user(), $recommendation);
 
         return redirect()->back()->with('flash', [
-            'success' => 'A fresh GPT recommendation request was queued.',
+            'tone' => 'success',
+            'message' => 'A fresh GPT recommendation request was queued.',
         ]);
     }
 

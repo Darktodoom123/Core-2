@@ -8,13 +8,27 @@ use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Services\DispatchV2TransactionEnvelope;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
 use Illuminate\Database\Eloquent\Model;
 
 final class DispatchAssignmentOfferCommandService
 {
+    /** @var list<string> */
+    private const ALLOWED_ASSIGNMENT_TYPES = [
+        'driver',
+        'crane_operator',
+        'operator',
+        'lead',
+        'foreman',
+        'field_foreman',
+    ];
+
     public function __construct(
         private readonly DispatchV2TransactionEnvelope $transactions,
     ) {}
@@ -32,6 +46,9 @@ final class DispatchAssignmentOfferCommandService
             function (DispatchExecutionAttempt $lockedAttempt) use ($actor, $mutation): DispatchAssignmentOffer {
                 $userId = $this->positiveInt($mutation->payload['user_id'] ?? null, 'user_id');
                 $assignmentType = $this->boundedString($mutation->payload['assignment_type'] ?? null, 'assignment_type', 32);
+                if (! in_array($assignmentType, self::ALLOWED_ASSIGNMENT_TYPES, true)) {
+                    throw $this->invalid('assignment_type is invalid.');
+                }
                 $isMandatory = $mutation->payload['is_mandatory'] ?? false;
                 if (! is_bool($isMandatory)) {
                     throw $this->invalid('is_mandatory must be boolean.');
@@ -175,7 +192,7 @@ final class DispatchAssignmentOfferCommandService
                 };
                 $offer->update($attributes);
 
-                if (in_array($target, [DispatchAssignmentOfferStatus::Withdrawn, DispatchAssignmentOfferStatus::Expired, DispatchAssignmentOfferStatus::Ended], true)
+                if (in_array($target, [DispatchAssignmentOfferStatus::Rejected, DispatchAssignmentOfferStatus::Withdrawn, DispatchAssignmentOfferStatus::Expired, DispatchAssignmentOfferStatus::Ended], true)
                     && (int) $lockedAttempt->designated_lead_offer_id === $offer->id) {
                     $lockedAttempt->update([
                         'designated_lead_offer_id' => null,
@@ -186,6 +203,28 @@ final class DispatchAssignmentOfferCommandService
                 }
                 $lockedAttempt->update(['version' => $lockedAttempt->version + 1]);
                 $lockedAttempt->refresh();
+
+                if ($target === DispatchAssignmentOfferStatus::Rejected && $lockedAttempt->legacy_dispatch_job_id !== null) {
+                    $legacyJob = DispatchJob::query()->find($lockedAttempt->legacy_dispatch_job_id);
+                    if ($legacyJob !== null) {
+                        $trimmedReason = trim((string) $mutation->reason);
+                        app(NotifyOffice::class)->afterCommit(
+                            [PermissionName::DispatchViewAll],
+                            new OfficeAlertNotification(
+                                event: 'dispatch.assignment_declined',
+                                message: "{$actor->name} declined {$legacyJob->reference}: {$trimmedReason}",
+                                context: [
+                                    'dispatch_job_id' => (int) $legacyJob->id,
+                                    'reference' => $legacyJob->reference,
+                                    'reason' => $trimmedReason,
+                                ],
+                            ),
+                            "dispatch.assignment_declined:offer:{$offer->id}",
+                            exceptUserId: (int) $actor->id,
+                        );
+                    }
+                }
+
                 $action = 'dispatch.v2.assignment_offer.'.$target->value;
                 $this->transactions->recordMutation(
                     $actor,

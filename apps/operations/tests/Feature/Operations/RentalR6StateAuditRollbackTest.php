@@ -94,6 +94,7 @@ it('rejects every invalid Rental source state without mutation or success audit'
     $actor = match ($operation) {
         'rental.approve' => r6StateUser(PermissionName::RentalApprove),
         'rental.checkout' => r6StateUser(PermissionName::RentalCheckout),
+        'rental.cancel' => r6StateUser(PermissionName::RentalCancel),
         default => r6StateUser(PermissionName::RentalReturn),
     };
     $asset = r6StateAsset($operation === 'rental.return' ? AssetStatus::Assigned : AssetStatus::Available);
@@ -102,11 +103,14 @@ it('rejects every invalid Rental source state without mutation or success audit'
     $url = match ($operation) {
         'rental.approve' => "/operations/rental-reservations/{$reservation->id}/approve",
         'rental.checkout' => "/operations/rental-reservations/{$reservation->id}/checkout",
+        'rental.cancel' => "/operations/rental-reservations/{$reservation->id}/cancel",
         default => "/operations/rental-reservations/{$reservation->id}/return",
     };
-    $payload = str_contains($operation, 'checkout') || str_contains($operation, 'return')
-        ? ['condition' => ['engine' => 'good']]
-        : [];
+    $payload = match (true) {
+        str_contains($operation, 'checkout') || str_contains($operation, 'return') => ['condition' => ['engine' => 'good']],
+        $operation === 'rental.cancel' => ['reason' => 'Invalid state cancel attempt'],
+        default => [],
+    };
     $before = [
         'reservations' => RentalReservation::query()->count(),
         'reservation_status' => $reservation->fresh()->status->value,
@@ -130,16 +134,29 @@ it('rejects every invalid Rental source state without mutation or success audit'
     ['rental.approve', RentalReservationStatus::Reserved->value],
     ['rental.approve', RentalReservationStatus::CheckedOut->value],
     ['rental.approve', RentalReservationStatus::Returned->value],
-    ['rental.approve', RentalReservationStatus::Closed->value],
+    ['rental.approve', RentalReservationStatus::Cancelled->value],
     ['rental.checkout', RentalReservationStatus::Requested->value],
     ['rental.checkout', RentalReservationStatus::CheckedOut->value],
     ['rental.checkout', RentalReservationStatus::Returned->value],
-    ['rental.checkout', RentalReservationStatus::Closed->value],
+    ['rental.checkout', RentalReservationStatus::Cancelled->value],
     ['rental.return', RentalReservationStatus::Requested->value],
     ['rental.return', RentalReservationStatus::Reserved->value],
     ['rental.return', RentalReservationStatus::Returned->value],
-    ['rental.return', RentalReservationStatus::Closed->value],
+    ['rental.return', RentalReservationStatus::Cancelled->value],
+    ['rental.cancel', RentalReservationStatus::CheckedOut->value],
+    ['rental.cancel', RentalReservationStatus::Returned->value],
+    ['rental.cancel', RentalReservationStatus::Cancelled->value],
 ]);
+
+it('treats returned and cancelled as terminal rental reservation statuses', function (): void {
+    expect(array_map(static fn (RentalReservationStatus $status): string => $status->value, RentalReservationStatus::cases()))
+        ->toBe(['requested', 'reserved', 'checked_out', 'returned', 'cancelled'])
+        ->and(RentalReservationStatus::Requested->allowedTransitions())->toBe([RentalReservationStatus::Reserved, RentalReservationStatus::Cancelled])
+        ->and(RentalReservationStatus::Reserved->allowedTransitions())->toBe([RentalReservationStatus::CheckedOut, RentalReservationStatus::Cancelled])
+        ->and(RentalReservationStatus::CheckedOut->allowedTransitions())->toBe([RentalReservationStatus::Returned])
+        ->and(RentalReservationStatus::Returned->allowedTransitions())->toBe([])
+        ->and(RentalReservationStatus::Cancelled->allowedTransitions())->toBe([]);
+});
 
 it('records the exact safe audit matrix with actor, subject, UUID, IP, and bounded time', function (): void {
     $dispatcher = r6StateUser(PermissionName::RentalCreate, PermissionName::RentalCheckout, PermissionName::RentalReturn);

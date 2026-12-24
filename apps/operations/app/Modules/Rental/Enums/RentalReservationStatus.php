@@ -8,17 +8,17 @@ enum RentalReservationStatus: string
     case Reserved = 'reserved';
     case CheckedOut = 'checked_out';
     case Returned = 'returned';
-    case Closed = 'closed';
+    case Cancelled = 'cancelled';
 
     /** @return list<self> */
     public function allowedTransitions(): array
     {
         return match ($this) {
-            self::Requested => [self::Reserved],
-            self::Reserved => [self::CheckedOut],
+            self::Requested => [self::Reserved, self::Cancelled],
+            self::Reserved => [self::CheckedOut, self::Cancelled],
             self::CheckedOut => [self::Returned],
-            self::Returned => [self::Closed],
-            self::Closed => [],
+            self::Returned => [],
+            self::Cancelled => [],
         };
     }
 
@@ -40,5 +40,10 @@ enum RentalReservationStatus: string
     public function canReturn(): bool
     {
         return $this->canTransitionTo(self::Returned);
+    }
+
+    public function canCancel(): bool
+    {
+        return $this->canTransitionTo(self::Cancelled);
     }
 }

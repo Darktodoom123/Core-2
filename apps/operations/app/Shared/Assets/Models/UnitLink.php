@@ -58,7 +58,7 @@ class UnitLink extends Model
     public function activeShift(): HasOne
     {
         return $this->hasOne(OperatorShift::class, 'user_id', 'user_id')
-            ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+            ->whereIn('status', ShiftStatus::openValues())
             ->latestOfMany('started_at');
     }
 

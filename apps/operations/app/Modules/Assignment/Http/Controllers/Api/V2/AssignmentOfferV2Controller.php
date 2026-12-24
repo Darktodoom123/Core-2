@@ -3,11 +3,13 @@
 namespace App\Modules\Assignment\Http\Controllers\Api\V2;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Http\Requests\Api\V2\DesignateLeadV2Request;
 use App\Modules\Assignment\Http\Requests\Api\V2\ProposeAssignmentOfferV2Request;
 use App\Modules\Assignment\Http\Requests\Api\V2\RespondAssignmentOfferV2Request;
 use App\Modules\Assignment\Http\Requests\Api\V2\WithdrawAssignmentOfferV2Request;
 use App\Modules\Assignment\Http\Resources\V2\DispatchAssignmentOfferResource;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
@@ -20,6 +22,7 @@ use App\Platform\Idempotency\Services\IdempotentCommandService;
 use App\Platform\Identity\Models\User;
 use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 class AssignmentOfferV2Controller extends Controller
@@ -63,6 +66,54 @@ class AssignmentOfferV2Controller extends Controller
             return response()->json([
                 'data' => [
                     'offer' => (new DispatchAssignmentOfferResource($offer->load('user')))->resolve(),
+                    'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
+                ],
+            ]);
+        };
+
+        if ($commandId !== null) {
+            return $idempotency->process($actor, $commandId, $actionName, $expectedVersion, $execute, $request->all());
+        }
+
+        return $execute();
+    }
+
+    public function offer(
+        RespondAssignmentOfferV2Request $request,
+        DispatchJob $dispatchJob,
+        mixed $offer,
+        DispatchV2Commands $commands,
+        IdempotentCommandService $idempotency
+    ): Response {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $offerModel = $this->resolveOffer($offer);
+        $attempt = $this->resolveAttempt($dispatchJob);
+        if ($attempt === null || $offerModel->attempt_id !== $attempt->id) {
+            abort(404, 'Offer not found for this dispatch job attempt.');
+        }
+
+        $commandId = $idempotency->resolveCommandId($request);
+        $actionName = 'dispatch_v2.offer.offer';
+        $expectedVersion = (int) $request->validated('version');
+
+        $execute = function () use ($actor, $attempt, $dispatchJob, $offerModel, $commands, $expectedVersion, $commandId, $request): JsonResponse {
+            $mutation = DispatchV2Mutation::forVersion(
+                expectedVersion: $expectedVersion,
+                idempotencyKey: $commandId,
+                reason: $request->validated('reason'),
+            );
+
+            try {
+                $updatedOffer = $commands->offer($actor, $offerModel, $mutation);
+            } catch (DispatchV2CommandException $e) {
+                $this->handleCommandException($e, $attempt, $dispatchJob);
+            }
+
+            return response()->json([
+                'data' => [
+                    'offer' => (new DispatchAssignmentOfferResource($updatedOffer->load('user')))->resolve(),
                     'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
                 ],
             ]);
@@ -144,14 +195,35 @@ class AssignmentOfferV2Controller extends Controller
         $expectedVersion = (int) $request->validated('version');
 
         $execute = function () use ($actor, $attempt, $dispatchJob, $offerModel, $commands, $expectedVersion, $commandId, $request): JsonResponse {
+            $reason = (string) $request->validated('reason');
             $mutation = DispatchV2Mutation::forVersion(
                 expectedVersion: $expectedVersion,
                 idempotencyKey: $commandId,
-                reason: (string) $request->validated('reason'),
+                reason: $reason,
             );
 
             try {
-                $updatedOffer = $commands->rejectOffer($actor, $offerModel, $mutation);
+                $updatedOffer = DB::transaction(function () use ($commands, $actor, $offerModel, $mutation, $reason): DispatchAssignmentOffer {
+                    $updated = $commands->rejectOffer($actor, $offerModel, $mutation);
+
+                    if ($offerModel->legacy_assignment_id !== null) {
+                        $legacyAssignment = DispatchPersonnelAssignment::query()
+                            ->whereKey($offerModel->legacy_assignment_id)
+                            ->lockForUpdate()
+                            ->first();
+                        if ($legacyAssignment !== null && $legacyAssignment->active_until === null) {
+                            $now = now();
+                            $legacyAssignment->update([
+                                'response_status' => AssignmentResponse::Rejected,
+                                'active_until' => $now,
+                                'responded_at' => $now,
+                                'response_reason' => trim($reason),
+                            ]);
+                        }
+                    }
+
+                    return $updated;
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }

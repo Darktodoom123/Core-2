@@ -13,12 +13,15 @@ use App\Platform\Identity\Services\NewDeviceSignInAlert;
 use App\Platform\Identity\Support\UserAgentParser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
 final class TwoFactorChallengeController extends Controller
 {
+    public const int CHALLENGE_SESSION_TTL_MINUTES = 15;
+
     public function create(Request $request): Response|RedirectResponse
     {
         $twoFactorData = $request->session()->get('login.two_factor');
@@ -27,7 +30,7 @@ final class TwoFactorChallengeController extends Controller
             return redirect()->route('login');
         }
 
-        if (($twoFactorData['expires_at'] ?? 0) < time()) {
+        if ($this->challengeSessionExpired($twoFactorData)) {
             $request->session()->forget('login.two_factor');
 
             return redirect()->route('login')->withErrors([
@@ -55,7 +58,7 @@ final class TwoFactorChallengeController extends Controller
 
         return Inertia::render('auth/two-factor-challenge', [
             'email_obfuscated' => $obfuscatedEmail,
-            'expires_in_seconds' => max(0, ((int) $twoFactorData['expires_at']) - time()),
+            'expires_in_seconds' => max(0, ((int) ($twoFactorData['expires_at'] ?? 0)) - now()->getTimestamp()),
             'can_trust_device' => $user->canTrustDevice(),
             'status' => session('status'),
         ]);
@@ -74,7 +77,7 @@ final class TwoFactorChallengeController extends Controller
             return redirect()->route('login');
         }
 
-        if (($twoFactorData['expires_at'] ?? 0) < time()) {
+        if ($this->challengeSessionExpired($twoFactorData)) {
             $request->session()->forget('login.two_factor');
 
             return redirect()->route('login')->withErrors([
@@ -146,7 +149,7 @@ final class TwoFactorChallengeController extends Controller
             return redirect()->route('login');
         }
 
-        if (($twoFactorData['expires_at'] ?? 0) < time()) {
+        if ($this->challengeSessionExpired($twoFactorData)) {
             $request->session()->forget('login.two_factor');
 
             return redirect()->route('login')->withErrors([
@@ -171,10 +174,25 @@ final class TwoFactorChallengeController extends Controller
             ip: $request->ip(),
         );
 
+        $otpExpiresAt = Carbon::parse($result['expires_at'])->timestamp;
         $twoFactorData['challenge_id'] = $result['challenge_id'];
-        $twoFactorData['expires_at'] = now()->addMinutes(5)->timestamp;
+        $twoFactorData['expires_at'] = $otpExpiresAt;
+        $twoFactorData['session_expires_at'] = max(
+            (int) ($twoFactorData['session_expires_at'] ?? 0),
+            now()->addMinutes(self::CHALLENGE_SESSION_TTL_MINUTES)->timestamp,
+        );
         $request->session()->put('login.two_factor', $twoFactorData);
 
-        return back()->with('status', 'A new verification code has been sent to your email.');
+        return redirect()
+            ->route('login.challenge')
+            ->with('status', 'A new verification code has been sent to your email.');
+    }
+
+    /** @param  array<string, mixed>  $twoFactorData */
+    private function challengeSessionExpired(array $twoFactorData): bool
+    {
+        $sessionExpiresAt = (int) ($twoFactorData['session_expires_at'] ?? $twoFactorData['expires_at'] ?? 0);
+
+        return $sessionExpiresAt < now()->getTimestamp();
     }
 }

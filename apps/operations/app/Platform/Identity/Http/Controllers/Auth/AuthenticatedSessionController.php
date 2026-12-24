@@ -13,6 +13,7 @@ use App\Platform\Identity\Services\EmailOtpService;
 use App\Platform\Identity\Support\UserAgentParser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -50,10 +51,13 @@ final class AuthenticatedSessionController extends Controller
                 ip: $request->ip(),
             );
 
+            $otpExpiresAt = Carbon::parse($result['expires_at'])->timestamp;
+
             $request->session()->put('login.two_factor', [
                 'user_id' => $user->id,
                 'challenge_id' => $result['challenge_id'],
-                'expires_at' => now()->addMinutes(5)->timestamp,
+                'expires_at' => $otpExpiresAt,
+                'session_expires_at' => now()->addMinutes(TwoFactorChallengeController::CHALLENGE_SESSION_TTL_MINUTES)->timestamp,
             ]);
 
             return redirect()->route('login.challenge');

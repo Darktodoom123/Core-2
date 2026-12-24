@@ -55,14 +55,25 @@ final class ReturnRental
             }
             Gate::forUser($actor)->authorize(PermissionName::RentalReturn->value);
 
+            $now = now();
             $before = RentalAuditSnapshot::fromReservation($locked);
             RentalReturnRecord::query()->create([
                 'rental_reservation_id' => $locked->id,
                 'returned_by' => $actor->id,
-                'returned_at' => now(),
+                'returned_at' => $now,
                 'condition_after' => $attributes['condition'],
                 'damage_notes' => $attributes['damage_notes'] ?? null,
             ]);
+            $openOperatorAssignmentIds = $locked->operatorAssignments()
+                ->where('active_until', '>', $now)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->pluck('id');
+            if ($openOperatorAssignmentIds->isNotEmpty()) {
+                $locked->operatorAssignments()
+                    ->whereKey($openOperatorAssignmentIds)
+                    ->update(['active_until' => $now]);
+            }
             foreach ($items as $item) {
                 $asset = $assets->get($item->operational_asset_id);
                 if ($asset instanceof OperationalAsset && $asset->status === AssetStatus::Assigned) {

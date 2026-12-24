@@ -330,3 +330,23 @@ it('rejects assigning equipment whose permit expires before the dispatch ends', 
     expect($response->getSession()->get('errors')->get('assets')[0])->toContain('Insurance')
         ->and($job->assetAssignments()->count())->toBe(0);
 });
+
+it('enforces activation clearance on post-activation candidate queries without blocking existing assignment rows as self', function (): void {
+    $dispatcher = r4Dispatcher();
+    $uninspected = OperationalAsset::query()->create([
+        'code' => 'R4-POST-UNINSP',
+        'name' => 'Uninspected asset',
+        'kind' => 'equipment',
+        'status' => AssetStatus::Available,
+    ]);
+    $job = r4DispatchJob($dispatcher, 'R4-POST-ACT');
+    $job->update(['status' => DispatchStatus::Working]);
+
+    $this->actingAs($dispatcher)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('asset_candidates.data.0.code', $uninspected->code)
+            ->where('asset_candidates.data.0.eligible', false)
+            ->where('asset_candidates.data.0.reasons.0', 'A completed passing workshop inspection is required before activation; a later defect removes clearance.'));
+});

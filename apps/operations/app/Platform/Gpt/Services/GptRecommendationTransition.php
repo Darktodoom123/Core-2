@@ -25,7 +25,7 @@ final class GptRecommendationTransition
             ...$attributes,
             'status' => $to,
         ]);
-        $this->broadcastUpdate();
+        $this->broadcastUpdate($recommendation);
     }
 
     /**
@@ -51,17 +51,20 @@ final class GptRecommendationTransition
             ]) === 1;
 
         if ($updated) {
-            $this->broadcastUpdate();
+            $this->broadcastUpdate(GptRecommendation::query()->find($recommendationId, ['id', 'subject_id']));
         }
 
         return $updated;
     }
 
-    private function broadcastUpdate(): void
+    /** Names the dispatch so an open page can ignore advice about another one. */
+    private function broadcastUpdate(?GptRecommendation $recommendation): void
     {
-        DB::afterCommit(static function (): void {
+        $dispatchJobId = $recommendation?->subject_id === null ? null : (int) $recommendation->subject_id;
+
+        DB::afterCommit(static function () use ($dispatchJobId): void {
             try {
-                WorkspaceUpdated::dispatch('gpt', 'updated');
+                WorkspaceUpdated::dispatch('gpt', 'updated', null, $dispatchJobId);
             } catch (Throwable $exception) {
                 Log::warning('GPT workspace update could not be broadcast.', ['error' => $exception::class]);
             }

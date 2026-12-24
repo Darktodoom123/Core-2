@@ -5,6 +5,7 @@ namespace App\Modules\Dispatch\Planning\Http;
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
@@ -21,7 +22,7 @@ final class ProjectPlanningController extends Controller
     {
         $plan = $plans->create($request->user(), $request->validated());
 
-        return redirect('/?view=dispatch&dispatch_tab=project-plans&project='.$plan->id)->with('flash', ['tone' => 'success', 'message' => 'Project dispatch plan created. Add its phases and reservations.']);
+        return redirect('/?view=assign&assign_tab=coverage&project='.$plan->id)->with('flash', ['tone' => 'success', 'message' => 'Project dispatch plan created. Add its phases and reservations.']);
     }
 
     public function phase(PlanningRequest $request, ProjectPlan $projectPlan, ProjectPlanService $plans, ?int $phase = null): RedirectResponse
@@ -81,6 +82,34 @@ final class ProjectPlanningController extends Controller
         return $this->saved('Crew change saved.');
     }
 
+    public function swapAsset(PlanningRequest $request, ProjectPlan $projectPlan, int $shift, ProjectShiftService $shifts): RedirectResponse
+    {
+        $shifts->swapAsset($request->user(), $projectPlan, $shift, $request->validated());
+
+        return $this->saved('Unit swapped for this active shift.');
+    }
+
+    public function destroyAllocation(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, int $allocation, ProjectPlanService $plans): RedirectResponse
+    {
+        $plans->deleteAllocation($request->user(), $projectPlan, $phase, $allocation, (int) $request->validated('version'));
+
+        return $this->saved('Allocation removed. Confirm the updated baseline before dispatch.');
+    }
+
+    public function destroyPhase(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans): RedirectResponse
+    {
+        $plans->deletePhase($request->user(), $projectPlan, $phase, (int) $request->validated('version'));
+
+        return $this->saved('Phase removed. Confirm the updated baseline before dispatch.');
+    }
+
+    public function destroyPlan(PlanningRequest $request, ProjectPlan $projectPlan, ProjectPlanService $plans): RedirectResponse
+    {
+        $plans->deletePlan($request->user(), $projectPlan, (int) $request->validated('version'));
+
+        return $this->saved('Project dispatch plan deleted.');
+    }
+
     public function candidates(Request $request, ProjectPlan $projectPlan, int $shift, DispatchResourceEligibility $eligibility): JsonResponse
     {
         abort_unless(PlanningAccess::view($request->user()), 403);
@@ -92,7 +121,21 @@ final class ProjectPlanningController extends Controller
                 $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
                 $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern]);
             })
-            ->with(['roles', 'personnelProfile', 'personnelCredentials', 'dispatchAssignments' => fn ($q) => $q->whereNull('active_until')->with('job')])
+            ->with([
+                'roles',
+                'personnelProfile',
+                'personnelCredentials',
+                'dispatchAssignments' => fn ($q) => $q
+                    ->whereNull('active_until')
+                    ->whereHas('job', fn ($jobQuery) => $jobQuery->whereNotIn('status', [
+                        DispatchStatus::Completed->value,
+                        DispatchStatus::Cancelled->value,
+                    ]))
+                    ->with('job:id,reference,status,scheduled_start,scheduled_end'),
+                'rentalOperatorAssignments' => fn ($q) => $q
+                    ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $model->job->scheduled_start ?? now()))
+                    ->with('reservation:id,reference,status,dispatch_job_id'),
+            ])
             ->orderBy('name')->paginate(25);
         $page->through(function (User $user) use ($role, $model, $eligibility) {
             $assessment = $eligibility->personnel($user, $role, $model->job, true);

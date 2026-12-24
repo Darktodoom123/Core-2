@@ -2,6 +2,9 @@
 
 namespace App\Modules\Dispatch\Planning\Services;
 
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Actions\CreateManualDispatchHandoff;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
@@ -18,9 +21,12 @@ use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Data\AssetUsageSource;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ProjectShiftService
@@ -31,6 +37,7 @@ final class ProjectShiftService
         private readonly DispatchResourceEligibility $eligibility,
         private readonly OperationalAssetAvailability $availability,
         private readonly RecordAuditEvent $audit,
+        private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -70,7 +77,18 @@ final class ProjectShiftService
     public function validateRoster(ProjectShift $shift, array $roster): void
     {
         $job = $shift->job;
-        $users = User::query()->whereIn('id', array_column($roster, 'user_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $existingUserIds = $job->personnelAssignments()
+            ->whereNull('active_until')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('user_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+        $lockUserIds = array_values(array_unique([...$existingUserIds, ...array_map(static fn (array $entry): int => (int) $entry['user_id'], $roster)]));
+        sort($lockUserIds);
+        $users = $lockUserIds === []
+            ? collect()
+            : User::query()->whereIn('id', $lockUserIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $counts = [];
         foreach ($roster as $entry) {
             $user = $users->get($entry['user_id']);
@@ -120,6 +138,148 @@ final class ProjectShiftService
         }, false);
     }
 
+    /**
+     * Swap an assigned operational asset on an active project shift without resetting the baseline.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function swapAsset(User $actor, ProjectPlan $plan, int $shiftId, array $data): void
+    {
+        abort_unless(PlanningAccess::confirm($actor), 403);
+
+        DB::transaction(function () use ($actor, $plan, $shiftId, $data): void {
+            // Global lock order: ProjectPlan -> ProjectShift -> DispatchJob -> Dispatch*Assignments -> OperationalAsset (asc ID).
+            $lockedPlan = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            $this->plans->assertVersion($lockedPlan, (int) $data['version']);
+
+            $shift = $this->lockedShift($lockedPlan, $shiftId, (int) $data['shift_version']);
+            $job = $shift->job;
+
+            if (in_array($job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)) {
+                throw ValidationException::withMessages(['shift' => 'Swap unit is only available for active shifts. Update the phase allocation before activation.']);
+            }
+
+            $oldAssetId = (int) $data['old_asset_id'];
+            $newAssetId = (int) $data['new_asset_id'];
+            $reason = trim((string) $data['reason']);
+
+            if ($oldAssetId === $newAssetId) {
+                throw ValidationException::withMessages(['new_asset_id' => 'Choose a different replacement unit.']);
+            }
+
+            /** @var DispatchAssetAssignment|null $oldAssignment */
+            $oldAssignment = $job->assetAssignments()
+                ->whereNull('active_until')
+                ->where('operational_asset_id', $oldAssetId)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $oldAssignment instanceof DispatchAssetAssignment) {
+                throw ValidationException::withMessages(['old_asset_id' => 'The selected unit is not actively assigned to this shift.']);
+            }
+
+            if ($job->assetAssignments()->whereNull('active_until')->where('operational_asset_id', $newAssetId)->exists()) {
+                throw ValidationException::withMessages(['new_asset_id' => 'The replacement unit is already assigned to this shift.']);
+            }
+
+            $lockedAssets = $this->availability->lockAssetsForUpdate([$oldAssetId, $newAssetId]);
+            $oldAsset = $lockedAssets->get($oldAssetId);
+            $newAsset = $lockedAssets->get($newAssetId);
+
+            if (! $newAsset instanceof OperationalAsset || $newAsset->trashed()) {
+                throw ValidationException::withMessages(['new_asset_id' => 'The replacement unit is no longer available.']);
+            }
+
+            $assessment = $this->eligibility->asset(
+                $newAsset,
+                $oldAssignment->assignment_type,
+                $job,
+                [$oldAssignment->id],
+                excludeCurrentJob: true,
+            );
+            if (! $assessment['eligible']) {
+                throw ValidationException::withMessages([
+                    'new_asset_id' => "{$newAsset->code} cannot replace {$oldAsset?->code}: ".implode(' ', $assessment['reasons']),
+                ]);
+            }
+
+            $now = now();
+            $oldAssignment->update(['active_until' => $now, 'approved_by' => $actor->id]);
+
+            ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchResources(
+                $job->id,
+                [],
+                [$oldAssetId],
+                UnitLinkReleaseReason::Reassigned,
+            );
+            if ($oldAsset instanceof OperationalAsset) {
+                EquipmentHandover::cancelPendingForJob($job->id, assetCode: $oldAsset->code);
+            }
+
+            $newAssignment = $job->assetAssignments()->create([
+                'operational_asset_id' => $newAsset->id,
+                'assignment_type' => $oldAssignment->assignment_type,
+                'assigned_by' => $actor->id,
+                'approved_by' => $actor->id,
+                'active_from' => $now,
+            ]);
+
+            $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first()
+                ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
+            $executionPlan = $attempt?->planVersions()->latest('version')->latest('id')->lockForUpdate()->first();
+            if ($attempt instanceof DispatchExecutionAttempt && $executionPlan instanceof DispatchPlanVersion) {
+                $slot = $executionPlan->requirementSlots()
+                    ->where('kind', 'asset')
+                    ->where('operational_asset_id', $oldAssetId)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->first();
+                if ($slot instanceof DispatchPlanRequirementSlot) {
+                    $slot->update([
+                        'operational_asset_id' => $newAsset->id,
+                        'assignment_type' => $newAssignment->assignment_type,
+                    ]);
+                } else {
+                    DispatchPlanRequirementSlot::query()->create([
+                        'attempt_id' => $attempt->id,
+                        'plan_version_id' => $executionPlan->id,
+                        'workspace_key' => $attempt->workspace_key,
+                        'kind' => 'asset',
+                        'slot_key' => 'asset_'.$newAsset->id,
+                        'assignment_type' => $newAssignment->assignment_type,
+                        'is_mandatory' => true,
+                        'operational_asset_id' => $newAsset->id,
+                        'created_by' => $actor->id,
+                    ]);
+                }
+            }
+
+            $beforePlan = $lockedPlan->toArray();
+            $shift->update(['version' => $shift->version + 1]);
+            $job->increment('version');
+            $lockedPlan->increment('version');
+
+            $this->audit->handle(
+                $actor,
+                $shift,
+                'project_shift.asset_swapped',
+                ['old_asset_id' => $oldAssetId, 'old_asset_code' => $oldAsset?->code],
+                ['new_asset_id' => $newAsset->id, 'new_asset_code' => $newAsset->code, 'shift_version' => $shift->version],
+                $reason,
+            );
+            $this->audit->handle(
+                $actor,
+                $job,
+                'dispatch.resources_reassigned',
+                ['ended_asset_ids' => [$oldAssignment->id]],
+                ['version' => $job->version, 'new_personnel' => [], 'new_assets' => [['operational_asset_id' => $newAsset->id, 'assignment_type' => $newAssignment->assignment_type]]],
+                $reason,
+            );
+            $this->audit->handle($actor, $lockedPlan, 'project_plan.coverage_changed', $beforePlan, $lockedPlan->fresh()->toArray(), $reason);
+        });
+    }
+
     private function lockedShift(ProjectPlan $plan, int $id, int $version): ProjectShift
     {
         $shift = ProjectShift::query()->whereHas('phase', fn ($q) => $q->where('project_plan_id', $plan->id))->with('phase.plan')->lockForUpdate()->findOrFail($id);
@@ -166,35 +326,115 @@ final class ProjectShiftService
         $job = $shift->job;
         $phase = $shift->phase;
         $plan = $phase->plan;
-        $reservations = $phase->allocations()->where('kind', 'reservation')->where('starts_at', '<=', $job->scheduled_start)->where('ends_at', '>=', $job->scheduled_end)->get();
-        $assets = $this->availability->lockAssetsForUpdate($reservations->pluck('operational_asset_id')->all());
-        foreach ($assets as $asset) {
-            $this->availability->assertNoConflict(new AssetUsageRequest(
-                $asset->id, AssetUsageType::DispatchActivate, $job->scheduled_start->toImmutable(), $job->scheduled_end->toImmutable(),
-                source: new AssetUsageSource('dispatch_job', $job->id),
-            ), 'assets');
-        }
-        $existing = $job->personnelAssignments()->whereNull('active_until')->get();
+        $isActive = ! in_array($job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true);
+
+        $existing = $job->personnelAssignments()->whereNull('active_until')->orderBy('id')->lockForUpdate()->get();
         $before = $existing->toArray();
+
+        $removedAssignments = $existing->filter(
+            fn (DispatchPersonnelAssignment $assignment): bool => ! collect($roster)->contains(
+                fn (array $entry): bool => (int) $entry['user_id'] === $assignment->user_id && $entry['assignment_type'] === $assignment->assignment_type,
+            ),
+        )->values();
+        $removedUserIds = $removedAssignments->pluck('user_id')->map(static fn (mixed $id): int => (int) $id)->unique()->sort()->values()->all();
+
+        $lockUserIds = array_values(array_unique([...$removedUserIds, ...array_map(static fn (array $entry): int => (int) $entry['user_id'], $roster)]));
+        sort($lockUserIds);
+        if ($lockUserIds !== []) {
+            User::query()->whereIn('id', $lockUserIds)->orderBy('id')->lockForUpdate()->get();
+        }
+
+        $removedAssetIds = [];
+        $removedAssetCodes = [];
+        $assets = collect();
+        if (! $isActive) {
+            $reservations = $phase->allocations()->where('kind', 'reservation')->where('starts_at', '<=', $job->scheduled_start)->where('ends_at', '>=', $job->scheduled_end)->get();
+            $currentAssetAssignments = $job->assetAssignments()->whereNull('active_until')->orderBy('id')->lockForUpdate()->get();
+            $lockAssetIds = array_values(array_unique([
+                ...$reservations->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->all(),
+                ...$currentAssetAssignments->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->all(),
+            ]));
+            $lockedAssets = $this->availability->lockAssetsForUpdate($lockAssetIds);
+            $reservationAssetIds = $reservations->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->unique()->all();
+            $assets = $lockedAssets->only($reservationAssetIds)->keyBy('id');
+            $currentAssetAssignmentIds = $currentAssetAssignments
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+            foreach ($assets as $asset) {
+                $this->availability->assertNoConflict(new AssetUsageRequest(
+                    $asset->id, AssetUsageType::DispatchAssign, $job->scheduled_start->toImmutable(), $job->scheduled_end->toImmutable(),
+                    source: new AssetUsageSource('dispatch_job', $job->id),
+                    excludedAssignmentIds: $currentAssetAssignmentIds,
+                ), 'assets');
+            }
+            $removedAssetAssignments = $currentAssetAssignments->whereNotIn('operational_asset_id', $assets->keys());
+            $removedAssetIds = $removedAssetAssignments->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->unique()->values()->all();
+            $removedAssetCodes = $lockedAssets->only($removedAssetIds)->pluck('code')->filter()->values()->all();
+        }
+
+        $now = now();
+        foreach ($removedAssignments as $assignment) {
+            $assignment->update(['active_until' => $now]);
+        }
+
+        /** @var array<string, DispatchPersonnelAssignment> $activeAssignmentsByKey */
+        $activeAssignmentsByKey = [];
         foreach ($existing as $assignment) {
-            $retained = collect($roster)->contains(fn ($r) => (int) $r['user_id'] === $assignment->user_id && $r['assignment_type'] === $assignment->assignment_type);
-            if (! $retained) {
-                $assignment->update(['active_until' => now()]);
+            if (! $removedAssignments->contains('id', $assignment->id)) {
+                $activeAssignmentsByKey[$assignment->user_id.':'.$assignment->assignment_type] = $assignment;
             }
         }
         foreach ($roster as $entry) {
-            if (! $existing->contains(fn ($a) => $a->user_id === (int) $entry['user_id'] && $a->assignment_type === $entry['assignment_type'])) {
-                $job->personnelAssignments()->create([...$entry, 'assigned_by' => $actor->id, 'approved_by' => $approverId, 'active_from' => $job->scheduled_start]);
+            $key = $entry['user_id'].':'.$entry['assignment_type'];
+            if (! isset($activeAssignmentsByKey[$key])) {
+                $activeAssignmentsByKey[$key] = $job->personnelAssignments()->create([
+                    ...$entry,
+                    'assigned_by' => $actor->id,
+                    'approved_by' => $approverId,
+                    'active_from' => $isActive ? $now : $job->scheduled_start,
+                ]);
             }
         }
-        $job->assetAssignments()->whereNull('active_until')->whereNotIn('operational_asset_id', $assets->keys())->update(['active_until' => now()]);
-        foreach ($assets as $asset) {
-            $job->assetAssignments()->firstOrCreate(['operational_asset_id' => $asset->id, 'active_until' => null], ['assignment_type' => $asset->kind, 'assigned_by' => $actor->id, 'approved_by' => $approverId, 'active_from' => $job->scheduled_start]);
+
+        if (! $isActive) {
+            if ($removedAssetIds !== []) {
+                $job->assetAssignments()->whereNull('active_until')->whereIn('operational_asset_id', $removedAssetIds)->update(['active_until' => $now]);
+            }
+            foreach ($assets as $asset) {
+                $job->assetAssignments()->firstOrCreate(
+                    ['operational_asset_id' => $asset->id, 'active_until' => null],
+                    ['assignment_type' => $asset->kind, 'assigned_by' => $actor->id, 'approved_by' => $approverId, 'active_from' => $job->scheduled_start],
+                );
+            }
         }
+
+        ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchResources(
+            $job->id,
+            $removedUserIds,
+            $removedAssetIds,
+            UnitLinkReleaseReason::Reassigned,
+        );
+        foreach ($removedUserIds as $removedUserId) {
+            EquipmentHandover::cancelPendingForJob($job->id, outgoingUserId: $removedUserId);
+        }
+        foreach ($removedAssetCodes as $removedAssetCode) {
+            EquipmentHandover::cancelPendingForJob($job->id, assetCode: (string) $removedAssetCode);
+        }
+
         $shift->update(['pending_roster' => null, 'requested_by' => null, 'confirmed_plan_version' => $plan->approved_version, 'version' => $shift->version + 1]);
         $job->increment('version');
 
-        $this->syncV2ExecutionPlan($actor, $job, $roster, array_values($assets->all()), $approverId);
+        $this->syncV2ExecutionPlan(
+            $actor,
+            $job,
+            $roster,
+            array_values($assets->all()),
+            $approverId,
+            $activeAssignmentsByKey,
+            syncAssetSlots: ! $isActive,
+        );
 
         $this->audit->handle($actor, $job, 'project_shift.coverage_confirmed', ['personnel' => $before], ['personnel' => $roster, 'project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version], $reason);
     }
@@ -204,9 +444,17 @@ final class ProjectShiftService
      *
      * @param  list<array{user_id:int,assignment_type:string}>  $roster
      * @param  list<OperationalAsset>  $assets
+     * @param  array<string, DispatchPersonnelAssignment>  $activeAssignmentsByKey
      */
-    private function syncV2ExecutionPlan(User $actor, DispatchJob $job, array $roster, array $assets, int $approverId): void
-    {
+    private function syncV2ExecutionPlan(
+        User $actor,
+        DispatchJob $job,
+        array $roster,
+        array $assets,
+        int $approverId,
+        array $activeAssignmentsByKey = [],
+        bool $syncAssetSlots = true,
+    ): void {
         /** @var DispatchExecutionAttempt|null $attempt */
         $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first()
             ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
@@ -226,72 +474,98 @@ final class ProjectShiftService
         $openOffers = $attempt->offers()
             ->where('plan_version_id', $executionPlan->id)
             ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+            ->orderBy('id')
             ->lockForUpdate()
             ->get();
 
+        $activeOffers = collect();
         foreach ($openOffers as $offer) {
             $retained = collect($roster)->contains(
                 fn (array $entry): bool => $entry['user_id'] === $offer->user_id && $entry['assignment_type'] === $offer->assignment_type
             );
             if (! $retained) {
                 $offer->release($actor->id, 'Removed by project shift roster update.', $now);
-                if ((int) $attempt->designated_lead_offer_id === $offer->id) {
-                    $attempt->update([
-                        'designated_lead_offer_id' => null,
-                        'lead_designated_by' => null,
-                        'lead_designated_at' => null,
-                        'lead_designation_reason' => null,
-                    ]);
+            } else {
+                $key = $offer->user_id.':'.$offer->assignment_type;
+                $legacyAssignment = $activeAssignmentsByKey[$key] ?? null;
+                $updates = [];
+                if ($legacyAssignment !== null && $offer->legacy_assignment_id !== $legacyAssignment->id) {
+                    $updates['legacy_assignment_id'] = $legacyAssignment->id;
                 }
-            } elseif ($offer->status !== DispatchAssignmentOfferStatus::Accepted) {
-                // The roster is confirmed by the approver, which counts as the offer
-                // being sent and accepted.
                 if ($offer->status === DispatchAssignmentOfferStatus::Proposed) {
-                    $offer->transitionTo(DispatchAssignmentOfferStatus::Offered, ['offered_at' => $now]);
+                    $offer->transitionTo(DispatchAssignmentOfferStatus::Offered, ['offered_at' => $now, ...$updates]);
+                } elseif ($updates !== []) {
+                    $offer->update($updates);
                 }
-                $offer->transitionTo(DispatchAssignmentOfferStatus::Accepted, [
-                    'responded_at' => $offer->responded_at ?? $now,
-                    'accepted_at' => $offer->accepted_at ?? $now,
-                    'approved_by' => $approverId,
-                ]);
+                $activeOffers->push($offer->fresh());
             }
         }
 
         foreach ($roster as $entry) {
-            $alreadyOpen = $openOffers->contains(
+            $alreadyOpen = $activeOffers->contains(
                 fn (DispatchAssignmentOffer $offer): bool => $offer->user_id === $entry['user_id'] && $offer->assignment_type === $entry['assignment_type']
             );
             if (! $alreadyOpen) {
-                DispatchAssignmentOffer::query()->create([
+                $key = $entry['user_id'].':'.$entry['assignment_type'];
+                $legacyAssignment = $activeAssignmentsByKey[$key] ?? null;
+                $createdOffer = DispatchAssignmentOffer::query()->create([
                     'attempt_id' => $attempt->id,
                     'plan_version_id' => $executionPlan->id,
                     'workspace_key' => $attempt->workspace_key,
                     'user_id' => $entry['user_id'],
+                    'legacy_assignment_id' => $legacyAssignment?->id,
                     'assignment_type' => $entry['assignment_type'],
                     'is_mandatory' => true,
-                    'status' => DispatchAssignmentOfferStatus::Accepted,
+                    'status' => DispatchAssignmentOfferStatus::Offered,
                     'offered_at' => $now,
-                    'responded_at' => $now,
-                    'accepted_at' => $now,
+                    'responded_at' => null,
+                    'accepted_at' => null,
                     'created_by' => $actor->id,
                     'approved_by' => $approverId,
                 ]);
+                $activeOffers->push($createdOffer);
             }
         }
 
-        $executionPlan->requirementSlots()->where('kind', 'asset')->delete();
-        foreach ($assets as $index => $asset) {
-            DispatchPlanRequirementSlot::query()->create([
-                'attempt_id' => $attempt->id,
-                'plan_version_id' => $executionPlan->id,
-                'workspace_key' => $attempt->workspace_key,
-                'kind' => 'asset',
-                'slot_key' => 'asset_'.($index + 1),
-                'assignment_type' => $asset->kind,
-                'is_mandatory' => true,
-                'operational_asset_id' => $asset->id,
-                'created_by' => $actor->id,
+        $currentLeadId = $attempt->designated_lead_offer_id === null ? null : (int) $attempt->designated_lead_offer_id;
+        $leadStillOpen = $currentLeadId !== null && $activeOffers->contains('id', $currentLeadId);
+
+        if ($activeOffers->isEmpty()) {
+            if ($currentLeadId !== null) {
+                $attempt->update([
+                    'designated_lead_offer_id' => null,
+                    'lead_designated_by' => null,
+                    'lead_designated_at' => null,
+                    'lead_designation_reason' => null,
+                ]);
+            }
+        } elseif (! $leadStillOpen) {
+            /** @var DispatchAssignmentOffer $initialLead */
+            $initialLead = $activeOffers->firstWhere('assignment_type', 'crane_operator')
+                ?? $activeOffers->first();
+            $attempt->update([
+                'designated_lead_offer_id' => $initialLead->id,
+                'lead_designated_by' => $actor->id,
+                'lead_designated_at' => $now,
+                'lead_designation_reason' => 'Initial project shift lead designation.',
             ]);
+        }
+
+        if ($syncAssetSlots) {
+            $executionPlan->requirementSlots()->where('kind', 'asset')->delete();
+            foreach ($assets as $index => $asset) {
+                DispatchPlanRequirementSlot::query()->create([
+                    'attempt_id' => $attempt->id,
+                    'plan_version_id' => $executionPlan->id,
+                    'workspace_key' => $attempt->workspace_key,
+                    'kind' => 'asset',
+                    'slot_key' => 'asset_'.($index + 1),
+                    'assignment_type' => $asset->kind,
+                    'is_mandatory' => true,
+                    'operational_asset_id' => $asset->id,
+                    'created_by' => $actor->id,
+                ]);
+            }
         }
     }
 }

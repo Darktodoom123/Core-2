@@ -4,6 +4,7 @@ namespace App\Modules\Dvir\Actions;
 
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Enums\DvirCheckStatus;
@@ -421,6 +422,7 @@ class CreateDvirInspectionAction
         // A locked-out unit has no operator bound to it (lifecycle v1.1, 4.4).
         ($this->unitLinks ?? app(UnitLinkReleaser::class))
             ->forAsset((int) $asset->id, UnitLinkReleaseReason::SafetyLockout);
+        EquipmentHandover::cancelPendingForAsset($asset->code);
 
         $defectLines = collect($defectChecks)->map(function (array $check): string {
             $category = $check['category'] ?? 'General';
@@ -438,16 +440,66 @@ class CreateDvirInspectionAction
             $defectDescription .= "\nRemarks: {$inspection->remarks}";
         }
 
-        $workOrder = $asset->maintenanceWorkOrders()->create([
-            'technician_id' => $user->id,
-            'status' => 'pending',
-            'defect' => $defectDescription,
-            'dispatch_blocking' => true,
-            'scheduled_at' => now(),
-            'remarks' => "Automatic lockout triggered by DVIR inspection #{$inspection->reference}",
-        ]);
+        $existingWorkOrder = $asset->maintenanceWorkOrders()
+            ->where('dispatch_blocking', true)
+            ->whereNull('released_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
 
         $auditService = $this->audit ?? app(RecordAuditEvent::class);
+
+        if ($existingWorkOrder !== null) {
+            $before = [
+                'defect' => $existingWorkOrder->defect,
+                'remarks' => $existingWorkOrder->remarks,
+            ];
+            $updatedDefect = trim($existingWorkOrder->defect."\n\n".$defectDescription);
+            $additionNote = "Additional defect reported by DVIR inspection #{$inspection->reference}";
+            $updatedRemarks = $existingWorkOrder->remarks !== null && trim($existingWorkOrder->remarks) !== ''
+                ? trim($existingWorkOrder->remarks."\n".$additionNote)
+                : $additionNote;
+
+            $existingWorkOrder->update([
+                'defect' => $updatedDefect,
+                'remarks' => $updatedRemarks,
+            ]);
+
+            $workOrder = $existingWorkOrder;
+
+            $auditService->handle(
+                actor: $user,
+                subject: $workOrder,
+                action: 'maintenance.updated',
+                before: $before,
+                after: [
+                    'defect' => $workOrder->defect,
+                    'remarks' => $workOrder->remarks,
+                    'dvir_id' => $inspection->id,
+                    'dvir_reference' => $inspection->reference,
+                ],
+                reason: "Appended defects from DVIR inspection #{$inspection->reference}",
+            );
+        } else {
+            $workOrder = $asset->maintenanceWorkOrders()->create([
+                'technician_id' => $user->id,
+                'status' => 'pending',
+                'defect' => $defectDescription,
+                'dispatch_blocking' => true,
+                'scheduled_at' => now(),
+                'remarks' => "Automatic lockout triggered by DVIR inspection #{$inspection->reference}",
+            ]);
+
+            $auditService->handle(
+                actor: $user,
+                subject: $workOrder,
+                action: 'maintenance.opened',
+                before: null,
+                after: $workOrder->toArray(),
+                reason: "Automatic dispatch-blocking work order generated from DVIR #{$inspection->reference}",
+            );
+        }
+
         $auditService->handle(
             actor: $user,
             subject: $asset,
@@ -461,15 +513,6 @@ class CreateDvirInspectionAction
                 'critical_defects_count' => $inspection->critical_defects_count,
             ],
             reason: "Critical DVIR defect flagged during inspection #{$inspection->reference}",
-        );
-
-        $auditService->handle(
-            actor: $user,
-            subject: $workOrder,
-            action: 'maintenance.opened',
-            before: null,
-            after: $workOrder->toArray(),
-            reason: "Automatic dispatch-blocking work order generated from DVIR #{$inspection->reference}",
         );
 
         $isFleet = in_array($asset->kind, OperationalAsset::FLEET_KINDS, true);

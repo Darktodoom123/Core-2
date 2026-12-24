@@ -1,6 +1,8 @@
 <?php
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
@@ -11,6 +13,8 @@ use App\Platform\Notifications\DispatchCompletionNotification;
 use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
+use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -322,4 +326,160 @@ it('does not attach the same file twice when a save is sent again', function ():
     }
 
     expect(JobReport::query()->sole()->attachments()->count())->toBe(1);
+});
+
+it('rejects job report submission for non-working non-completed jobs and enforces meter family normalization', function (): void {
+    $driver = createReportUser(RoleName::CraneOperator);
+    $draftJob = createReportJob($driver);
+    $draftJob->update(['status' => DispatchStatus::Draft]);
+    assignReportCrew($draftJob, $driver);
+
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $draftJob->id,
+            'work_summary' => 'Too early.',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('dispatch_job_id');
+
+    // Mixed-family assets: truck (odometer) + crane (hour_meter)
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+    $truck = OperationalAsset::query()->create([
+        'code' => 'TRK-MIX-1',
+        'name' => 'Mix Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::Available,
+        'meter_type' => 'odometer',
+        'meter_value' => 1000,
+    ]);
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-MIX-1',
+        'name' => 'Mix Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+        'meter_type' => 'hour_meter',
+        'meter_value' => 50,
+    ]);
+    $job->assetAssignments()->create(['operational_asset_id' => $truck->id, 'assignment_type' => 'truck', 'assigned_by' => $driver->id, 'active_from' => now()->subHour()]);
+    $job->assetAssignments()->create(['operational_asset_id' => $crane->id, 'assignment_type' => 'crane', 'assigned_by' => $driver->id, 'active_from' => now()->subHour()]);
+
+    // meter_type=none skips all meter updates
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'ending_meter_value' => 99999,
+            'meter_type' => 'none',
+            'work_summary' => 'No meter update.',
+        ])
+        ->assertCreated();
+    expect((float) $truck->fresh()->meter_value)->toBe(1000.0)
+        ->and((float) $crane->fresh()->meter_value)->toBe(50.0);
+
+    // Omitted meter_type with mixed-family assets skips all updates
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'ending_meter_value' => 88888,
+            'work_summary' => 'Omitted meter type.',
+        ])
+        ->assertCreated();
+    expect((float) $truck->fresh()->meter_value)->toBe(1000.0)
+        ->and((float) $crane->fresh()->meter_value)->toBe(50.0);
+
+    // engine_hours matches hour_meter (hours family) and skips odometer (distance family)
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'ending_meter_value' => 65,
+            'meter_type' => 'engine_hours',
+            'work_summary' => 'Hours update only.',
+        ])
+        ->assertCreated();
+    expect((float) $truck->fresh()->meter_value)->toBe(1000.0)
+        ->and((float) $crane->fresh()->meter_value)->toBe(65.0);
+});
+
+it('allows active non-rejected assigned crew to view coworker job reports and blocks rejected crew', function (): void {
+    $author = createReportUser(RoleName::CraneOperator);
+    $coworker = createReportUser(RoleName::CraneOperator);
+    $rejected = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($author);
+    assignReportCrew($job, $author);
+    assignReportCrew($job, $coworker, 'crane_operator');
+    $job->personnelAssignments()->create([
+        'user_id' => $rejected->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $author->id,
+        'response_status' => AssignmentResponse::Rejected,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $report = JobReport::query()->create([
+        'dispatch_job_id' => $job->id,
+        'author_id' => $author->id,
+        'work_summary' => 'Crew shared summary',
+        'submitted_at' => now(),
+    ]);
+
+    expect($coworker->can('view', $report))->toBeTrue()
+        ->and(JobReport::query()->visibleTo($coworker)->pluck('id')->all())->toContain($report->id)
+        ->and($rejected->can('view', $report))->toBeFalse()
+        ->and($rejected->can('create', $job))->toBeFalse()
+        ->and(JobReport::query()->visibleTo($rejected)->exists())->toBeFalse();
+});
+
+it('allows an outgoing relief-handover operator to submit a job report while blocking reassigned operators', function (): void {
+    $outgoing = createReportUser(RoleName::CraneOperator);
+    $relief = createReportUser(RoleName::CraneOperator);
+    $reassigned = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($outgoing);
+
+    $job->personnelAssignments()->create([
+        'user_id' => $outgoing->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $outgoing->id,
+        'active_from' => now()->subHours(4),
+        'active_until' => now()->subMinutes(10),
+    ]);
+    $job->personnelAssignments()->create([
+        'user_id' => $reassigned->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $outgoing->id,
+        'active_from' => now()->subHours(4),
+        'active_until' => now()->subMinutes(10),
+    ]);
+    $job->personnelAssignments()->create([
+        'user_id' => $relief->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $outgoing->id,
+        'active_from' => now()->subMinutes(10),
+    ]);
+
+    EquipmentHandover::query()->create([
+        'dispatch_job_id' => $job->id,
+        'outgoing_user_id' => $outgoing->id,
+        'relief_user_id' => $relief->id,
+        'claimed_by' => $relief->id,
+        'asset_code' => 'CRN-HO-1',
+        'handover_token_hash' => hash('sha256', 'report-handover-token'),
+        'pin_hash' => hash('sha256', '123456'),
+        'payload' => [],
+        'expires_at' => now()->addHour(),
+        'claimed_at' => now()->subMinutes(10),
+    ]);
+
+    actingAsFieldApp($reassigned)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'work_summary' => 'Reassigned operator report attempt.',
+        ])
+        ->assertForbidden();
+
+    actingAsFieldApp($outgoing)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'work_summary' => 'Outgoing shift completion report after handover.',
+        ])
+        ->assertCreated();
 });

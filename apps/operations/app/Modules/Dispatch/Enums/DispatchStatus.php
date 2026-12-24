@@ -39,6 +39,21 @@ enum DispatchStatus: string
         };
     }
 
+    /** Resources can be added only before activation; a live dispatch changes them by reassignment. */
+    public function acceptsNewAssignments(): bool
+    {
+        return ! $this->isTerminal() && ! $this->isPostActivation();
+    }
+
+    /** Crew are released to the job, so any replacement equipment needs full activation clearance. */
+    public function isPostActivation(): bool
+    {
+        return match ($this) {
+            self::Dispatched, self::Accepted, self::EnRoute, self::Arrived, self::Working => true,
+            default => false,
+        };
+    }
+
     /**
      * Explicit state transition table for legacy/canonical DispatchJob records.
      *

@@ -22,6 +22,7 @@ use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -457,4 +458,65 @@ it('filters assets free in a requested time window across dispatch, maintenance,
 
     // Reversed or invalid windows are ignored rather than failing or hiding all assets.
     expect($query->total($manager, ['free_from' => $windowEnd, 'free_until' => $windowStart]))->toBe(6);
+});
+
+it('exposes deep-linked page-2 assets via selectedAsset without exceeding per_page, includes open_unit_link, and marks unavailable assets as locked out', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $operator = User::factory()->create(['name' => 'Unit Link Operator']);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $assets = [];
+    for ($i = 1; $i <= 52; $i++) {
+        $assets[$i] = OperationalAsset::query()->create([
+            'code' => sprintf('PAG-%03d', $i),
+            'name' => "Paginated Asset {$i}",
+            'kind' => 'mobile_crane',
+            'status' => $i === 52 ? AssetStatus::Unavailable : AssetStatus::Available,
+        ]);
+    }
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $assets[52]->id,
+        'user_id' => $operator->id,
+        'linked_at' => now()->subHour(),
+    ]);
+
+    $manifest = public_path('build/manifest.json');
+    $version = file_exists($manifest) ? hash_file('xxh128', $manifest) : '';
+    $response = $this->actingAs($manager)
+        ->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $version,
+            'X-Inertia-Partial-Component' => 'workspace',
+            'X-Inertia-Partial-Data' => 'assets,assets_total,assets_pagination,selectedAsset',
+        ])
+        ->get('/operations?view=assets&asset_page=1&asset='.$assets[52]->id);
+
+    $response->assertOk();
+    $props = $response->json('props');
+
+    expect($props['assets'])->toHaveCount(50)
+        ->and($props['assets_total'])->toBe(52)
+        ->and($props['assets_pagination']['last_page'])->toBe(2)
+        ->and($props['selectedAsset']['id'])->toBe($assets[52]->id)
+        ->and($props['selectedAsset']['open_unit_link']['operator_name'])->toBe('Unit Link Operator')
+        ->and($props['selectedAsset']['lockout']['is_locked_out'])->toBeTrue();
+
+    $trackingListResponse = $this->actingAs($manager)
+        ->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $version,
+            'X-Inertia-Partial-Component' => 'workspace',
+            'X-Inertia-Partial-Data' => 'assets,assets_total,assets_pagination,selectedAsset',
+        ])
+        ->get('/operations?view=tracking&asset_view=list&asset_page=2');
+
+    $trackingListResponse->assertOk();
+    $trackingProps = $trackingListResponse->json('props');
+
+    expect($trackingProps['assets'])->toHaveCount(2)
+        ->and($trackingProps['assets_pagination']['current_page'])->toBe(2)
+        ->and($trackingProps['assets_pagination']['total'])->toBe(52);
 });

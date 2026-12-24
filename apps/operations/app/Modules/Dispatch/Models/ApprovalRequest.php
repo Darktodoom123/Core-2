@@ -3,6 +3,7 @@
 namespace App\Modules\Dispatch\Models;
 
 use App\Modules\Dispatch\Enums\ApprovalStatus;
+use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -34,6 +35,44 @@ class ApprovalRequest extends Model
     public static function pendingDispatchKindsFor(User $user): array
     {
         return $user->can(PermissionName::AssignmentsApprove->value) ? ['reassignment_override'] : [];
+    }
+
+    public static function closePendingForDispatch(int $dispatchJobId, User $actor, string $reason, ?RecordAuditEvent $audit = null): int
+    {
+        $pending = self::query()
+            ->where('subject_type', (new DispatchJob)->getMorphClass())
+            ->where('subject_id', $dispatchJobId)
+            ->where('status', ApprovalStatus::Pending)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($pending->isEmpty()) {
+            return 0;
+        }
+
+        $now = now();
+        $recorder = $audit ?? app(RecordAuditEvent::class);
+
+        foreach ($pending as $approval) {
+            $before = ['status' => $approval->status->value];
+            $approval->update([
+                'status' => ApprovalStatus::Rejected,
+                'decided_by' => $actor->id,
+                'decided_at' => $now,
+                'reason' => $reason,
+            ]);
+            $recorder->handle(
+                $actor,
+                $approval,
+                'approval.auto_closed',
+                $before,
+                ['status' => ApprovalStatus::Rejected->value],
+                $reason,
+            );
+        }
+
+        return $pending->count();
     }
 
     protected function casts(): array

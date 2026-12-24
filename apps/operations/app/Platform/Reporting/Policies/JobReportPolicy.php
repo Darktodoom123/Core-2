@@ -2,6 +2,8 @@
 
 namespace App\Platform\Reporting\Policies;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
@@ -23,11 +25,26 @@ class JobReportPolicy
             return true;
         }
 
-        if ($user->id === $report->author_id) {
+        if ((int) $user->id === (int) $report->author_id) {
             return true;
         }
 
-        return $user->can(PermissionName::ReportsViewOwn->value) && $user->id === $report->author_id;
+        if ($user->can(PermissionName::ReportsViewOwn->value) || $user->can(PermissionName::DispatchUpdateOwnStatus->value)) {
+            return $report->job()
+                ->whereHas('personnelAssignments', static function ($query) use ($user): void {
+                    $query->where(static function ($open): void {
+                        $open->whereNull('active_until')->orWhere('active_until', '>', now());
+                    })
+                        ->where('user_id', $user->id)
+                        ->where(static function ($statusQuery): void {
+                            $statusQuery->whereNull('response_status')
+                                ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+                        });
+                })
+                ->exists();
+        }
+
+        return false;
     }
 
     public function create(User $user, DispatchJob $job): bool
@@ -41,8 +58,24 @@ class JobReportPolicy
         }
 
         if ($user->can(PermissionName::ReportsViewOwn->value) || $user->can(PermissionName::DispatchUpdateOwnStatus->value)) {
-            return $job->personnelAssignments()
+            $hasOpenAssignment = $job->personnelAssignments()
+                ->open()
                 ->where('user_id', $user->id)
+                ->where(static function ($query): void {
+                    $query->whereNull('response_status')
+                        ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+                })
+                ->exists();
+
+            if ($hasOpenAssignment) {
+                return true;
+            }
+
+            return EquipmentHandover::query()
+                ->where('dispatch_job_id', $job->id)
+                ->where('outgoing_user_id', $user->id)
+                ->whereNotNull('claimed_at')
+                ->whereNull('cancelled_at')
                 ->exists();
         }
 

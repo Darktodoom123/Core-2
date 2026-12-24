@@ -327,8 +327,8 @@ it('maps asset lockout status, defect reasons, and DVIR photos', function (): vo
         ->whereKey($asset->id)
         ->get();
 
-    $serialized = OperationsWorkspaceViewModel::assets($loaded);
-    $item = $serialized[0];
+    $unauthenticated = OperationsWorkspaceViewModel::assets($loaded);
+    $item = $unauthenticated[0];
 
     expect($item['is_dispatchable'])->toBeFalse()
         ->and($item['latest_dvir'])->not()->toBeNull()
@@ -340,7 +340,13 @@ it('maps asset lockout status, defect reasons, and DVIR photos', function (): vo
         ->and($item['lockout']['is_locked_out'])->toBeTrue()
         ->and($item['lockout']['lockout_reason'])->toBe('Hydraulic hoist cylinder failure detected during pre-trip inspection')
         ->and($item['lockout']['critical_defects_count'])->toBe(2)
-        ->and($item['lockout']['can_override'])->toBeTrue();
+        ->and($item['lockout']['can_override'])->toBeFalse();
+
+    $maintainer = User::factory()->create(['name' => 'Equipment Maintainer']);
+    $maintainer->givePermissionTo(PermissionName::EquipmentMaintain->value);
+
+    $authorized = OperationsWorkspaceViewModel::assets($loaded, $maintainer);
+    expect($authorized[0]['lockout']['can_override'])->toBeTrue();
 });
 
 it('maps job report delay logs with standby demurrage details and fallback cross-references', function (): void {

@@ -5,13 +5,19 @@ namespace App\Modules\Assignment\Actions;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
+use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Models\UnitLink;
@@ -39,6 +45,7 @@ final class ClaimEquipmentHandover
     public function __construct(
         private readonly RecordAuditEvent $audit,
         private readonly UnitLinkReleaser $unitLinks,
+        private readonly ?DispatchResourceEligibility $eligibility = null,
     ) {}
 
     /** @param array<string, mixed> $handover */
@@ -219,10 +226,7 @@ final class ClaimEquipmentHandover
                 return $eligibilityError;
             }
 
-            return [
-                'status' => 'transferred',
-                'data' => $this->transferLocked($actor, $handover),
-            ];
+            return $this->transferLocked($actor, $handover);
         });
 
         if ($outcome['status'] === 'abort') {
@@ -311,10 +315,7 @@ final class ClaimEquipmentHandover
             return $eligibilityError;
         }
 
-        return [
-            'status' => 'transferred',
-            'data' => $this->transferLocked($actor, $handover),
-        ];
+        return $this->transferLocked($actor, $handover);
     }
 
     /** @return array{status: 'abort', code: int, message: string}|null */
@@ -344,86 +345,180 @@ final class ClaimEquipmentHandover
      * Executes custody transfer inside the caller's open transaction with
      * DispatchJob and EquipmentHandover rows already locked.
      *
-     * @return array<string, mixed>
+     * @return array{status: 'transferred', data: array<string, mixed>}|array{status: 'abort', code: int, message: string}
      */
     private function transferLocked(User $actor, EquipmentHandover $handover): array
     {
         /** @var DispatchJob $job */
         $job = DispatchJob::query()->lockForUpdate()->findOrFail($handover->dispatch_job_id);
 
-        $handover->update([
-            'claimed_at' => now(),
-            'claimed_by' => $actor->id,
-        ]);
+        if (! in_array($job->status, [
+            DispatchStatus::Dispatched,
+            DispatchStatus::Accepted,
+            DispatchStatus::EnRoute,
+            DispatchStatus::Arrived,
+            DispatchStatus::Working,
+        ], true)) {
+            $handover->update(['cancelled_at' => now()]);
+
+            return [
+                'status' => 'abort',
+                'code' => 422,
+                'message' => 'This dispatch is no longer active; the pending handover was cancelled.',
+            ];
+        }
 
         /** @var DispatchPersonnelAssignment|null $outgoingAssignment */
         $outgoingAssignment = $job->personnelAssignments()
             ->open()
             ->where('user_id', $handover->outgoing_user_id)
+            ->where(function ($query): void {
+                $query->whereNull('response_status')
+                    ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+            })
+            ->orderBy('id')
             ->lockForUpdate()
             ->first();
 
-        $outgoingAssignment?->update([
-            'active_until' => now(),
-            'notes' => 'Transferred equipment to relief operator ID '.$actor->id,
-        ]);
+        if (! $outgoingAssignment instanceof DispatchPersonnelAssignment) {
+            $handover->update(['cancelled_at' => now()]);
 
-        $assignmentType = $outgoingAssignment->assignment_type ?? 'driver';
-
-        DispatchPersonnelAssignment::query()->create([
-            'dispatch_job_id' => $job->id,
-            'user_id' => $actor->id,
-            'assignment_type' => $assignmentType,
-            'assigned_by' => $actor->id,
-            'response_status' => AssignmentResponse::Accepted,
-            'responded_at' => now(),
-            'created_at' => now(),
-        ]);
-
-        $this->syncV2Offer($actor, $job, $handover->outgoing_user_id, $assignmentType);
-
-        $job->increment('version');
+            return [
+                'status' => 'abort',
+                'code' => 422,
+                'message' => 'The outgoing operator is no longer actively assigned to this dispatch; the handover was cancelled.',
+            ];
+        }
 
         $payloadAssetCode = $handover->payload['asset_code'] ?? null;
         $assetCode = is_string($payloadAssetCode) && $payloadAssetCode !== ''
             ? $payloadAssetCode
             : $handover->asset_code;
+        $normalizedAssetCode = self::normalizeAssetCode($assetCode);
 
-        $this->transferUnitLink($actor, $job, $assetCode);
+        /** @var User $lockedActor */
+        $lockedActor = User::query()
+            ->whereKey($actor->id)
+            ->with([
+                'roles:id,name',
+                'personnelProfile',
+                'personnelCredentials',
+                'dispatchAssignments' => fn ($query) => $query->whereNull('active_until')->with('job'),
+                'rentalOperatorAssignments' => fn ($query) => $query
+                    ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $job->scheduled_start ?? now()))
+                    ->with('reservation:id,reference,status,dispatch_job_id'),
+            ])
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $assetAssignment = $job->assetAssignments()
+            ->open()
+            ->whereHas('asset', fn ($query) => $query->whereRaw('UPPER(code) = ?', [$normalizedAssetCode]))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+
+        /** @var OperationalAsset|null $asset */
+        $asset = $assetAssignment !== null
+            ? OperationalAsset::query()->whereKey($assetAssignment->operational_asset_id)->lockForUpdate()->first()
+            : null;
+
+        if (! $asset instanceof OperationalAsset
+            || $asset->trashed()
+            || in_array($asset->status, [AssetStatus::UnderMaintenance, AssetStatus::Unavailable], true)
+            || $asset->maintenanceWorkOrders()->where('dispatch_blocking', true)->whereNull('released_at')->exists()) {
+            $handover->update(['cancelled_at' => now()]);
+
+            return [
+                'status' => 'abort',
+                'code' => 422,
+                'message' => 'This unit is locked out or no longer assigned to the dispatch; the handover was cancelled.',
+            ];
+        }
+
+        $assignmentType = $outgoingAssignment->assignment_type;
+        $assessment = ($this->eligibility ?? app(DispatchResourceEligibility::class))->personnel(
+            $lockedActor,
+            $assignmentType,
+            $job,
+            ignoreCurrentJobAssignment: true,
+        );
+        if (! $assessment['eligible']) {
+            return [
+                'status' => 'abort',
+                'code' => 422,
+                'message' => "{$lockedActor->name} is not eligible to take over this unit: ".implode(' ', $assessment['reasons']),
+            ];
+        }
+
+        $activeShift = OperatorShift::query()
+            ->forUser($lockedActor->id)
+            ->active()
+            ->with('activeDutyLog')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+        if ($activeShift instanceof OperatorShift
+            && ($activeShift->status === ShiftStatus::LOCKED_OUT || DoleOperatingLimit::isReached($activeShift, $activeShift->activeDutyLog, now()))) {
+            return [
+                'status' => 'abort',
+                'code' => 422,
+                'message' => 'DOLE-OSHC 10-hour operating limit reached; you cannot take over this unit.',
+            ];
+        }
+
+        $now = now();
+        $handover->update([
+            'claimed_at' => $now,
+            'claimed_by' => $lockedActor->id,
+        ]);
+
+        $outgoingAssignment->update([
+            'active_until' => $now,
+            'notes' => 'Transferred equipment to relief operator ID '.$lockedActor->id,
+        ]);
+
+        $reliefAssignment = DispatchPersonnelAssignment::query()->create([
+            'dispatch_job_id' => $job->id,
+            'user_id' => $lockedActor->id,
+            'assignment_type' => $assignmentType,
+            'assigned_by' => $lockedActor->id,
+            'response_status' => AssignmentResponse::Accepted,
+            'responded_at' => $now,
+            'created_at' => $now,
+        ]);
+
+        $this->syncV2Offer($lockedActor, $job, $handover->outgoing_user_id, $assignmentType, $reliefAssignment->id);
+
+        $job->increment('version');
+
+        $this->transferUnitLink($lockedActor, $job, $asset);
 
         $this->audit->handle(
-            $actor,
+            $lockedActor,
             $job,
             'dispatch.equipment_handover',
             ['previous_operator_id' => $handover->outgoing_user_id],
-            ['active_operator_id' => $actor->id],
+            ['active_operator_id' => $lockedActor->id],
             'Equipment hot-seat handover completed with zero telemetry drop.'
         );
 
         return [
-            'dispatch_job_id' => $job->id,
-            'asset_code' => $assetCode,
             'status' => 'transferred',
-            'previous_operator_id' => $handover->outgoing_user_id,
-            'active_operator_id' => $actor->id,
-            'active_operator_name' => $actor->name,
+            'data' => [
+                'dispatch_job_id' => $job->id,
+                'asset_code' => $assetCode,
+                'status' => 'transferred',
+                'previous_operator_id' => $handover->outgoing_user_id,
+                'active_operator_id' => $lockedActor->id,
+                'active_operator_name' => $lockedActor->name,
+            ],
         ];
     }
 
     /** The relief operator takes over the unit's binding with no gap. */
-    private function transferUnitLink(User $actor, DispatchJob $job, string $assetCode): void
+    private function transferUnitLink(User $actor, DispatchJob $job, OperationalAsset $asset): void
     {
-        /** @var OperationalAsset|null $asset */
-        $asset = $job->assetAssignments()->open()
-            ->whereHas('asset', fn ($query) => $query->where('code', $assetCode))
-            ->with('asset')
-            ->first()
-            ?->asset;
-
-        if ($asset === null) {
-            return;
-        }
-
         $this->unitLinks->forAssetOrUser($asset->id, $actor->id, UnitLinkReleaseReason::Handover);
 
         UnitLink::query()->create([
@@ -434,7 +529,7 @@ final class ClaimEquipmentHandover
         ]);
     }
 
-    private function syncV2Offer(User $actor, DispatchJob $job, int $outgoingUserId, string $assignmentType): void
+    private function syncV2Offer(User $actor, DispatchJob $job, int $outgoingUserId, string $assignmentType, int $legacyAssignmentId): void
     {
         /** @var DispatchExecutionAttempt|null $attempt */
         $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
@@ -464,6 +559,7 @@ final class ClaimEquipmentHandover
             'plan_version_id' => $plan->id,
             'workspace_key' => $attempt->workspace_key,
             'user_id' => $actor->id,
+            'legacy_assignment_id' => $legacyAssignmentId,
             'assignment_type' => $assignmentType,
             'is_mandatory' => true,
             'status' => DispatchAssignmentOfferStatus::Accepted,

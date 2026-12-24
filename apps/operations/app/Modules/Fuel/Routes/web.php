@@ -14,6 +14,8 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/fuel-requests/{fuelRequest}/proxy-log', [FuelRequestController::class, 'proxyLog'])
         ->name('operations.fuel-requests.proxy-log');
     Route::post('/fuel-logs/{fuelLog}/receipt-review', [FuelRequestController::class, 'receiptReview']);
+    Route::post('/fuel-logs/{fuelLog}/anomaly-review', [FuelRequestController::class, 'anomalyReview'])
+        ->name('operations.fuel-logs.anomaly-review');
     Route::get('/fuel-requests/{fuelRequest}/po-slip', [FuelPoSlipController::class, 'show'])
         ->middleware('throttle:exports')
         ->name('operations.fuel-requests.po-slip');

@@ -3,6 +3,7 @@
 namespace App\Modules\HoursOfService\Http\Requests\Api\V1;
 
 use App\Modules\HoursOfService\Enums\DutyStatus;
+use App\Modules\HoursOfService\Enums\StandbyReason;
 use App\Modules\HoursOfService\Support\DutyEventTime;
 use App\Platform\Identity\Enums\PermissionName;
 use Illuminate\Foundation\Http\FormRequest;
@@ -28,6 +29,7 @@ class StartShiftRequest extends FormRequest
             'operational_asset_id' => ['nullable', 'integer', 'exists:operational_assets,id'],
             'dispatch_job_id' => ['nullable', 'integer', 'exists:dispatch_jobs,id'],
             'duty_status' => ['nullable', new Enum(DutyStatus::class)],
+            'standby_reason' => ['nullable', new Enum(StandbyReason::class)],
             'occurred_at' => ['nullable', 'date', 'before_or_equal:'.DutyEventTime::latestAccepted()],
             'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],

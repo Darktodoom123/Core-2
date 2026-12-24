@@ -3,7 +3,6 @@
 namespace App\Modules\Assignment\Actions;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
-use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
@@ -59,7 +58,7 @@ final class AssignDispatchResources
             $lockedAssets = $this->availability->lockAssetsForUpdate($assetIds);
             Gate::forUser($actor)->authorize('assignResources', $job);
             $this->assertResourcesExist($users, $personnelIds, $lockedAssets, $assetIds);
-            $this->loadEligibilityRelations($users, $lockedAssets);
+            $this->loadEligibilityRelations($users, $lockedAssets, $job);
 
             $personnelConflicts = $this->personnelConflicts($users, $personnel, $job);
             $assetConflicts = $this->assetConflicts($lockedAssets, $assets, $job);
@@ -117,11 +116,7 @@ final class AssignDispatchResources
             ]);
         }
 
-        if (! in_array($job->status, [
-            DispatchStatus::Draft,
-            DispatchStatus::PendingApproval,
-            DispatchStatus::Scheduled,
-        ], true)) {
+        if (! $job->status->acceptsNewAssignments()) {
             throw ValidationException::withMessages([
                 'resources' => 'Resources can only be assigned before dispatch activation.',
             ]);
@@ -178,7 +173,7 @@ final class AssignDispatchResources
      * @param  Collection<int, User>  $users
      * @param  Collection<int, OperationalAsset>  $assets
      */
-    private function loadEligibilityRelations(Collection $users, Collection $assets): void
+    private function loadEligibilityRelations(Collection $users, Collection $assets, DispatchJob $job): void
     {
         $users->load([
             'roles:id,name',
@@ -187,6 +182,9 @@ final class AssignDispatchResources
             'dispatchAssignments' => fn ($query) => $query
                 ->whereNull('active_until')
                 ->with('job'),
+            'rentalOperatorAssignments' => fn ($query) => $query
+                ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $job->scheduled_start ?? now()))
+                ->with('reservation:id,reference,status,dispatch_job_id'),
         ]);
     }
 

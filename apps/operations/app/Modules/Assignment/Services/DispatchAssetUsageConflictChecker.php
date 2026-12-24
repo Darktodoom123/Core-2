@@ -5,6 +5,8 @@ namespace App\Modules\Assignment\Services;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Dispatch\Contracts\DispatchScheduleReader;
 use App\Modules\Dispatch\Data\DispatchScheduleWindow;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Shared\Assets\Contracts\AssetUsageConflictChecker;
 use App\Shared\Assets\Data\AssetUsageConflict;
 use App\Shared\Assets\Data\AssetUsageRequest;
@@ -17,14 +19,32 @@ final class DispatchAssetUsageConflictChecker implements AssetUsageConflictCheck
 
     public function conflicts(AssetUsageRequest $request): iterable
     {
-        if ($request->usageType === AssetUsageType::AssetStatusChange) {
+        if (in_array($request->usageType, [AssetUsageType::AssetStatusChange, AssetUsageType::RentalReturn], true)) {
             return [];
         }
+
+        $isRentalFulfillment = $request->source?->aggregateType === 'rental_reservation'
+            && in_array($request->usageType, [AssetUsageType::RentalApprove, AssetUsageType::RentalCheckout], true);
 
         $query = DispatchAssetAssignment::query()
             ->where('operational_asset_id', $request->assetId)
             ->where(function ($assignment): void {
                 $assignment->whereNull('active_until')->orWhere('active_until', '>', now());
+            })
+            ->whereHas('job', function ($jobQuery) use ($isRentalFulfillment, $request): void {
+                $jobQuery->whereNotIn('status', [
+                    DispatchStatus::Completed->value,
+                    DispatchStatus::Cancelled->value,
+                ]);
+
+                if ($isRentalFulfillment) {
+                    $jobQuery->where(function ($other) use ($request): void {
+                        $other->whereNull('source_type')
+                            ->orWhere('source_type', '!=', DispatchSourceType::RentalReservation->value)
+                            ->orWhereNull('source_id')
+                            ->orWhere('source_id', '!=', $request->source->aggregateId);
+                    });
+                }
             })
             ->when($request->excludedAssignmentIds !== [], fn ($assignment): mixed => $assignment->whereNotIn('id', $request->excludedAssignmentIds));
 
@@ -54,7 +74,10 @@ final class DispatchAssetUsageConflictChecker implements AssetUsageConflictCheck
         foreach ($assignments as $assignment) {
             /** @var DispatchScheduleWindow|null $window */
             $window = $windows->get((int) $assignment->dispatch_job_id);
-            if ($window?->overlaps($request->windowStart, $request->windowEnd) ?? true) {
+            if ($window === null) {
+                continue;
+            }
+            if ($window->overlaps($request->windowStart, $request->windowEnd)) {
                 return [$this->conflict($assignment->id, $assignment->dispatch_job_id, $window)];
             }
         }

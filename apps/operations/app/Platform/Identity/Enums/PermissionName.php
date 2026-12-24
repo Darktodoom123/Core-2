@@ -64,6 +64,7 @@ enum PermissionName: string
     case RentalCheckout = 'rental.checkout';
     case RentalOperate = 'rental.operate';
     case RentalReturn = 'rental.return';
+    case RentalCancel = 'rental.cancel';
     case SosTrigger = 'sos.trigger';
     case SosView = 'sos.view';
     case SosRespond = 'sos.respond';

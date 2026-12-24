@@ -52,7 +52,7 @@ final class FleetAssetComplianceConflictChecker implements AssetUsageConflictChe
         }
 
         // Planning only warns about due preventive maintenance; activation is the hard stop.
-        $maintenanceDueAt = $request->usageType === AssetUsageType::DispatchActivate
+        $maintenanceDueAt = ($request->usageType === AssetUsageType::DispatchActivate || $request->requireActivationClearance)
             ? $this->preventiveMaintenance->dueBefore($asset, $request->windowEnd)
             : null;
         if ($maintenanceDueAt !== null) {

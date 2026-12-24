@@ -42,7 +42,7 @@ final class PersonnelController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Personnel profile updated.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Personnel profile updated.']);
         }
 
         return response()->json(['data' => $profile]);
@@ -103,7 +103,7 @@ final class PersonnelController extends Controller
         }
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Credential added successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Credential added successfully.']);
         }
 
         return response()->json(['data' => $credential->load('latestAttachment')], 201);
@@ -145,7 +145,7 @@ final class PersonnelController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Credential updated successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Credential updated successfully.']);
         }
 
         return response()->json(['data' => $credential->fresh()->load('latestAttachment')]);
@@ -201,7 +201,7 @@ final class PersonnelController extends Controller
         $replaced->each(fn (Attachment $old) => $this->deleteStoredFile($old));
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Credential file replaced successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Credential file replaced successfully.']);
         }
 
         return response()->json(['data' => $credential->fresh()->load('latestAttachment')]);
@@ -224,7 +224,7 @@ final class PersonnelController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Credential removed successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Credential removed successfully.']);
         }
 
         return response()->json(['message' => 'Credential removed successfully.']);
@@ -261,7 +261,7 @@ final class PersonnelController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Credential restored successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Credential restored successfully.']);
         }
 
         return response()->json(['data' => $restored->load('latestAttachment')]);

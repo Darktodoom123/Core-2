@@ -285,3 +285,23 @@ it('keeps user and system GPT rate ceilings atomic under parallel requests', fun
     expect(collect($results)->where('exit_code', 0))->toHaveCount(1)
         ->and(Cache::get($systemKey))->toBe(100);
 });
+
+it('lets a retry and a new request for the same stuck suggestion finish without a deadlock', function (): void {
+    $dispatcher = concurrentDispatcher();
+    $job = concurrentJob($dispatcher);
+    $stuck = concurrentRecommendation($dispatcher, $job, GptRecommendationStatus::Draft);
+    DB::table('gpt_recommendations')->where('id', $stuck->id)->update(['updated_at' => now()->subHour()]);
+    $barrier = newBarrier();
+
+    $retry = startConcurrentGptProcess('retry', $dispatcher->id, $stuck->id, $barrier);
+    $generate = startConcurrentGptProcess('generate', $dispatcher->id, $job->id, $barrier);
+    waitForBarrier($barrier.'.ready.*', 2);
+    touch($barrier.'.go');
+
+    $results = [finishConcurrentGptProcess($retry), finishConcurrentGptProcess($generate)];
+
+    expect(json_encode($results))->not->toContain('QueryException')
+        ->and(json_encode($results))->not->toContain('DeadlockException')
+        ->and($stuck->fresh()->status)->toBe(GptRecommendationStatus::Failed)
+        ->and(DB::table('gpt_recommendations')->where('subject_id', $job->id)->where('status', 'draft')->count())->toBe(1);
+});

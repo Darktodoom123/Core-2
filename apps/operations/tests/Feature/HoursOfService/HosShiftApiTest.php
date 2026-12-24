@@ -947,3 +947,27 @@ it('reports the DOLE limit, not US trucking limits', function (): void {
         expect($clocks)->not->toHaveKey($usField);
     }
 });
+
+it('accepts and persists standby_reason when starting a shift in standby', function (): void {
+    /** @var User $operator */
+    $operator = hosOperator();
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
+
+    $this->withToken($token)
+        ->postJson('/api/v1/hos/shifts/start', [
+            'duty_status' => 'standby',
+            'standby_reason' => 'not_a_real_reason',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['standby_reason']);
+
+    $this->withToken($token)
+        ->postJson('/api/v1/hos/shifts/start', [
+            'duty_status' => 'standby',
+            'standby_reason' => 'waiting_on_client',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.active_duty.duty_status', 'standby')
+        ->assertJsonPath('data.active_duty.standby_reason', 'waiting_on_client')
+        ->assertJsonPath('data.active_duty.is_demurrage_billable', true);
+});

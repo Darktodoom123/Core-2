@@ -68,20 +68,45 @@ final class WorkspaceJobReportsQuery
         $pageNumber = max(1, (int) ($filters['page'] ?? 1));
 
         /** @var LengthAwarePaginator<int, JobReport> $paginator */
-        $paginator = $query
-            ->with([
-                'job:id,reference,title',
-                'job.assetAssignments.asset:id,code,name,kind,meter_type,meter_value',
-                'job.dvirInspections:id,dispatch_job_id,inspection_type,has_defects,critical_defects_count',
-                'job.fuelRequests:id,dispatch_job_id,reference,quantity_litres',
-                'author:id,name',
-                'attachments',
-            ])
+        $paginator = $this->withWorkspaceRelations($query)
             ->orderByRaw('COALESCE(submitted_at, created_at) DESC')
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'report_page', $pageNumber);
 
         return $paginator;
+    }
+
+    public function findVisibleById(User $user, int $id): ?JobReport
+    {
+        if ($id <= 0
+            || (! $user->can(PermissionName::ReportsViewAll->value)
+                && ! $user->can(PermissionName::ReportsViewDispatch->value)
+                && ! $user->can(PermissionName::ReportsViewOwn->value))) {
+            return null;
+        }
+
+        /** @var JobReport|null $report */
+        $report = $this->withWorkspaceRelations(
+            JobReport::query()->visibleTo($user)->whereKey($id),
+        )->first();
+
+        return $report;
+    }
+
+    /**
+     * @param  Builder<JobReport>  $query
+     * @return Builder<JobReport>
+     */
+    private function withWorkspaceRelations(Builder $query): Builder
+    {
+        return $query->with([
+            'job:id,reference,title',
+            'job.assetAssignments.asset:id,code,name,kind,meter_type,meter_value',
+            'job.dvirInspections:id,dispatch_job_id,inspection_type,has_defects,critical_defects_count',
+            'job.fuelRequests:id,dispatch_job_id,reference,quantity_litres',
+            'author:id,name',
+            'attachments',
+        ]);
     }
 
     /** @param  array{job_id?: int|null, meter_flagged?: bool|null}  $filters */

@@ -5,6 +5,10 @@ use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Fuel\Actions\CancelFuelRequest;
+use App\Modules\Fuel\Actions\ExtendFuelPo;
+use App\Modules\Fuel\Actions\ReissueFuelPo;
+use App\Modules\Fuel\Actions\TransitionFuelRequest;
 use App\Modules\Fuel\Enums\FuelReceiptState;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Enums\FuelSource;
@@ -13,6 +17,7 @@ use App\Modules\Fuel\Models\FuelRequest;
 use App\Modules\Fuel\Services\FuelAuthorizationResolver;
 use App\Modules\Fuel\Services\FuelStationCatalog;
 use App\Modules\Fuel\ViewModels\FuelWorkspaceViewModel;
+use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -24,18 +29,24 @@ use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportCsvWriter;
 use App\Platform\Reporting\Exports\FuelLogsExportDataset;
 use App\Platform\Reporting\Exports\WeeklyFuelConsumptionExportDataset;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -1256,4 +1267,368 @@ it('does not misclassify non-unique database QueryExceptions mentioning external
     expect(fn () => $resolver->runWithExternalPoConflictGuard(static function () use ($nonUnique): never {
         throw $nonUnique;
     }))->toThrow(QueryException::class);
+});
+
+it('stages receipt uploads strictly outside DB transactions, commits in one atomic transaction, and compensates cleanly without trapping verified requests', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-12-07 09:00:00', 'Asia/Manila'));
+
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+    $truck = OperationalAsset::query()->create([
+        'code' => 'TRK-TX-01',
+        'name' => 'Atomic Meter Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::Available,
+        'meter_type' => 'odometer_km',
+        'meter_value' => 50000,
+    ]);
+
+    $makeVerified = function () use ($operator, $manager, $truck): FuelRequest {
+        $req = makeSubmittedFuelRequest($operator, $truck, null, 100.0);
+        $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$req->id}/review", [
+            'decision' => 'approved',
+            'fuel_source' => 'petron_partner',
+            'authorized_station_code' => 'PET-BLG',
+            'po_validity_hours' => 12,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        return $req->fresh();
+    };
+
+    $reqExtendAndLog = $makeVerified();
+    $reqCancel = $makeVerified();
+    $reqReissue = $makeVerified();
+    $reqSuccess = $makeVerified();
+
+    $baselineTxLevel = DB::transactionLevel();
+    $observedStorageTxLevels = [];
+    $txStartsDuringReceiptLog = 0;
+    $trackTxStarts = false;
+
+    Event::listen(TransactionBeginning::class, function () use (&$txStartsDuringReceiptLog, &$trackTxStarts): void {
+        if ($trackTxStarts) {
+            $txStartsDuringReceiptLog++;
+        }
+    });
+
+    $spyStorage = Mockery::mock(StorageFallbackServiceInterface::class);
+    $spyStorage->shouldReceive('resolveProtectedDisk')->andReturnUsing(function () use (&$observedStorageTxLevels, &$txStartsDuringReceiptLog): string {
+        $observedStorageTxLevels[] = [
+            'level' => DB::transactionLevel(),
+            'tx_starts_before_storage' => $txStartsDuringReceiptLog,
+        ];
+
+        return 'private';
+    });
+    app()->instance(StorageFallbackServiceInterface::class, $spyStorage);
+
+    $failAuditInsert = false;
+    DB::listen(function (QueryExecuted $query) use (&$failAuditInsert): void {
+        if ($failAuditInsert && str_contains(strtolower($query->sql), 'insert into "audit_events"')) {
+            throw new RuntimeException('Simulated audit persistence failure');
+        }
+    });
+
+    // 1. Simulated DB persistence failure after staging deletes staged file, leaves zero FuelLog/Attachment rows, and keeps meter unchanged.
+    $failAuditInsert = true;
+    foreach ([$reqExtendAndLog, $reqCancel, $reqReissue] as $req) {
+        $txStartsDuringReceiptLog = 0;
+        $trackTxStarts = true;
+
+        expect(fn () => app(TransitionFuelRequest::class)->handle(
+            $operator,
+            $req,
+            FuelRequestStatus::Logged,
+            null,
+            [
+                'quantity_litres' => 100,
+                'odometer_km' => 50250,
+                'total_cost' => 6500,
+                'receipt' => UploadedFile::fake()->image("fail-{$req->id}.jpg"),
+            ],
+        ))->toThrow(RuntimeException::class, 'Simulated audit persistence failure');
+
+        $trackTxStarts = false;
+
+        expect($req->refresh()->status)->toBe(FuelRequestStatus::Verified)
+            ->and(FuelLog::query()->where('fuel_request_id', $req->id)->count())->toBe(0)
+            ->and(Attachment::query()->count())->toBe(0)
+            ->and(Storage::disk('private')->allFiles())->toBe([])
+            ->and((float) $truck->refresh()->meter_value)->toBe(50000.0);
+    }
+
+    foreach ($observedStorageTxLevels as $observation) {
+        expect($observation['level'])->toBe($baselineTxLevel)
+            ->and($observation['tx_starts_before_storage'])->toBe(0);
+    }
+
+    // 2. None of the Verified requests are trapped: they can still be extended, cancelled, reissued, or logged without receipt.
+    $failAuditInsert = false;
+
+    $extended = app(ExtendFuelPo::class)->handle($manager, $reqExtendAndLog, [
+        'po_validity_hours' => 48,
+        'reason' => 'Recovered after failed receipt upload',
+    ]);
+    expect($extended->status)->toBe(FuelRequestStatus::Verified)
+        ->and($extended->po_validity_hours)->toBe(48);
+
+    app(TransitionFuelRequest::class)->handle($operator, $reqExtendAndLog, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 95,
+        'no_receipt_reason' => 'receipt_lost',
+    ]);
+    expect($reqExtendAndLog->refresh()->status)->toBe(FuelRequestStatus::Logged);
+
+    $cancelled = app(CancelFuelRequest::class)->handle($manager, $reqCancel, 'Dispatch cancelled after upload outage');
+    expect($cancelled->status)->toBe(FuelRequestStatus::Cancelled);
+
+    $replacement = app(ReissueFuelPo::class)->handle($manager, $reqReissue, [
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-CLARK',
+        'reason' => 'Rerouted after upload outage',
+    ]);
+    expect($reqReissue->refresh()->status)->toBe(FuelRequestStatus::Cancelled)
+        ->and($replacement->status)->toBe(FuelRequestStatus::Verified);
+
+    // 3. Successful receipt upload runs storage outside any transaction and commits everything in ONE atomic transaction.
+    $observedStorageTxLevels = [];
+    $txStartsDuringReceiptLog = 0;
+    $trackTxStarts = true;
+
+    $logged = app(TransitionFuelRequest::class)->handle($operator, $reqSuccess, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 100,
+        'odometer_km' => 50250,
+        'total_cost' => 6500,
+        'receipt_number' => 'OR-TX-001',
+        'receipt' => UploadedFile::fake()->image('ok-receipt.jpg'),
+    ]);
+
+    $trackTxStarts = false;
+
+    $savedLog = FuelLog::query()->where('fuel_request_id', $reqSuccess->id)->sole();
+    $savedAttachment = Attachment::query()->where('owner_id', $savedLog->id)->sole();
+
+    expect($logged->status)->toBe(FuelRequestStatus::Logged)
+        ->and($txStartsDuringReceiptLog)->toBe(1)
+        ->and($observedStorageTxLevels)->toBe([['level' => $baselineTxLevel, 'tx_starts_before_storage' => 0]])
+        ->and($savedLog->receipt_path)->toBe($savedAttachment->path)
+        ->and((float) $truck->refresh()->meter_value)->toBe(50250.0);
+    Storage::disk('private')->assertExists($savedLog->receipt_path);
+});
+
+it('prevents concurrent receipt upload clobber, cleans up the losing staged file, and skips storage I/O on failed pre-checks', function (): void {
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+    $req = makeSubmittedFuelRequest($operator, null, null, 100.0);
+
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$req->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $req->refresh();
+
+    // Simulate Request A winning the race while Request B is mid-upload in stageFile().
+    $raceTriggered = false;
+    $racingStorage = Mockery::mock(StorageFallbackServiceInterface::class);
+    $racingStorage->shouldReceive('resolveProtectedDisk')->andReturnUsing(function () use (&$raceTriggered, $operator, $req): string {
+        if (! $raceTriggered) {
+            $raceTriggered = true;
+            // Complete Request A while Request B is staging outside any DB transaction.
+            app(TransitionFuelRequest::class)->handle($operator, $req, FuelRequestStatus::Logged, null, [
+                'quantity_litres' => 100,
+                'total_cost' => 6500,
+                'receipt_number' => 'OR-WINNER-01',
+                'receipt' => UploadedFile::fake()->image('winner.jpg'),
+            ]);
+        }
+
+        return 'private';
+    });
+    app()->instance(StorageFallbackServiceInterface::class, $racingStorage);
+
+    // Request B must fail cleanly with ValidationException, preserve Request A's log/attachment/file, and delete Request B's staged file.
+    try {
+        app(TransitionFuelRequest::class)->handle($operator, $req, FuelRequestStatus::Logged, null, [
+            'quantity_litres' => 100,
+            'total_cost' => 6500,
+            'receipt_number' => 'OR-LOSER-02',
+            'receipt' => UploadedFile::fake()->image('loser.jpg'),
+        ]);
+        test()->fail('Expected concurrent receipt upload loser to throw ValidationException.');
+    } catch (ValidationException $e) {
+        expect($e->errors())->toHaveKey('status');
+    }
+
+    $winnerLog = FuelLog::query()->where('fuel_request_id', $req->id)->sole();
+    $winnerAttachment = Attachment::query()->where('owner_id', $winnerLog->id)->sole();
+
+    expect($req->refresh()->status)->toBe(FuelRequestStatus::Logged)
+        ->and($winnerLog->receipt_number)->toBe('OR-WINNER-01')
+        ->and($winnerLog->receipt_path)->toBe($winnerAttachment->path)
+        ->and(Storage::disk('private')->allFiles())->toBe([$winnerLog->receipt_path]);
+
+    // Pre-checks MUST block storage writes for already-logged, unverified, non-positive quantity, or inactive/unauthorized actors.
+    $noStorage = Mockery::mock(StorageFallbackServiceInterface::class);
+    $noStorage->shouldNotReceive('resolveProtectedDisk');
+    app()->instance(StorageFallbackServiceInterface::class, $noStorage);
+
+    // Already logged -> ValidationException before storage
+    expect(fn () => app(TransitionFuelRequest::class)->handle($operator, $req, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 100,
+        'receipt' => UploadedFile::fake()->image('already-logged.jpg'),
+    ]))->toThrow(ValidationException::class);
+
+    // Wrong stage (Submitted) -> ValidationException before storage
+    $submitted = makeSubmittedFuelRequest($operator);
+    expect(fn () => app(TransitionFuelRequest::class)->handle($operator, $submitted, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 100,
+        'receipt' => UploadedFile::fake()->image('wrong-stage.jpg'),
+    ]))->toThrow(ValidationException::class);
+
+    // Non-positive quantity -> ValidationException before storage
+    $verified = makeSubmittedFuelRequest($operator);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$verified->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+    ])->assertRedirect();
+    $verified->refresh();
+
+    expect(fn () => app(TransitionFuelRequest::class)->handle($operator, $verified, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 0,
+        'receipt' => UploadedFile::fake()->image('zero-qty.jpg'),
+    ]))->toThrow(ValidationException::class);
+
+    // Inactive operator fails AttachmentPolicy::uploadTo pre-authorization before storage
+    $inactiveOperator = fuelGovUser(RoleName::CraneOperator, ['is_active' => false]);
+    $inactiveReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-INACT-01',
+        'requester_id' => $inactiveOperator->id,
+        'quantity_litres' => 50,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Inactive upload check',
+        'status' => FuelRequestStatus::Verified,
+    ]);
+
+    expect(fn () => app(TransitionFuelRequest::class)->handle($inactiveOperator, $inactiveReq, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 50,
+        'receipt' => UploadedFile::fake()->image('inactive.jpg'),
+    ]))->toThrow(AuthorizationException::class);
+
+    // Confirm storage still only contains the single winning receipt from earlier.
+    expect(Storage::disk('private')->allFiles())->toBe([$winnerLog->receipt_path]);
+});
+
+it('detects duplicate receipts across station punctuation and receipt spacing via indexed normalized columns without cross-station false positives', function (): void {
+    expect(collect(Schema::getIndexes('fuel_logs'))->pluck('name'))
+        ->toContain('fuel_logs_norm_station_receipt_idx');
+
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+
+    $makeVerifiedPetron = function (string $stationCode = 'PET-BLG') use ($operator, $manager): FuelRequest {
+        $req = makeSubmittedFuelRequest($operator);
+        $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$req->id}/review", [
+            'decision' => 'approved',
+            'fuel_source' => 'petron_partner',
+            'authorized_station_code' => $stationCode,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        return $req->fresh();
+    };
+
+    // 1. Original receipt with hyphenated station and spaced/hyphenated OR number
+    $first = $makeVerifiedPetron('PET-BLG');
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$first->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'fuel_station' => 'Petron Balagtas - MacArthur Hwy',
+        'receipt_number' => 'OR-123 456',
+        'receipt' => UploadedFile::fake()->image('orig.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', false);
+
+    $firstLog = FuelLog::query()->where('fuel_request_id', $first->id)->sole();
+    expect($firstLog->normalized_fuel_station)->toBe('petron balagtas macarthur hwy')
+        ->and($firstLog->normalized_receipt_number)->toBe('OR123456');
+
+    // 2. Duplicate across missing station hyphen + compact receipt number
+    $second = $makeVerifiedPetron('PET-BLG');
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$second->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'fuel_station' => 'Petron Balagtas MacArthur Hwy',
+        'receipt_number' => 'OR123456',
+        'receipt' => UploadedFile::fake()->image('dup1.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', true);
+
+    expect(FuelLog::query()->where('fuel_request_id', $second->id)->sole()->anomaly_reason)
+        ->toContain('Duplicate receipt');
+
+    // 3. Duplicate across extra punctuation/multi-spaces in station + mixed case/hyphens in receipt
+    $third = $makeVerifiedPetron('PET-BLG');
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$third->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'fuel_station' => '  Petron   Balagtas,  MacArthur-Hwy! ',
+        'receipt_number' => 'or - 123-456',
+        'receipt' => UploadedFile::fake()->image('dup2.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', true);
+
+    expect(FuelLog::query()->where('fuel_request_id', $third->id)->sole()->anomaly_reason)
+        ->toContain('Duplicate receipt');
+
+    // 4. Same receipt number at a DIFFERENT station must NOT trigger a duplicate-receipt false positive
+    $differentStation = $makeVerifiedPetron('PET-CLARK');
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$differentStation->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'fuel_station' => 'Petron Clark / Mabalacat',
+        'receipt_number' => 'OR-123 456',
+        'receipt' => UploadedFile::fake()->image('clark.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', false);
+
+    expect(FuelLog::query()->where('fuel_request_id', $differentStation->id)->sole()->anomaly_reason)->toBeNull();
+
+    // 5. Direct FuelLog::create() populates normalized columns automatically via model saving hook and participates in duplicate checks
+    $seededReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-SEED-NORM-01',
+        'requester_id' => $operator->id,
+        'quantity_litres' => 80,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Seeded historical receipt',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    $seededLog = FuelLog::query()->create([
+        'fuel_request_id' => $seededReq->id,
+        'recorded_by' => $operator->id,
+        'quantity_litres' => 80,
+        'fuel_station' => null,
+        'receipt_number' => 'OR-NULL-77',
+        'recorded_at' => now(),
+    ]);
+    expect($seededLog->normalized_fuel_station)->toBe('')
+        ->and($seededLog->normalized_receipt_number)->toBe('ORNULL77');
+
+    $blankStationReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-SEED-NORM-02',
+        'requester_id' => $operator->id,
+        'quantity_litres' => 80,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Blank station duplicate check',
+        'status' => FuelRequestStatus::Verified,
+    ]);
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$blankStationReq->id}/logs", [
+        'quantity_litres' => 80,
+        'fuel_station' => '   ',
+        'receipt_number' => 'or null 77',
+        'receipt' => UploadedFile::fake()->image('blank-station.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', true);
+
+    expect(FuelLog::query()->where('fuel_request_id', $blankStationReq->id)->sole()->anomaly_reason)
+        ->toContain('Duplicate receipt');
 });

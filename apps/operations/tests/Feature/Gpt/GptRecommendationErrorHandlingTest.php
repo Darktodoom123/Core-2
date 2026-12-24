@@ -88,7 +88,7 @@ test('handles openai timeout gracefully and sets status failed', function (): vo
         'status' => 'draft',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
 
     $recommendation->refresh();
@@ -130,7 +130,7 @@ test('handles model refusal gracefully and sets status failed', function (): voi
         'status' => 'draft',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
 
     $recommendation->refresh();

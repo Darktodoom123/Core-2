@@ -65,6 +65,7 @@ final class Session1NativeAcceptanceSeeder extends Seeder
         );
         $secondaryOperator->forceFill([
             'email_verified_at' => now(),
+            'email_otp_enabled' => true,
             'is_active' => true,
             'suspended_at' => null,
         ])->save();

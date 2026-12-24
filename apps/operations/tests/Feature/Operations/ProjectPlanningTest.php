@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -10,6 +11,8 @@ use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Services\DispatchV2CommandService;
+use App\Modules\Dvir\Enums\DvirInspectionType;
+use App\Modules\Dvir\Models\DvirInspection;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -20,6 +23,7 @@ use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -332,6 +336,12 @@ it('dispatches aligned canonical resources and rejects an unconfirmed canonical 
     $workerId = $shift->job->personnelAssignments()->whereNull('active_until')->sole()->user_id;
     $offer = $attempt->offers()->where('plan_version_id', $executionPlan->id)->where('user_id', $workerId)->first()
         ?? $attempt->offers()->create(['workspace_key' => 'operations', 'plan_version_id' => $executionPlan->id, 'user_id' => $workerId, 'assignment_type' => 'crane_operator', 'status' => 'accepted', 'accepted_at' => now(), 'is_mandatory' => true]);
+    if ($offer->status->value === 'offered') {
+        $offer->transitionTo(DispatchAssignmentOfferStatus::Accepted, [
+            'responded_at' => now(),
+            'accepted_at' => now(),
+        ]);
+    }
     if (! $executionPlan->requirementSlots()->where('kind', 'asset')->where('operational_asset_id', $this->asset->id)->exists()) {
         $executionPlan->requirementSlots()->create(['attempt_id' => $attempt->id, 'workspace_key' => 'operations', 'kind' => 'asset', 'slot_key' => 'crane', 'assignment_type' => 'crane', 'is_mandatory' => true, 'operational_asset_id' => $this->asset->id]);
     }
@@ -504,4 +514,192 @@ it('records an optional change reason in the audit log when updating a phase', f
     expect($plan->refresh()->status)->toBe('draft')
         ->and(AuditEvent::query()->where('action', 'project_phase.saved')->latest('id')->first()?->reason)->toBe('Extended crane mobilization window')
         ->and(AuditEvent::query()->where('action', 'project_plan.phase_changed')->latest('id')->first()?->reason)->toBe('Extended crane mobilization window');
+});
+
+it('creates Offered V2 offers with initial lead on shift roster confirmation so mobile operator accepts and progresses en_route', function () {
+    $shift = planningPreparedShift($this);
+    $job = $shift->job->refresh();
+    $workerId = $job->personnelAssignments()->whereNull('active_until')->sole()->user_id;
+    $worker = User::query()->findOrFail($workerId);
+    $attempt = $job->canonicalHandoff->attempts()->latest('attempt_number')->firstOrFail();
+    $offer = $attempt->offers()->where('user_id', $worker->id)->latest('id')->firstOrFail();
+
+    expect($offer->status->value)->toBe('offered')
+        ->and($offer->legacy_assignment_id)->not->toBeNull()
+        ->and($attempt->designated_lead_offer_id)->toBe($offer->id);
+
+    $executionPlan = $attempt->planVersions()->latest('version')->firstOrFail();
+    $executionPlan->update(['status' => 'approved']);
+    $job->update(['status' => DispatchStatus::Dispatched, 'activated_by' => $this->manager->id]);
+    $attempt->update(['status' => DispatchAttemptStatus::Dispatched, 'activated_by' => $this->manager->id]);
+
+    DvirInspection::query()->create([
+        'user_id' => $worker->id,
+        'operational_asset_id' => $this->asset->id,
+        'dispatch_job_id' => $job->id,
+        'inspection_type' => DvirInspectionType::PRE_TRIP->value,
+        'asset_code' => $this->asset->code,
+        'asset_name' => $this->asset->name,
+        'inspector_name' => $worker->name,
+        'has_defects' => false,
+        'critical_defects_count' => 0,
+        'signature_captured' => true,
+        'completed_at' => now()->addSecond(),
+    ]);
+
+    app('auth')->forgetGuards();
+    $token = $worker->createToken('proj-mobile', ['api-token'])->plainTextToken;
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/assignments/{$offer->legacy_assignment_id}/response", [
+            'response' => 'accepted',
+            'version' => $attempt->version,
+        ])
+        ->assertOk();
+
+    $attempt->refresh();
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
+            'status' => 'en_route',
+            'version' => $attempt->version,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.status.value', 'en_route');
+    app('auth')->forgetGuards();
+});
+
+it('supports active-shift swapAsset, crew relief on a DVIR-locked shift, delete actions, and multi-phase reconfirm', function () {
+    $shift = planningPreparedShift($this);
+    $phase = $shift->phase;
+    $plan = $phase->plan->refresh();
+    $job = $shift->job->refresh();
+    $job->update(['status' => DispatchStatus::Working]);
+
+    $swapCrane = OperationalAsset::query()->create([
+        'code' => 'PLAN-CR-SWAP',
+        'name' => 'Replacement crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    clearDispatchAsset($swapCrane);
+
+    // Active-shift swapAsset replaces old asset without resetting baseline.
+    $this->actingAs($this->manager)->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/swap-asset", [
+        'version' => $plan->version,
+        'shift_version' => $shift->version,
+        'old_asset_id' => $this->asset->id,
+        'new_asset_id' => $swapCrane->id,
+        'reason' => 'Hydraulic leak replacement',
+    ])->assertSessionHasNoErrors();
+
+    expect($job->assetAssignments()->whereNull('active_until')->sole()->operational_asset_id)->toBe($swapCrane->id)
+        ->and($plan->refresh()->status)->toBe('approved')
+        ->and(AuditEvent::query()->where('action', 'project_shift.asset_swapped')->exists())->toBeTrue();
+
+    // Crew relief succeeds even when the shift's asset is DVIR-locked UnderMaintenance.
+    $swapCrane->update(['status' => AssetStatus::UnderMaintenance]);
+    $relief = User::factory()->create(['is_active' => true]);
+    $relief->assignRole(RoleName::CraneOperator->value);
+    $relief->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-RELIEF-LOCKED',
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'expires_at' => now()->addYear(),
+    ]);
+    $this->post("/operations/project-plans/{$plan->refresh()->id}/shifts/{$shift->id}/roster", [
+        'version' => $plan->version,
+        'shift_version' => $shift->refresh()->version,
+        'personnel' => [['user_id' => $relief->id, 'assignment_type' => 'crane_operator']],
+        'reason' => 'Crew relief while unit awaits service',
+    ])->assertSessionHasNoErrors();
+    expect($job->personnelAssignments()->whereNull('active_until')->sole()->user_id)->toBe($relief->id);
+
+    // Multi-phase reconfirm succeeds when Phase 1 has an active shift using an Assigned crane.
+    $swapCrane->update(['status' => AssetStatus::Assigned]);
+    $this->asset->update(['status' => AssetStatus::Assigned]);
+    $phase2Start = $this->start->copy()->addMonths(3)->addDay();
+    $this->post("/operations/project-plans/{$plan->refresh()->id}/phases", [
+        'version' => $plan->version,
+        'name' => 'Phase 2 Demob',
+        'kind' => 'demobilization',
+        'starts_at' => $phase2Start->toIso8601String(),
+        'ends_at' => $phase2Start->copy()->addDays(10)->toIso8601String(),
+        'coverage' => ['crane_operator' => 1, 'driver' => 0],
+    ])->assertSessionHasNoErrors();
+    $phase2 = $plan->refresh()->phases()->where('name', 'Phase 2 Demob')->sole();
+    // Phase 1 has an active shift assigning $swapCrane, so reconfirm ignores Assigned on Phase 1's own asset.
+    $job->assetAssignments()->whereNull('active_until')->update(['operational_asset_id' => $this->asset->id]);
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version])
+        ->assertSessionHasNoErrors();
+    expect($plan->refresh()->status)->toBe('approved');
+
+    // Deleting a phase with shifts is blocked; deleting an empty phase & draft plan works.
+    $extraAsset = OperationalAsset::query()->create(['code' => 'PLAN-DEL-1', 'name' => 'Del crane', 'kind' => 'crane', 'status' => AssetStatus::Available]);
+    $this->post("/operations/project-plans/{$plan->id}/phases/{$phase2->id}/allocations", [
+        'version' => $plan->version,
+        'operational_asset_id' => $extraAsset->id,
+        'kind' => 'reservation',
+        'starts_at' => $phase2Start->toIso8601String(),
+        'ends_at' => $phase2Start->copy()->addDays(2)->toIso8601String(),
+    ])->assertSessionHasNoErrors();
+    $alloc = $phase2->allocations()->sole();
+    $this->delete("/operations/project-plans/{$plan->id}/phases/{$phase2->id}/allocations/{$alloc->id}", [
+        'version' => $plan->refresh()->version,
+    ])->assertSessionHasNoErrors();
+    expect($phase2->allocations()->count())->toBe(0);
+
+    $this->delete("/operations/project-plans/{$plan->id}/phases/{$phase->id}", [
+        'version' => $plan->refresh()->version,
+    ])->assertSessionHasErrors('phase');
+
+    $this->delete("/operations/project-plans/{$plan->id}/phases/{$phase2->id}", [
+        'version' => $plan->refresh()->version,
+    ])->assertSessionHasNoErrors();
+    expect($plan->phases()->whereKey($phase2->id)->exists())->toBeFalse();
+
+    $this->delete("/operations/project-plans/{$plan->id}", [
+        'version' => $plan->refresh()->version,
+    ])->assertSessionHasErrors('plan');
+
+    // Deleting a plan with no shifts succeeds.
+    $this->post('/operations/project-plans', [
+        'name' => 'Disposable Plan',
+        'source_reference' => 'CORE1-DISP-DEL',
+        'client' => 'Client',
+        'site' => 'Site',
+    ])->assertRedirect();
+    $emptyPlan = ProjectPlan::query()->where('source_reference', 'CORE1-DISP-DEL')->sole();
+    $this->delete("/operations/project-plans/{$emptyPlan->id}", ['version' => $emptyPlan->version])
+        ->assertSessionHasNoErrors();
+    expect(ProjectPlan::query()->whereKey($emptyPlan->id)->exists())->toBeFalse();
+});
+
+it('redirects project plan store to assign coverage, guards admin return_url, and rejects reschedule on project shifts', function () {
+    $shift = planningPreparedShift($this);
+
+    $response = $this->actingAs($this->manager)->post('/operations/project-plans', [
+        'name' => 'Redirect Plan',
+        'source_reference' => 'CORE1-REDIR-01',
+        'client' => 'Bridge contractor',
+        'site' => 'Bridge site',
+    ]);
+    $plan = ProjectPlan::query()->where('source_reference', 'CORE1-REDIR-01')->sole();
+    $response->assertRedirect('/?view=assign&assign_tab=coverage&project='.$plan->id);
+
+    $admin = User::factory()->create();
+    $admin->assignRole(RoleName::SystemAdministrator->value);
+
+    $this->actingAs($admin)->get('/operations/dispatch-jobs/'.$shift->dispatch_job_id)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('project_context.return_url', null)
+            ->where('capabilities.reschedule', false));
+
+    $this->actingAs($this->manager)->patch('/operations/dispatch-jobs/'.$shift->dispatch_job_id.'/reschedule', [
+        'scheduled_start' => $this->start->copy()->addDays(2)->toIso8601String(),
+        'scheduled_end' => $this->start->copy()->addDays(2)->addHours(8)->toIso8601String(),
+        'version' => $shift->job->version,
+    ])->assertSessionHasErrors('scheduled_start');
 });

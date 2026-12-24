@@ -640,7 +640,7 @@ it('fails cleanly on OpenAI connection timeout during GenerateGptRecommendationJ
         'status' => 'draft',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(
         openAi: app(OpenAiClientWrapper::class),
         audit: app(RecordAuditEvent::class),
@@ -707,7 +707,7 @@ it('fails cleanly on OpenAI rate-limit (HTTP 429) during GenerateGptRecommendati
         'status' => 'draft',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(
         openAi: app(OpenAiClientWrapper::class),
         audit: app(RecordAuditEvent::class),
@@ -773,7 +773,7 @@ it('fails cleanly on OpenAI external API connection failure or server error (HTT
         'status' => 'draft',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(
         openAi: app(OpenAiClientWrapper::class),
         audit: app(RecordAuditEvent::class),
@@ -807,12 +807,12 @@ it('ensures failed AI job does not block subsequent AI queue jobs and never star
     Http::fake([
         'https://api.openai.com/v1/chat/completions' => function () use (&$callCount) {
             $callCount++;
-            if ($callCount === 1) {
-                // First call fails with 429 rate limit
+            if ($callCount <= 2) {
+                // The first job fails: 429 on its call and on its one transient retry
                 return Http::response(['error' => 'Rate limit exceeded'], 429);
             }
 
-            // Second call succeeds after backoff/recovery
+            // The second job's call succeeds after recovery
             return Http::response([
                 'choices' => [[
                     'finish_reason' => 'stop',
@@ -876,8 +876,8 @@ it('ensures failed AI job does not block subsequent AI queue jobs and never star
     ]);
 
     // Enqueue two AI jobs
-    GenerateGptRecommendationJob::dispatch($rec1->id, ['job' => ['id' => $job->id]])->onQueue('ai');
-    GenerateGptRecommendationJob::dispatch($rec2->id, ['job' => ['id' => $job->id]])->onQueue('ai');
+    GenerateGptRecommendationJob::dispatch($rec1->id)->onQueue('ai');
+    GenerateGptRecommendationJob::dispatch($rec2->id)->onQueue('ai');
 
     // Enqueue an operational dispatch job on default queue
     Phase7ResilienceOperationalJob::$executed = false;

@@ -42,12 +42,14 @@ final class ProjectPlanningQuery
     {
         $job = $shift->job;
         $crew = $job->personnelAssignments->whereNull('active_until');
+        $assets = $job->assetAssignments->whereNull('active_until');
 
         return [
             'id' => $shift->id, 'job_id' => $job->id, 'reference' => $job->reference, 'status' => $job->status->value,
             'starts_at' => $job->scheduled_start?->toIso8601String(), 'ends_at' => $job->scheduled_end?->toIso8601String(),
             'version' => $shift->version, 'locked' => ($job->scheduled_start?->lte(now()->addDay()) ?? true) || ! in_array($job->status->value, ['draft', 'pending_approval', 'scheduled'], true), 'archived' => $job->trashed(),
             'personnel' => $crew->map(fn ($a) => ['user_id' => $a->user_id, 'name' => $a->user->name, 'assignment_type' => $a->assignment_type, 'response' => $a->response_status->value])->values()->all(),
+            'assets' => $assets->map(fn ($a) => ['id' => (int) $a->operational_asset_id, 'code' => $a->asset->code, 'name' => $a->asset->name, 'status' => $a->asset->status->value])->values()->all(),
             'confirmed_plan_version' => $shift->confirmed_plan_version,
         ];
     }

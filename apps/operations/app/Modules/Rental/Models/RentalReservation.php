@@ -13,18 +13,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * @property RentalReservationStatus $status
  * @property RentalFulfillmentMode $fulfillment_mode
  * @property int|null $dispatch_job_id
+ * @property int|null $cancelled_by
+ * @property Carbon|null $cancelled_at
+ * @property string|null $cancellation_reason
  * @property-read ?RentalHandoverEvidence $latestHandoverEvidence
  */
 class RentalReservation extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['reference', 'client_id', 'created_by', 'approved_by', 'dispatch_job_id', 'status', 'start_date', 'end_date', 'delivery_location', 'fulfillment_mode', 'notes', 'total_cents'];
+    protected $fillable = ['reference', 'client_id', 'created_by', 'approved_by', 'cancelled_by', 'cancelled_at', 'cancellation_reason', 'dispatch_job_id', 'status', 'start_date', 'end_date', 'delivery_location', 'fulfillment_mode', 'notes', 'total_cents'];
 
     protected function casts(): array
     {
@@ -33,6 +37,8 @@ class RentalReservation extends Model
             'fulfillment_mode' => RentalFulfillmentMode::class,
             'start_date' => 'date',
             'end_date' => 'date',
+            'cancelled_by' => 'integer',
+            'cancelled_at' => 'datetime',
             'dispatch_job_id' => 'integer',
             'total_cents' => 'integer',
         ];

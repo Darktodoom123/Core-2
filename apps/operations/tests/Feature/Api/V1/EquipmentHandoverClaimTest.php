@@ -24,6 +24,14 @@ function handoverOperator(string $name): User
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true, 'name' => $name]);
     $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-HO-'.$user->id,
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
 
     return $user;
 }

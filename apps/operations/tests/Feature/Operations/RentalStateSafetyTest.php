@@ -6,10 +6,12 @@ use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalCheckout;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Modules\Rental\Models\RentalReservationItem;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -322,13 +324,62 @@ it('allows an exact dispatch end to rental start boundary', function (): void {
         ->assertCreated();
 });
 
-it('rejects generic operational restoration of an unavailable asset', function (): void {
+it('guards restoration of an unavailable asset behind post-lockdown workshop inspection and cleared maintenance', function (): void {
     $manager = r0StateUser(RoleName::OperationsManager);
     $asset = r0StateAsset('EQ-R0-TERMINAL-'.fake()->unique()->numerify('###'), AssetStatus::Unavailable);
+
+    // 1. Blocked without any passing workshop inspection.
+    $this->actingAs($manager)
+        ->postJson("/operations/assets/{$asset->id}/status", [
+            'status' => AssetStatus::Available->value,
+            'reason' => 'Attempted restoration without inspection',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status');
+    expect($asset->fresh()->status)->toBe(AssetStatus::Unavailable);
+
+    // 2. Pre-lockdown passing workshop inspection is insufficient after safety lockdown.
     Inspection::query()->create([
         'operational_asset_id' => $asset->id,
         'technician_id' => $manager->id,
         'type' => 'safety',
+        'result' => 'passed',
+        'checklist' => ['terminal' => true],
+        'completed_at' => now()->subHour(),
+    ]);
+    AuditEvent::query()->create([
+        'actor_id' => $manager->id,
+        'subject_type' => $asset->getMorphClass(),
+        'subject_id' => (string) $asset->id,
+        'action' => 'asset.safety_lockdown',
+        'before' => ['status' => AssetStatus::Available->value],
+        'after' => ['status' => AssetStatus::Unavailable->value],
+        'reason' => 'Hydraulic recall lockdown',
+        'occurred_at' => now()->subMinutes(30),
+    ]);
+
+    $this->actingAs($manager)
+        ->postJson("/operations/assets/{$asset->id}/status", [
+            'status' => AssetStatus::Available->value,
+            'reason' => 'Attempted restoration before re-inspection',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status')
+        ->assertJsonPath('errors.status.0', 'A new passing workshop inspection completed after the safety lockdown is required before returning this asset to service.');
+    expect($asset->fresh()->status)->toBe(AssetStatus::Unavailable);
+
+    // 3. Post-lockdown passing workshop inspection still cannot bypass an open blocking work order.
+    $workOrder = MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $asset->id,
+        'technician_id' => $manager->id,
+        'status' => AssetStatus::UnderMaintenance,
+        'defect' => 'Unresolved boom pin crack',
+        'dispatch_blocking' => true,
+    ]);
+    Inspection::query()->create([
+        'operational_asset_id' => $asset->id,
+        'technician_id' => $manager->id,
+        'type' => 'post_repair',
         'result' => 'passed',
         'checklist' => ['terminal' => true],
         'completed_at' => now(),
@@ -337,13 +388,86 @@ it('rejects generic operational restoration of an unavailable asset', function (
     $this->actingAs($manager)
         ->postJson("/operations/assets/{$asset->id}/status", [
             'status' => AssetStatus::Available->value,
-            'reason' => 'Attempted generic restoration',
+            'reason' => 'Attempted restoration with blocking WO',
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('status');
-
     expect($asset->fresh()->status)->toBe(AssetStatus::Unavailable);
+
+    // 4. Once blocking WO is released and post-lockdown inspection passed, restoration succeeds.
+    $workOrder->update(['dispatch_blocking' => false, 'released_at' => now()]);
+
+    $this->actingAs($manager)
+        ->postJson("/operations/assets/{$asset->id}/status", [
+            'status' => AssetStatus::Available->value,
+            'reason' => 'Cleared after lockdown re-inspection',
+        ])
+        ->assertOk();
+
+    expect($asset->fresh()->status)->toBe(AssetStatus::Available);
 });
+
+it('rejects rentals when only a clean DVIR exists or when a clean DVIR follows a failed workshop inspection', function (string $scenario): void {
+    $manager = r0StateUser(RoleName::OperationsManager);
+    $client = r0StateClient();
+    $asset = r0StateAsset('EQ-R0-DVIR-'.fake()->unique()->numerify('###'));
+    $start = CarbonImmutable::now()->addDays(2)->startOfDay();
+
+    if ($scenario === 'clean_dvir_over_failed_workshop') {
+        Inspection::query()->create([
+            'operational_asset_id' => $asset->id,
+            'technician_id' => $manager->id,
+            'type' => 'safety',
+            'result' => 'failed',
+            'checklist' => ['brakes' => false],
+            'completed_at' => now()->subHour(),
+        ]);
+    } elseif ($scenario === 'clean_dvir_after_defective_dvir') {
+        Inspection::query()->create([
+            'operational_asset_id' => $asset->id,
+            'technician_id' => $manager->id,
+            'type' => 'safety',
+            'result' => 'passed',
+            'checklist' => ['brakes' => true],
+            'completed_at' => now()->subHours(2),
+        ]);
+        DvirInspection::query()->create([
+            'user_id' => $manager->id,
+            'operational_asset_id' => $asset->id,
+            'inspection_type' => 'post_trip',
+            'has_defects' => true,
+            'critical_defects_count' => 1,
+            'signature_captured' => true,
+            'completed_at' => now()->subHour(),
+        ]);
+    }
+
+    DvirInspection::query()->create([
+        'user_id' => $manager->id,
+        'operational_asset_id' => $asset->id,
+        'inspection_type' => 'pre_trip',
+        'has_defects' => false,
+        'critical_defects_count' => 0,
+        'signature_captured' => true,
+        'completed_at' => now()->subMinutes(10),
+    ]);
+
+    $this->actingAs($manager)
+        ->postJson('/operations/rental-reservations', [
+            'reference' => 'REN-R0-DVIR-'.$scenario,
+            'client_id' => $client->id,
+            'start_date' => $start->toDateString(),
+            'end_date' => $start->addDay()->toDateString(),
+            'fulfillment_mode' => 'delivery',
+            'items' => [['operational_asset_id' => $asset->id, 'quantity' => 1, 'rate_cents' => 100]],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('items');
+})->with([
+    'clean_dvir_only',
+    'clean_dvir_over_failed_workshop',
+    'clean_dvir_after_defective_dvir',
+]);
 
 it('rejects rental line multiplication overflow before persistence', function (): void {
     $dispatcher = r0StateUser(RoleName::OperationsManager);

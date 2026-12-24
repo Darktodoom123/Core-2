@@ -586,6 +586,70 @@ it('blocks work order release when a subsequent defect inspection occurred after
     expect($asset->fresh()->status)->toBe(AssetStatus::UnderMaintenance);
 })->with(['workshop', 'dvir']);
 
+it('allows managerial override release with a subsequent defect to transition the asset to ReadyForService', function (string $source): void {
+    $tech = User::factory()->create(['is_active' => true]);
+    $tech->givePermissionTo('equipment.maintain');
+    $tech->givePermissionTo('equipment.inspect');
+    $token = $tech->createToken('Mobile Token')->plainTextToken;
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-OVR-'.strtoupper($source),
+        'name' => 'Override Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::ReadyForService->value,
+    ]);
+
+    $woId = $this->withToken($token)
+        ->postJson("/api/v1/assets/{$asset->id}/maintenance", [
+            'defect' => 'Hoist wire fraying',
+            'dispatch_blocking' => true,
+        ])
+        ->assertCreated()
+        ->json('data.id');
+
+    $this->withToken($token)->postJson("/api/v1/maintenance/{$woId}/complete", [
+        'work_performed' => ['Replaced wire rope'],
+    ])->assertOk();
+
+    $this->withToken($token)
+        ->postJson("/api/v1/assets/{$asset->id}/inspections", [
+            'type' => 'post_repair',
+            'result' => 'passed',
+            'checklist' => [['id' => '1', 'status' => 'good']],
+        ])
+        ->assertCreated();
+
+    $this->travel(1)->minutes();
+    if ($source === 'dvir') {
+        DvirInspection::query()->create([
+            'user_id' => $tech->id,
+            'operational_asset_id' => $asset->id,
+            'inspection_type' => 'post_trip',
+            'has_defects' => true,
+            'critical_defects_count' => 0,
+            'completed_at' => now(),
+        ]);
+    } else {
+        $this->withToken($token)
+            ->postJson("/api/v1/assets/{$asset->id}/inspections", [
+                'type' => 'safety',
+                'result' => 'failed',
+                'checklist' => [['id' => '1', 'status' => 'bad']],
+            ])
+            ->assertCreated();
+    }
+
+    $this->withToken($token)
+        ->postJson("/api/v1/maintenance/{$woId}/release", [
+            'work_performed' => ['Replaced wire rope'],
+            'managerial_override' => true,
+            'override_reason' => 'Approved temporary mobilization by Fleet Director.',
+        ])
+        ->assertOk();
+
+    expect($asset->fresh()->status)->toBe(AssetStatus::ReadyForService);
+})->with(['workshop', 'dvir']);
+
 it('rejects pre-trip DVIR from authorizing maintenance work order release', function (): void {
     $tech = User::factory()->create(['is_active' => true]);
     $tech->givePermissionTo('fleet.maintain');

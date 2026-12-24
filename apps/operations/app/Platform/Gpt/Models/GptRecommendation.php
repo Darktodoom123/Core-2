@@ -2,6 +2,7 @@
 
 namespace App\Platform\Gpt\Models;
 
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property int|null $retry_of_id
  * @property string $purpose
  * @property string $context_hash
  * @property string|null $automation_hash
@@ -30,6 +32,8 @@ use Illuminate\Support\Carbon;
  */
 class GptRecommendation extends Model
 {
+    public const int STUCK_PENDING_AFTER_SECONDS = 180;
+
     protected $fillable = [
         'subject_type',
         'subject_id',
@@ -91,6 +95,14 @@ class GptRecommendation extends Model
         return $this->belongsTo(User::class, 'decided_by');
     }
 
+    /** A resource suggestion for this dispatch, as opposed to a blocker option list. */
+    public function isDispatchSuggestionFor(DispatchJob $job): bool
+    {
+        return $this->purpose === 'dispatch_assignment'
+            && in_array($this->subject_type, [DispatchJob::class, $job->getMorphClass()], true)
+            && (int) $this->subject_id === (int) $job->id;
+    }
+
     public function isExpired(): bool
     {
         return $this->expires_at !== null && $this->expires_at->isPast();
@@ -99,6 +111,20 @@ class GptRecommendation extends Model
     public function isPending(): bool
     {
         return in_array($this->status, [GptRecommendationStatus::Draft, GptRecommendationStatus::Processing, GptRecommendationStatus::PendingReview], true);
+    }
+
+    public function isStuckPending(): bool
+    {
+        if (! in_array($this->status, [GptRecommendationStatus::Draft, GptRecommendationStatus::Processing], true)) {
+            return false;
+        }
+
+        $timestamp = $this->updated_at ?? $this->created_at;
+        if ($timestamp === null) {
+            return false;
+        }
+
+        return $timestamp->lte(now()->subSeconds((int) config('services.openai.pending_timeout_seconds', self::STUCK_PENDING_AFTER_SECONDS)));
     }
 
     public function isAccepted(): bool

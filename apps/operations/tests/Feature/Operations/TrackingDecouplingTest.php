@@ -439,3 +439,49 @@ it('exports location audit dataset with date filters and correct ascending ID or
         ->and($rows[0][0])->toBe(102)
         ->and($rows[0][1])->toBe($dispatcher->id);
 });
+
+it('strips coordinates when sharing is disabled and returns latest row per user_id only in DatabaseTrackingClient', function (): void {
+    $dbClient = new DatabaseTrackingClient;
+    $driver = User::factory()->create(['name' => 'Privacy Driver']);
+    $driver->syncRoles([RoleName::CraneOperator->value]);
+    $dispatcher = User::factory()->create(['name' => 'Privacy Dispatcher']);
+    $dispatcher->syncRoles([RoleName::OperationsManager->value]);
+
+    $assetA = OperationalAsset::query()->create(['code' => 'CRN-TRK-A', 'name' => 'Crane A', 'kind' => 'crane', 'status' => AssetStatus::Available]);
+    $assetB = OperationalAsset::query()->create(['code' => 'CRN-TRK-B', 'name' => 'Crane B', 'kind' => 'crane', 'status' => AssetStatus::Available]);
+
+    $dbClient->ingestLocation(LocationSampleDto::fromArray([
+        'user_id' => $driver->id,
+        'operational_asset_id' => $assetA->id,
+        'latitude' => 14.50,
+        'longitude' => 121.00,
+        'sharing_enabled' => true,
+        'captured_at' => now()->subMinutes(5),
+        'received_at' => now()->subMinutes(5),
+    ]));
+
+    $paused = $dbClient->ingestLocation(LocationSampleDto::fromArray([
+        'user_id' => $driver->id,
+        'operational_asset_id' => $assetB->id,
+        'latitude' => 14.99,
+        'longitude' => 121.99,
+        'accuracy_metres' => 4.2,
+        'speed' => 25.0,
+        'sharing_enabled' => false,
+        'captured_at' => now()->subMinute(),
+        'received_at' => now()->subMinute(),
+    ]));
+
+    expect($paused->latitude)->toBeNull()
+        ->and($paused->longitude)->toBeNull()
+        ->and($paused->accuracyMetres)->toBeNull()
+        ->and($paused->speed)->toBeNull()
+        ->and($paused->freshnessStatus)->toBe('offline');
+
+    $latest = $dbClient->getLatestLocations($dispatcher);
+    expect($latest)->toHaveCount(1)
+        ->and($latest->first()->operationalAssetId)->toBe($assetB->id);
+
+    expect($dbClient->getLatestLocationForAsset($assetA->id))->toBeNull()
+        ->and($dbClient->getLatestLocationForAsset($assetB->id)?->userId)->toBe($driver->id);
+});

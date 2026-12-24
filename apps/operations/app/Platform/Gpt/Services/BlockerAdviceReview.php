@@ -67,7 +67,13 @@ final class BlockerAdviceReview
             if (! $candidate instanceof OperationalAsset) {
                 return null;
             }
-            $assessment = $this->eligibility->asset($candidate, $option['assignment_type'], $job, $blocker['replace_assignment_id'] === null ? [] : [$blocker['replace_assignment_id']]);
+            $assessment = $this->eligibility->asset(
+                $candidate,
+                $option['assignment_type'],
+                $job,
+                $blocker['replace_assignment_id'] === null ? [] : [$blocker['replace_assignment_id']],
+                requireActivationClearance: $job->status->isPostActivation(),
+            );
             if (! $assessment['eligible']) {
                 return null;
             }

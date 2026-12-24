@@ -13,15 +13,15 @@ async function requestFreshDispatchRecommendation(
     const requestButton = page
         .getByRole('region', { name: 'AI suggestion' })
         .getByRole('button', {
-            name: /^Review & apply/,
+            name: /^(Request now|Refresh suggestions)$/,
         });
     await expect(requestButton).toBeVisible();
 
     const responsePromise = page.waitForResponse(
         (response) =>
-            new URL(response.url()).pathname ===
-                '/operations/gpt-recommendations' &&
-            response.request().method() === 'POST',
+            /^\/operations\/gpt-recommendations(?:\/\d+\/retry)?$/.test(
+                new URL(response.url()).pathname,
+            ) && response.request().method() === 'POST',
     );
     await requestButton.click();
     const response = await responsePromise;

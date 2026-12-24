@@ -1,16 +1,22 @@
 <?php
 
+use App\Modules\Fuel\Actions\TransitionFuelRequest;
 use App\Modules\Fuel\Enums\FuelBurnRateUnit;
+use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Modules\Fuel\ViewModels\FuelWorkspaceViewModel;
+use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -456,4 +462,91 @@ it('normalizes km/L baselines accurately, flags worse truck efficiency, ignores 
         ->assertJsonPath('data.logs.0.display_burn_rate', '20.00')
         ->assertJsonPath('data.logs.0.display_burn_rate_unit', 'L/hr')
         ->assertJsonPath('data.logs.0.is_anomaly', true);
+});
+
+it('evaluates burn rate, detects rollback, and updates asset meter atomically in a single transaction on receipt upload', function (): void {
+    $driver = createFuelUser(RoleName::CraneOperator);
+    $dispatcher = createFuelUser(RoleName::OperationsManager);
+    $manager = createFuelUser(RoleName::OperationsManager);
+
+    $truck = OperationalAsset::query()->create([
+        'code' => 'TRK-RCPT-MTR-01',
+        'name' => 'Receipt Meter Truck',
+        'kind' => 'truck',
+        'subtype' => 'prime_mover',
+        'status' => AssetStatus::ReadyForService,
+        'meter_type' => 'odometer_km',
+        'meter_value' => 60000,
+        'baseline_burn_rate' => 0.40,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+    ]);
+
+    // 1. Receipt upload updates meter and burn rate atomically in one transaction
+    $first = progressFuelRequestToVerified($driver, $dispatcher, $manager, [
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Receipt meter advance',
+        'operational_asset_id' => $truck->id,
+    ]);
+
+    actingAsFieldApp($driver)->post("/api/v1/fuel-requests/{$first->id}/logs", [
+        'quantity_litres' => 100,
+        'odometer_km' => 60250,
+        'receipt' => UploadedFile::fake()->image('meter-advance.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $firstLog = FuelLog::query()->where('fuel_request_id', $first->id)->sole();
+    expect((float) $firstLog->effective_burn_rate)->toBe(0.40)
+        ->and($firstLog->is_anomaly)->toBeFalse()
+        ->and($firstLog->receipt_path)->not->toBeNull()
+        ->and((float) $truck->fresh()->meter_value)->toBe(60250.00);
+    Storage::disk('private')->assertExists($firstLog->receipt_path);
+
+    // 2. Subsequent receipt upload with lower odometer flags rollback soft anomaly and preserves monotonic meter
+    $second = progressFuelRequestToVerified($driver, $dispatcher, $manager, [
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Receipt meter rollback check',
+        'operational_asset_id' => $truck->id,
+    ]);
+
+    actingAsFieldApp($driver)->post("/api/v1/fuel-requests/{$second->id}/logs", [
+        'quantity_litres' => 100,
+        'odometer_km' => 60100,
+        'receipt' => UploadedFile::fake()->image('meter-rollback.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $secondLog = FuelLog::query()->where('fuel_request_id', $second->id)->sole();
+    expect($secondLog->is_anomaly)->toBeTrue()
+        ->and($secondLog->anomaly_reason)->toContain('Meter reading (60100 km) is below current asset meter (60250.00 km)')
+        ->and((float) $truck->fresh()->meter_value)->toBe(60250.00);
+
+    // 3. Receipt upload whose DB transaction fails rolls back asset meter and cleans up staged receipt file
+    $third = progressFuelRequestToVerified($driver, $dispatcher, $manager, [
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Receipt meter rollback on DB failure',
+        'operational_asset_id' => $truck->id,
+    ]);
+
+    $existingPaths = Storage::disk('private')->allFiles();
+    $existingAttachmentCount = Attachment::query()->count();
+
+    DB::listen(function (QueryExecuted $query): void {
+        if (str_contains(strtolower($query->sql), 'insert into "audit_events"')) {
+            throw new RuntimeException('Simulated DB failure after meter update');
+        }
+    });
+
+    expect(fn () => app(TransitionFuelRequest::class)->handle($driver, $third, FuelRequestStatus::Logged, null, [
+        'quantity_litres' => 100,
+        'odometer_km' => 60500,
+        'receipt' => UploadedFile::fake()->image('meter-fail.jpg'),
+    ]))->toThrow(RuntimeException::class, 'Simulated DB failure after meter update');
+
+    expect($third->refresh()->status)->toBe(FuelRequestStatus::Verified)
+        ->and((float) $truck->fresh()->meter_value)->toBe(60250.00)
+        ->and(FuelLog::query()->where('fuel_request_id', $third->id)->count())->toBe(0)
+        ->and(Attachment::query()->count())->toBe($existingAttachmentCount)
+        ->and(Storage::disk('private')->allFiles())->toBe($existingPaths);
 });

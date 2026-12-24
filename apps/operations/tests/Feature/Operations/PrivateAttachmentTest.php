@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
@@ -676,6 +677,43 @@ it('requires update or upload permission rather than view permission when storin
             'owner_id' => $job->id,
         ])
         ->assertCreated();
+
+    // Active non-rejected assigned crew holding ReportsViewOwn/DispatchUpdateOwnStatus can upload to coworker's JobReport;
+    // rejected or ended crew cannot.
+    $coworker = User::factory()->create(['is_active' => true]);
+    $coworker->givePermissionTo(PermissionName::DispatchUpdateOwnStatus->value);
+    $job->personnelAssignments()->create([
+        'user_id' => $coworker->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $manager->id,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $rejectedCrew = User::factory()->create(['is_active' => true]);
+    $rejectedCrew->givePermissionTo(PermissionName::ReportsViewOwn->value);
+    $job->personnelAssignments()->create([
+        'user_id' => $rejectedCrew->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $manager->id,
+        'response_status' => AssignmentResponse::Rejected,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $this->actingAs($coworker)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('coworker-photo.pdf', 10, 'application/pdf'),
+            'owner_type' => 'job_report',
+            'owner_id' => $report->id,
+        ])
+        ->assertCreated();
+
+    $this->actingAs($rejectedCrew)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('rejected-photo.pdf', 10, 'application/pdf'),
+            'owner_type' => 'job_report',
+            'owner_id' => $report->id,
+        ])
+        ->assertForbidden();
 });
 
 it('blocks cross-operator attachment uploads to another operators fuel request and fuel log', function (): void {
@@ -830,4 +868,109 @@ it('accepts WebP image uploads under the attachment file policy', function (): v
     $attachment = Attachment::query()->sole();
     expect($attachment->mime_type)->toBe('image/webp')
         ->and($attachment->path)->toEndWith('.webp');
+});
+
+it('serves allowlisted PDF and image attachments inline when requested while forcing attachment disposition for default downloads and non-allowlisted MIME types', function (): void {
+    $manager = createAttachUser(RoleName::OperationsManager);
+    $unauthorized = User::factory()->create(['is_active' => true]);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-ATT-INLINE',
+        'client' => 'Inline Client',
+        'title' => 'Inline Preview Check',
+        'site' => 'Site A',
+        'status' => DispatchStatus::Draft,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => now()->addHour(),
+        'scheduled_end' => now()->addHours(4),
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+
+    $createAttachment = function (string $filename, string $mime, string $content) use ($job, $manager): Attachment {
+        $path = "attachments/inline/{$filename}";
+        Storage::disk('private')->put($path, $content);
+
+        return Attachment::query()->create([
+            'owner_type' => $job->getMorphClass(),
+            'owner_id' => $job->id,
+            'uploaded_by' => $manager->id,
+            'kind' => 'document',
+            'disk' => 'private',
+            'path' => $path,
+            'original_filename' => $filename,
+            'mime_type' => $mime,
+            'size_bytes' => strlen($content),
+            'checksum_sha256' => hash('sha256', $content),
+        ]);
+    };
+
+    $pdf = $createAttachment('receipt.pdf', 'application/pdf', '%PDF-1.4 sample receipt');
+    $png = $createAttachment('receipt.png', 'image/png', 'fake-png-bytes');
+    $html = $createAttachment('unsafe.html', 'text/html', '<script>alert(1)</script>');
+    $svg = $createAttachment('unsafe.svg', 'image/svg+xml', '<svg onload="alert(1)"/>');
+
+    // Unauthorized user is still blocked with ?inline=1
+    $this->actingAs($unauthorized)
+        ->get("/operations/attachments/{$pdf->id}/download?inline=1")
+        ->assertForbidden();
+
+    // PDF with ?inline=1 streams inline with nosniff and records inline=true in audit event
+    $pdfInline = $this->actingAs($manager)
+        ->get("/operations/attachments/{$pdf->id}/download?inline=1")
+        ->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect((string) $pdfInline->headers->get('Content-Disposition'))->toStartWith('inline;');
+
+    $inlineAudit = AuditEvent::query()->where('action', 'attachment.downloaded')->latest('id')->first();
+    expect($inlineAudit)->not()->toBeNull()
+        ->and($inlineAudit->after['inline'] ?? null)->toBeTrue();
+
+    // Image with ?inline=1 streams inline with nosniff
+    $pngInline = $this->actingAs($manager)
+        ->get("/operations/attachments/{$png->id}/download?inline=1")
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect((string) $pngInline->headers->get('Content-Disposition'))->toStartWith('inline;');
+
+    // Default /download (no inline param) keeps attachment disposition
+    $pdfDownload = $this->actingAs($manager)
+        ->get("/operations/attachments/{$pdf->id}/download")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect((string) $pdfDownload->headers->get('Content-Disposition'))->toStartWith('attachment;');
+
+    $downloadAudit = AuditEvent::query()->where('action', 'attachment.downloaded')->latest('id')->first();
+    expect($downloadAudit)->not()->toBeNull()
+        ->and($downloadAudit->after['inline'] ?? null)->toBeFalse();
+
+    // Non-allowlisted MIME types (HTML, SVG) stay attachment even with ?inline=1
+    foreach ([$html, $svg] as $unsafe) {
+        $resp = $this->actingAs($manager)
+            ->get("/operations/attachments/{$unsafe->id}/download?inline=1")
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        expect((string) $resp->headers->get('Content-Disposition'))->toStartWith('attachment;');
+
+        $audit = AuditEvent::query()->where('action', 'attachment.downloaded')->latest('id')->first();
+        expect($audit)->not()->toBeNull()
+            ->and($audit->after['inline'] ?? null)->toBeFalse();
+    }
+
+    // Configure temporaryUrl support to prove ?inline=1 bypasses temporary_url redirects
+    Storage::disk('private')->buildTemporaryUrlsUsing(
+        fn (string $path): string => 'https://signed.example.test/'.$path,
+    );
+
+    $this->actingAs($manager)
+        ->get("/operations/attachments/{$pdf->id}/download?temporary_url=1")
+        ->assertRedirect('https://signed.example.test/attachments/inline/receipt.pdf');
+
+    $inlineWithTempUrl = $this->actingAs($manager)
+        ->get("/operations/attachments/{$pdf->id}/download?inline=1&temporary_url=1")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect((string) $inlineWithTempUrl->headers->get('Content-Disposition'))->toStartWith('inline;');
 });

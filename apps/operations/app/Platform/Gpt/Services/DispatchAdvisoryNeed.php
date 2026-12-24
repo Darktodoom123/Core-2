@@ -5,7 +5,6 @@ namespace App\Platform\Gpt\Services;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\DispatchReadinessBlockerCode;
-use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Queries\DispatchReadinessEvaluator;
 use App\Platform\Identity\Models\User;
@@ -17,7 +16,7 @@ final class DispatchAdvisoryNeed
 
     public function exists(DispatchJob $job): bool
     {
-        if ($job->trashed() || in_array($job->status, [DispatchStatus::Completed, DispatchStatus::Cancelled], true)
+        if ($job->trashed() || ! $job->status->acceptsNewAssignments()
             || trim((string) $job->title) === '' || trim((string) $job->site) === ''
             || $job->scheduled_start === null || $job->scheduled_end === null
             || $job->scheduled_end->lte($job->scheduled_start)) {
@@ -47,8 +46,7 @@ final class DispatchAdvisoryNeed
 
         $personnel = $job->personnelAssignments()->open()->with(['user.roles', 'user.personnelProfile', 'user.personnelCredentials', 'user.dispatchAssignments.job'])->get();
         $assets = $job->assetAssignments()->open()->with(['asset.maintenanceWorkOrders', 'asset.inspections'])->get();
-        if (in_array($job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)
-            && ($personnel->isEmpty() || $assets->isEmpty())) {
+        if ($personnel->isEmpty() || $assets->isEmpty()) {
             return true;
         }
 

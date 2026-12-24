@@ -684,3 +684,40 @@ it('stores handover evidence privately and serves files only to authorized users
 
     expect($legacyResponse->headers->get('Content-Disposition'))->toContain('attachment');
 });
+
+it('defaults missing handover_type to checkout on /handover and forces route handover_type on /checkout and /return', function (): void {
+    ['operatorToken' => $token, 'reservation' => $reservation] = createRentalTestEntities();
+
+    // Missing handover_type on /handover defaults to checkout on Reserved rental
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/handover", [
+            'hour_meter' => 100.0,
+            'fuel_percent' => 90,
+            'signee_name' => 'Default Checkout Inspector',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.handover_type', 'checkout');
+
+    // Mismatched handover_type: 'return' on /checkout forces 'checkout'
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/checkout", [
+            'handover_type' => 'return',
+            'hour_meter' => 110.0,
+            'fuel_percent' => 88,
+            'signee_name' => 'Forced Checkout Inspector',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.handover_type', 'checkout');
+
+    // Mismatched handover_type: 'checkout' on /return forces 'return'
+    $reservation->update(['status' => RentalReservationStatus::CheckedOut]);
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/return", [
+            'handover_type' => 'checkout',
+            'hour_meter' => 140.0,
+            'fuel_percent' => 70,
+            'signee_name' => 'Forced Return Inspector',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.handover_type', 'return');
+});

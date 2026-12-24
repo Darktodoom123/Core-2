@@ -424,3 +424,391 @@ it('filters weekly fuel consumption summary by fuel_source, validates invalid qu
 
     Carbon::setTestNow();
 });
+
+it('exports display burn rate, unit, and baseline in matching BR-FUL-031 display units', function (): void {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+    $driver = createWeeklyReportUser(RoleName::CraneOperator);
+    $now = Carbon::parse('2026-12-03 10:00:00');
+    Carbon::setTestNow($now);
+
+    // 1. Road truck with baseline stored in km/L
+    $truckKmPerL = OperationalAsset::query()->create([
+        'code' => 'TRK-BR-01',
+        'name' => 'Truck Baseline km/L',
+        'kind' => 'truck',
+        'status' => AssetStatus::ReadyForService,
+        'baseline_burn_rate' => 4.00,
+        'burn_rate_unit' => FuelBurnRateUnit::KmPerLitre->value,
+    ]);
+    $reqKmPerL = FuelRequest::query()->create([
+        'reference' => 'FUEL-BR-01',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $truckKmPerL->id,
+        'quantity_litres' => 100.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Highway haul',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $reqKmPerL->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 100.00,
+        'total_cost' => 6500.00,
+        'effective_burn_rate' => 0.2500,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+        'recorded_at' => $now,
+    ]);
+
+    // 2. Road truck with legacy baseline stored in L/km
+    $truckLPerKm = OperationalAsset::query()->create([
+        'code' => 'TRK-BR-02',
+        'name' => 'Truck Baseline L/km',
+        'kind' => 'truck',
+        'status' => AssetStatus::ReadyForService,
+        'baseline_burn_rate' => 0.35,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+    ]);
+    $reqLPerKm = FuelRequest::query()->create([
+        'reference' => 'FUEL-BR-02',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $truckLPerKm->id,
+        'quantity_litres' => 105.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Legacy baseline haul',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $reqLPerKm->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 105.00,
+        'total_cost' => 6825.00,
+        'effective_burn_rate' => 0.3500,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+        'recorded_at' => $now->copy()->addMinute(),
+    ]);
+
+    // 3. Road truck with no computed burn rate on the log (falls back to asset display unit)
+    $reqNoRate = FuelRequest::query()->create([
+        'reference' => 'FUEL-BR-03',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $truckLPerKm->id,
+        'quantity_litres' => 50.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Initial fill without prior meter',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $reqNoRate->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 50.00,
+        'total_cost' => 3250.00,
+        'effective_burn_rate' => null,
+        'burn_rate_unit' => null,
+        'recorded_at' => $now->copy()->addMinutes(2),
+    ]);
+
+    // 4. Crane with L/hr baseline
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-BR-01',
+        'name' => 'Mobile Crane 50T',
+        'kind' => 'crane',
+        'status' => AssetStatus::ReadyForService,
+        'baseline_burn_rate' => 18.50,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerHour->value,
+    ]);
+    $reqCrane = FuelRequest::query()->create([
+        'reference' => 'FUEL-BR-04',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $crane->id,
+        'quantity_litres' => 192.50,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Site lifting',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $reqCrane->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 192.50,
+        'total_cost' => 12512.50,
+        'effective_burn_rate' => 19.2500,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerHour->value,
+        'recorded_at' => $now->copy()->addMinutes(3),
+    ]);
+
+    /** @var WeeklyFuelConsumptionExportDataset $dataset */
+    $dataset = app(WeeklyFuelConsumptionExportDataset::class);
+    $rows = iterator_to_array($dataset->rows($manager, []));
+
+    expect($rows)->toHaveCount(4);
+
+    // Row 0: truck with km/L baseline -> 4.00 km/L vs 4.00 baseline
+    expect($rows[0][2])->toBe('TRK-BR-01')
+        ->and($rows[0][11])->toBe('4.00')
+        ->and($rows[0][12])->toBe('km/L')
+        ->and($rows[0][13])->toBe('4.00')
+        ->and($rows[0][14])->toBe('NO');
+
+    // Row 1: truck with L/km baseline -> both inverted to 2.86 km/L
+    expect($rows[1][2])->toBe('TRK-BR-02')
+        ->and($rows[1][11])->toBe('2.86')
+        ->and($rows[1][12])->toBe('km/L')
+        ->and($rows[1][13])->toBe('2.86');
+
+    // Row 2: truck with null log burn rate -> N/A rate, fallback km/L unit, 2.86 baseline
+    expect($rows[2][2])->toBe('TRK-BR-02')
+        ->and($rows[2][11])->toBe('N/A')
+        ->and($rows[2][12])->toBe('km/L')
+        ->and($rows[2][13])->toBe('2.86');
+
+    // Row 3: crane with L/hr baseline -> 19.25 L/hr vs 18.50 baseline
+    expect($rows[3][2])->toBe('CRN-BR-01')
+        ->and($rows[3][11])->toBe('19.25')
+        ->and($rows[3][12])->toBe('L/hr')
+        ->and($rows[3][13])->toBe('18.50');
+
+    Carbon::setTestNow();
+});
+
+it('converts L/km to km/L and infers display unit in weekly summary when asset burn_rate_unit is null', function (): void {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+    $driver = createWeeklyReportUser(RoleName::CraneOperator);
+    $now = Carbon::parse('2026-12-03 10:00:00');
+    Carbon::setTestNow($now);
+
+    $unconfiguredTruck = OperationalAsset::query()->create([
+        'code' => 'TRK-NULL-UNIT',
+        'name' => 'Unconfigured Baseline Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::ReadyForService,
+        'meter_type' => 'odometer_km',
+        'baseline_burn_rate' => null,
+        'burn_rate_unit' => null,
+    ]);
+
+    $unconfiguredCrane = OperationalAsset::query()->create([
+        'code' => 'CRN-NULL-UNIT',
+        'name' => 'Unconfigured Baseline Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::ReadyForService,
+        'meter_type' => 'hour_meter',
+        'baseline_burn_rate' => null,
+        'burn_rate_unit' => null,
+    ]);
+
+    $truckRequest = FuelRequest::query()->create([
+        'reference' => 'FUEL-NULL-TRK',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $unconfiguredTruck->id,
+        'quantity_litres' => 100.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Haul without asset baseline',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $truckRequest->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 100.00,
+        'total_cost' => 6500.00,
+        'effective_burn_rate' => 0.2500,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+        'recorded_at' => $now,
+    ]);
+
+    $craneRequest = FuelRequest::query()->create([
+        'reference' => 'FUEL-NULL-CRN',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $unconfiguredCrane->id,
+        'quantity_litres' => 185.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Lift without asset baseline',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $craneRequest->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 185.00,
+        'total_cost' => 12025.00,
+        'effective_burn_rate' => 18.5000,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerHour->value,
+        'recorded_at' => $now,
+    ]);
+
+    $report = app(GenerateWeeklyFuelConsumptionSummary::class)->execute($manager, $now);
+    $byAsset = collect($report['by_asset'])->keyBy('asset_code');
+
+    expect($byAsset['TRK-NULL-UNIT']['burn_rate_unit'])->toBe('km/L')
+        ->and($byAsset['TRK-NULL-UNIT']['average_burn_rate'])->toBe(4.00)
+        ->and($byAsset['CRN-NULL-UNIT']['burn_rate_unit'])->toBe('L/hr')
+        ->and($byAsset['CRN-NULL-UNIT']['average_burn_rate'])->toBe(18.50);
+
+    Carbon::setTestNow();
+});
+
+it('validates the date query parameter on weekly fuel summary endpoint', function (): void {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+
+    $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=not-a-date')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('date');
+
+    $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date[]=bad')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('date');
+
+    $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=2026-13-45')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('date');
+
+    $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=')
+        ->assertOk();
+
+    $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=2026-12-03')
+        ->assertOk()
+        ->assertJsonPath('data.week_starting', '2026-11-30')
+        ->assertJsonPath('data.week_ending', '2026-12-06');
+});
+
+it('evaluates historical weekly PO hygiene counts at week end without leaking future POs', function (): void {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+    $driver = createWeeklyReportUser(RoleName::CraneOperator);
+
+    // Current time: Thursday of Week 2 (2026-12-07..2026-12-13)
+    $currentWeekNow = Carbon::parse('2026-12-10 12:00:00');
+    Carbon::setTestNow($currentWeekNow);
+
+    // Past week (Week 1): Monday 2026-11-30 00:00:00 to Sunday 2026-12-06 23:59:59
+    $pastWeekDate = Carbon::parse('2026-12-03 10:00:00');
+    $pastWeekEnd = $pastWeekDate->copy()->endOfWeek(); // 2026-12-06 23:59:59
+
+    // 1. Issued in Week 1, expires in Week 2, logged in Week 2 -> ACTIVE as of Week 1 end; NOT open in Week 2 live
+    $openAtWeek1LoggedWeek2 = FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-01',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 100.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Open at Week 1 end then logged in Week 2',
+        'status' => FuelRequestStatus::Logged,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8001',
+        'po_issued_at' => Carbon::parse('2026-12-05 09:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-07 09:00:00'),
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $openAtWeek1LoggedWeek2->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 100.00,
+        'recorded_at' => Carbon::parse('2026-12-07 08:30:00'),
+    ]);
+
+    // 2. Issued in Week 1, expired BEFORE Week 1 end, cancelled in Week 2 -> EXPIRED as of Week 1 end; CANCELLED in Week 2
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-02',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 80.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Expired in Week 1 then cancelled in Week 2',
+        'status' => FuelRequestStatus::Cancelled,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8002',
+        'po_issued_at' => Carbon::parse('2026-12-02 09:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-04 09:00:00'),
+        'cancelled_at' => Carbon::parse('2026-12-08 10:00:00'),
+        'cancelled_by' => $manager->id,
+    ]);
+
+    // 3. Issued AND logged inside Week 1 -> closed before Week 1 end (NOT open)
+    $loggedInWeek1 = FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-03',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 90.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Logged within Week 1',
+        'status' => FuelRequestStatus::Logged,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8003',
+        'po_issued_at' => Carbon::parse('2026-12-02 08:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-04 08:00:00'),
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $loggedInWeek1->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 90.00,
+        'recorded_at' => Carbon::parse('2026-12-03 14:00:00'),
+    ]);
+
+    // 4. Issued AND cancelled inside Week 1 -> cancelled in Week 1 (NOT open)
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-04',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 70.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Cancelled within Week 1',
+        'status' => FuelRequestStatus::Cancelled,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8004',
+        'po_issued_at' => Carbon::parse('2026-12-01 09:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-03 09:00:00'),
+        'cancelled_at' => Carbon::parse('2026-12-02 11:00:00'),
+        'cancelled_by' => $manager->id,
+    ]);
+
+    // 5. Issued in Week 2 (AFTER Week 1 end) and currently verified & active -> MUST NOT leak into Week 1!
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-05',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 110.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Current week active PO',
+        'status' => FuelRequestStatus::Verified,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8005',
+        'po_issued_at' => Carbon::parse('2026-12-09 09:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-11 09:00:00'),
+    ]);
+
+    // 6. Issued in Week 2 and already expired by currentWeekNow -> MUST NOT leak into Week 1!
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-HIST-06',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 60.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Current week expired PO',
+        'status' => FuelRequestStatus::Verified,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-8006',
+        'po_issued_at' => Carbon::parse('2026-12-08 08:00:00'),
+        'po_expires_at' => Carbon::parse('2026-12-09 08:00:00'),
+    ]);
+
+    // Historical Week 1 report via HTTP endpoint
+    expect($pastWeekEnd->lt($currentWeekNow))->toBeTrue();
+    $week1Resp = $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=2026-12-03')
+        ->assertOk();
+
+    expect($week1Resp->json('data.po_hygiene'))->toBe([
+        'active_po_count' => 1,     // FUEL-HIST-01 only
+        'expired_po_count' => 1,    // FUEL-HIST-02 only
+        'superseded_po_count' => 0,
+        'cancelled_po_count' => 1,  // FUEL-HIST-04 only
+    ]);
+
+    // Current Week 2 live report via HTTP endpoint
+    $week2Resp = $this->actingAs($manager)
+        ->getJson('/operations/reports/weekly-fuel-summary?date=2026-12-10')
+        ->assertOk();
+
+    expect($week2Resp->json('data.po_hygiene'))->toBe([
+        'active_po_count' => 1,     // FUEL-HIST-05 only
+        'expired_po_count' => 1,    // FUEL-HIST-06 only
+        'superseded_po_count' => 0,
+        'cancelled_po_count' => 1,  // FUEL-HIST-02 cancelled in Week 2
+    ]);
+
+    Carbon::setTestNow();
+});

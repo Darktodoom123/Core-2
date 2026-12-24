@@ -15,8 +15,11 @@ final class AssetInspectionReadiness
      *
      * @param  Collection<int, Inspection>  $inspections
      */
-    public function lacksPassingClearance(Collection $inspections, ?DvirInspection $latestDvir): bool
-    {
+    public function lacksPassingClearance(
+        Collection $inspections,
+        ?DvirInspection $latestDvir,
+        ?DvirInspection $latestDefectiveDvir = null,
+    ): bool {
         $latestLegacy = $inspections
             ->filter(static fn (Inspection $inspection): bool => $inspection->completed_at !== null)
             ->sortByDesc('completed_at')
@@ -26,9 +29,11 @@ final class AssetInspectionReadiness
             return true;
         }
 
-        return $latestDvir !== null
-            && $latestDvir->completed_at->greaterThan($latestLegacy->completed_at)
-            && ($latestDvir->has_defects || $latestDvir->critical_defects_count > 0);
+        if ($this->isDefectiveAfter($latestDvir, $latestLegacy)) {
+            return true;
+        }
+
+        return $this->isDefectiveAfter($latestDefectiveDvir, $latestLegacy);
     }
 
     /**
@@ -37,8 +42,11 @@ final class AssetInspectionReadiness
      *
      * @param  Collection<int, Inspection>  $inspections
      */
-    public function hasUnsafeEvidence(Collection $inspections, ?DvirInspection $latestDvir): bool
-    {
+    public function hasUnsafeEvidence(
+        Collection $inspections,
+        ?DvirInspection $latestDvir,
+        ?DvirInspection $latestDefectiveDvir = null,
+    ): bool {
         $latestLegacy = $inspections
             ->filter(static fn (Inspection $inspection): bool => $inspection->completed_at !== null)
             ->sortByDesc('completed_at')
@@ -48,8 +56,23 @@ final class AssetInspectionReadiness
             return true;
         }
 
-        return $latestDvir !== null
-            && ($latestLegacy === null || $latestDvir->completed_at->greaterThan($latestLegacy->completed_at))
-            && ($latestDvir->has_defects || $latestDvir->critical_defects_count > 0);
+        if ($this->isDefectiveAfter($latestDvir, $latestLegacy)) {
+            return true;
+        }
+
+        return $this->isDefectiveAfter($latestDefectiveDvir, $latestLegacy);
+    }
+
+    private function isDefectiveAfter(?DvirInspection $dvir, ?Inspection $latestLegacy): bool
+    {
+        if ($dvir === null) {
+            return false;
+        }
+
+        if (! $dvir->has_defects && $dvir->critical_defects_count <= 0) {
+            return false;
+        }
+
+        return $latestLegacy === null || $dvir->completed_at->greaterThan($latestLegacy->completed_at);
     }
 }

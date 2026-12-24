@@ -12,6 +12,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/rental-reservations/{rentalReservation}/operators', [RentalReservationController::class, 'assignOperator'])->name('rental.assign-operator');
     Route::post('/rental-reservations/{rentalReservation}/checkout', [RentalReservationController::class, 'checkout'])->name('rental.checkout');
     Route::post('/rental-reservations/{rentalReservation}/return', [RentalReservationController::class, 'returnReservation'])->name('rental.return');
+    Route::post('/rental-reservations/{rentalReservation}/cancel', [RentalReservationController::class, 'cancel'])->name('rental.cancel');
 
     Route::middleware('throttle:downloads')->group(function (): void {
         Route::get('/rental-handover-evidences/{rentalHandoverEvidence}/signature', [RentalHandoverEvidenceController::class, 'signature'])

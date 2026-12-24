@@ -2,9 +2,11 @@
 
 namespace App\Platform\Gpt\Actions;
 
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
+use App\Platform\Gpt\Services\GptRecommendationTransition;
 use App\Platform\Gpt\Services\RecordGptOperationalMetric;
 use App\Platform\Identity\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,10 @@ final class RetryGptRecommendation
         Gate::forUser($currentActor)->authorize('retry', $recommendation);
 
         return DB::transaction(function () use ($currentActor, $recommendation): GptRecommendation {
+            // Lock order everywhere: dispatch job first, then its recommendation.
+            if (in_array($recommendation->subject_type, [DispatchJob::class, (new DispatchJob)->getMorphClass()], true)) {
+                DispatchJob::query()->lockForUpdate()->find($recommendation->subject_id);
+            }
             $locked = GptRecommendation::query()->lockForUpdate()->findOrFail($recommendation->id);
             $existingRetry = GptRecommendation::query()->where('retry_of_id', $locked->id)->first();
             if ($existingRetry instanceof GptRecommendation) {
@@ -41,12 +47,15 @@ final class RetryGptRecommendation
                 ]);
             }
 
+            $isStuckPending = $locked->isStuckPending();
             $retryable = in_array($locked->status, [
                 GptRecommendationStatus::Failed,
                 GptRecommendationStatus::Expired,
                 GptRecommendationStatus::Stale,
                 GptRecommendationStatus::Rejected,
-            ], true) || ($locked->status === GptRecommendationStatus::PendingReview && $locked->isExpired());
+            ], true)
+                || ($locked->status === GptRecommendationStatus::PendingReview && $locked->isExpired())
+                || $isStuckPending;
 
             if (! $retryable) {
                 throw ValidationException::withMessages([
@@ -54,7 +63,19 @@ final class RetryGptRecommendation
                 ]);
             }
 
+            if ($isStuckPending) {
+                app(GptRecommendationTransition::class)->transitionLocked(
+                    $locked,
+                    GptRecommendationStatus::Failed,
+                    ['error_message' => 'Previous suggestion timed out before completing.'],
+                );
+            }
+
             $newRecommendation = $this->generate->handle($currentActor, $subject, $locked->purpose, $locked->id);
+            if ($newRecommendation->retry_of_id !== $locked->id) {
+                // Joined a request that was already under way; nothing was retried.
+                return $newRecommendation;
+            }
 
             $this->audit->handle(
                 $currentActor,
@@ -69,7 +90,7 @@ final class RetryGptRecommendation
                 ],
             );
             $this->metrics->handle($newRecommendation, 'retried', [
-                'status' => GptRecommendationStatus::Draft->value,
+                'status' => $newRecommendation->status->value,
             ]);
 
             return $newRecommendation;

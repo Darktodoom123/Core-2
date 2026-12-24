@@ -126,6 +126,9 @@ test.describe('Audit Trail & Report Export Pipeline E2E', () => {
     }) => {
         await page.goto('/operations/reports/exports');
         await expect(page.getByText('404')).not.toBeVisible();
-        await expect(page).toHaveURL(/section=exports/);
+        await expect(page).toHaveURL(/view=audit/);
+        await expect(
+            page.getByRole('region', { name: 'Your audit exports' }),
+        ).toBeVisible();
     });
 });

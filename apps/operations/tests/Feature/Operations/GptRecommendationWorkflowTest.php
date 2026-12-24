@@ -181,7 +181,7 @@ it('allows authorized dispatcher to accept valid GPT recommendation and record a
     ]);
 
     $this->actingAs($dispatcher)
-        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept")
+        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept", ['expected_version' => $job->fresh()->version])
         ->assertRedirect();
 
     $recommendation->refresh();
@@ -211,7 +211,7 @@ it('rejects acceptance of expired GPT recommendation after 15 minutes', function
     ]);
 
     $this->actingAs($dispatcher)
-        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept")
+        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept", ['expected_version' => $job->fresh()->version])
         ->assertSessionHasErrors('gpt');
 
     $recommendation->refresh();
@@ -237,7 +237,7 @@ it('rejects acceptance when dispatch context hash changes (stale revalidation)',
     ]);
 
     $this->actingAs($dispatcher)
-        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept")
+        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept", ['expected_version' => $job->fresh()->version])
         ->assertSessionHasErrors('gpt');
 
     $recommendation->refresh();
@@ -266,7 +266,7 @@ it('rejects acceptance when the dispatch version changes after recommendation ge
     $job->update(['version' => 2]);
 
     $this->actingAs($dispatcher)
-        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept")
+        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept", ['expected_version' => $job->fresh()->version])
         ->assertSessionHasErrors('gpt');
 
     expect($recommendation->fresh()->status->value)->toBe('stale');
@@ -346,7 +346,7 @@ it('prevents a second terminal GPT decision', function (): void {
         ->assertRedirect();
 
     $this->actingAs($dispatcher)
-        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept")
+        ->post("/operations/gpt-recommendations/{$recommendation->id}/accept", ['expected_version' => $job->fresh()->version])
         ->assertSessionHasErrors('gpt');
 
     expect($recommendation->fresh()->status->value)->toBe('rejected');
@@ -374,7 +374,8 @@ it('retries a terminal recommendation by creating a fresh recommendation and pre
     $this->actingAs($dispatcher)
         ->post("/operations/gpt-recommendations/{$original->id}/retry")
         ->assertRedirect()
-        ->assertSessionHas('flash.success');
+        ->assertSessionHas('flash.tone', 'success')
+        ->assertSessionHas('flash.message');
 
     $original->refresh();
     $newRecommendation = GptRecommendation::query()
@@ -484,7 +485,7 @@ it('records bounded generation metrics without provider context', function (): v
         'status' => 'draft',
     ]);
 
-    (new GenerateGptRecommendationJob($recommendation->id, $context['context']))->handle(
+    (new GenerateGptRecommendationJob($recommendation->id))->handle(
         app(OpenAiClientWrapper::class),
         app(RecordAuditEvent::class),
     );
@@ -527,7 +528,7 @@ it('does not resurrect a recommendation rejected while its generation job is pro
         ];
     });
 
-    (new GenerateGptRecommendationJob($recommendation->id, $context['context']))->handle(
+    (new GenerateGptRecommendationJob($recommendation->id))->handle(
         app(OpenAiClientWrapper::class),
         app(RecordAuditEvent::class),
     );

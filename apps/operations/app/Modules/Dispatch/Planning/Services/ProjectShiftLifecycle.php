@@ -31,12 +31,12 @@ final class ProjectShiftLifecycle
         return $this->change($actor, $job, $version, $reason, false);
     }
 
-    public function reopen(User $actor, DispatchJob $job, int $version, string $reason): DispatchJob
+    public function reopen(User $actor, DispatchJob $job, int $version, ?string $reason = null): DispatchJob
     {
         return $this->change($actor, $job, $version, $reason, true);
     }
 
-    private function change(User $actor, DispatchJob $job, int $version, string $reason, bool $reopen): DispatchJob
+    private function change(User $actor, DispatchJob $job, int $version, ?string $reason, bool $reopen): DispatchJob
     {
         Gate::forUser($actor)->authorize($reopen ? 'reopen' : 'cancel', $job);
 

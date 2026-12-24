@@ -4,6 +4,7 @@ namespace App\Modules\HoursOfService\Actions;
 
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Enums\StandbyReason;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Services\DutyLocationSnapshotService;
@@ -37,6 +38,7 @@ class StartOperatorShiftAction
         ?string $locationName = null,
         ?string $remarks = null,
         ?CarbonInterface $occurredAt = null,
+        ?StandbyReason $standbyReason = null,
     ): OperatorShift {
         return DB::transaction(function () use (
             $user,
@@ -51,6 +53,7 @@ class StartOperatorShiftAction
             $locationName,
             $remarks,
             $occurredAt,
+            $standbyReason,
         ): OperatorShift {
             $now = Carbon::now();
             $eventAt = DutyEventTime::resolve($occurredAt, $now);
@@ -128,13 +131,17 @@ class StartOperatorShiftAction
                 'remarks' => $remarks,
             ]);
 
+            $effectiveStandbyReason = $initialDutyStatus === DutyStatus::STANDBY ? $standbyReason : null;
+            $isBillable = $effectiveStandbyReason?->isDemurrageBillable() ?? false;
+
             $dutyLog = OperatorDutyLog::create([
                 'operator_shift_id' => $shift->id,
                 'user_id' => $user->id,
                 'operational_asset_id' => $operationalAssetId,
                 'dispatch_job_id' => $dispatchJobId,
                 'duty_status' => $initialDutyStatus,
-                'is_demurrage_billable' => false,
+                'standby_reason' => $effectiveStandbyReason,
+                'is_demurrage_billable' => $isBillable,
                 'started_at' => $eventAt,
                 'occurred_at' => $eventAt,
                 'accepted_at' => $now,

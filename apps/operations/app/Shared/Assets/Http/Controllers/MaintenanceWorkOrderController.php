@@ -6,14 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Shared\Assets\Contracts\PendingHandoverCanceller;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Data\AssetUsageSource;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Enums\MaintenanceWorkOrderStatus;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +32,8 @@ final class MaintenanceWorkOrderController extends Controller
         RecordAuditEvent $audit,
         OperationalAssetStatusGuard $statusGuard,
         IdempotentCommandService $idempotentCommandService,
+        UnitLinkReleaser $unitLinks,
+        PendingHandoverCanceller $handovers,
     ): Response {
         $isFleet = in_array($operationalAsset->kind, ['truck', 'vehicle'], true);
         Gate::authorize(($isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain)->value);
@@ -43,8 +48,8 @@ final class MaintenanceWorkOrderController extends Controller
 
         $commandId = $idempotentCommandService->resolveCommandId($request);
 
-        $execute = function () use ($request, $operationalAsset, $validated, $audit, $statusGuard): Response {
-            $work = DB::transaction(function () use ($request, $operationalAsset, $validated, $audit, $statusGuard): MaintenanceWorkOrder {
+        $execute = function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): Response {
+            $work = DB::transaction(function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): MaintenanceWorkOrder {
                 $asset = OperationalAsset::query()->withTrashed()->lockForUpdate()->findOrFail($operationalAsset->id);
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
                 Gate::forUser($request->user())->authorize(($isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain)->value);
@@ -58,6 +63,8 @@ final class MaintenanceWorkOrderController extends Controller
                     usageType: AssetUsageType::AssetStatusChange,
                     targetStatus: AssetStatus::UnderMaintenance,
                 ));
+                $unitLinks->forAsset((int) $asset->id, UnitLinkReleaseReason::SafetyLockout);
+                $handovers->cancelForAsset($asset->code);
                 $audit->handle($request->user(), $work, 'maintenance.opened', null, $work->toArray());
 
                 return $work;
@@ -103,6 +110,7 @@ final class MaintenanceWorkOrderController extends Controller
             'work_performed' => ['nullable', 'array'],
             'parts' => ['sometimes', 'array'],
             'remarks' => ['nullable', 'string', 'max:2000'],
+            'next_due_at' => ['nullable', 'date'],
         ]);
 
         $commandId = $idempotentCommandService->resolveCommandId($request);
@@ -163,6 +171,9 @@ final class MaintenanceWorkOrderController extends Controller
                 if (isset($validated['remarks'])) {
                     $updateData['remarks'] = $validated['remarks'];
                 }
+                if (isset($validated['next_due_at'])) {
+                    $updateData['next_due_at'] = $validated['next_due_at'];
+                }
 
                 $work->update($updateData);
 
@@ -176,7 +187,7 @@ final class MaintenanceWorkOrderController extends Controller
             }
 
             return back()->with('flash', [
-                'tone' => 'positive',
+                'tone' => 'success',
                 'message' => 'Maintenance repair completed.',
             ]);
         };
@@ -238,6 +249,7 @@ final class MaintenanceWorkOrderController extends Controller
                     AssetStatus::UnderInspection,
                     AssetStatus::UnderMaintenance,
                     AssetStatus::AwaitingParts,
+                    AssetStatus::Unavailable,
                 ], true);
                 if (! $asset->status->dispatchable() && ! $statusRecheckCanRestore) {
                     throw ValidationException::withMessages([
@@ -301,8 +313,6 @@ final class MaintenanceWorkOrderController extends Controller
                     $hasSubsequentDefect = $hasSubsequentLegacyDefect || $hasSubsequentDvirDefect;
                 }
 
-                $isManagerOverride = (bool) ($validated['managerial_override'] ?? false);
-
                 if (! $hasPassingInspection && ! $isManagerOverride) {
                     throw ValidationException::withMessages([
                         'inspection' => 'A passing post-repair verification completed after the repair is required before releasing a maintenance order.',
@@ -338,7 +348,8 @@ final class MaintenanceWorkOrderController extends Controller
 
                 $work->update($updateData);
 
-                if (! $asset->maintenanceWorkOrders()->where('dispatch_blocking', true)->whereNull('released_at')->exists() && ! $hasSubsequentDefect) {
+                // Any subsequent defect without managerial override has already been rejected above.
+                if (! $asset->maintenanceWorkOrders()->where('dispatch_blocking', true)->whereNull('released_at')->exists()) {
                     $statusGuard->transition($asset, AssetStatus::ReadyForService, new AssetUsageRequest(
                         assetId: (int) $asset->id,
                         usageType: AssetUsageType::AssetStatusChange,

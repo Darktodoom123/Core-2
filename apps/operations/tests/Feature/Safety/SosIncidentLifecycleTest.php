@@ -428,3 +428,90 @@ it('reorders company emergency contacts, writes an audit event, blocks non-admin
         ->count();
     expect($auditCount)->toBe(1);
 });
+
+it('allows up to 5 minutes of forward device clock skew on device_activated_at and rejects beyond 5 minutes', function (): void {
+    $worker = safetyUser(RoleName::CraneOperator, 'Clock skew worker');
+
+    triggerSafety($worker, [
+        'device_activated_at' => now()->addMinutes(6)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['device_activated_at']);
+
+    triggerSafety($worker, [
+        'device_activated_at' => now()->addMinutes(3)->toIso8601String(),
+    ])->assertCreated();
+});
+
+it('allows updating worker_note on an active unclassified incident while preserving category and operational_asset_id', function (): void {
+    Event::fake([SosIncidentChanged::class]);
+    $dispatcher = safetyUser(RoleName::OperationsManager);
+    $worker = safetyUser(RoleName::CraneOperator);
+    $assignment = safetyAssignment($worker, $dispatcher, 'SOS-DSP-UNCLASSIFIED-NOTE');
+    $assetId = DB::table('operational_assets')->insertGetId([
+        'code' => 'SOS-ASSET-NOTE-001', 'name' => 'Synthetic crane asset', 'kind' => 'crane', 'status' => 'available',
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $assignment['job']->id,
+        'operational_asset_id' => $assetId,
+        'assignment_type' => 'crane',
+        'assigned_by' => $dispatcher->id,
+        'active_from' => now()->subMinute(),
+    ]);
+
+    $token = $worker->createToken('Synthetic SOS note device')->plainTextToken;
+    triggerSafety($worker, [
+        'dispatch_job_id' => $assignment['job']->id,
+        'operational_asset_id' => $assetId,
+    ], $token)->assertCreated();
+
+    $incident = SosIncident::query()->sole();
+    expect($incident->category->value)->toBe('unclassified')
+        ->and($incident->operational_asset_id)->toBe($assetId);
+
+    test()->withToken($token)->patchJson("/api/v1/sos-incidents/{$incident->id}/classification", [
+        'category' => 'unclassified',
+        'worker_note' => 'Hazard near east outrigger pad',
+    ])->assertOk()
+        ->assertJsonPath('data.category', 'unclassified')
+        ->assertJsonPath('data.worker_note', 'Hazard near east outrigger pad')
+        ->assertJsonPath('data.asset.id', $assetId);
+
+    $incident->refresh();
+    expect($incident->category->value)->toBe('unclassified')
+        ->and($incident->operational_asset_id)->toBe($assetId)
+        ->and($incident->worker_note)->toBe('Hazard near east outrigger pad');
+
+    Event::assertDispatched(SosIncidentChanged::class, function (SosIncidentChanged $event) use ($incident): bool {
+        return $event->incident->id === $incident->id && $event->action === 'classified';
+    });
+
+    expect(DB::table('audit_events')->where('action', 'safety.sos_classified')->where('subject_id', $incident->id)->count())->toBe(1);
+});
+
+it('rejects downgrading an already-classified incident back to unclassified and rejects blank worker_note', function (): void {
+    $worker = safetyUser(RoleName::CraneOperator);
+    $token = $worker->createToken('Synthetic SOS validation device')->plainTextToken;
+    triggerSafety($worker, [], $token)->assertCreated();
+    $incident = SosIncident::query()->sole();
+
+    test()->withToken($token)->patchJson("/api/v1/sos-incidents/{$incident->id}/classification", [
+        'category' => 'unclassified',
+        'worker_note' => '   ',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['worker_note']);
+
+    test()->withToken($token)->patchJson("/api/v1/sos-incidents/{$incident->id}/classification", [
+        'category' => 'site_accident',
+        'worker_note' => 'Initial classification',
+    ])->assertOk()
+        ->assertJsonPath('data.category', 'site_accident');
+
+    test()->withToken($token)->patchJson("/api/v1/sos-incidents/{$incident->id}/classification", [
+        'category' => 'unclassified',
+        'worker_note' => 'Trying to downgrade',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['category']);
+
+    expect($incident->fresh()->category->value)->toBe('site_accident');
+});

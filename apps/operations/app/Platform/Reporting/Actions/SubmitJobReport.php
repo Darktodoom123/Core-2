@@ -2,6 +2,7 @@
 
 namespace App\Platform\Reporting\Actions;
 
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Attachments\Actions\UploadAttachmentAction;
 use App\Platform\Audit\Actions\RecordAuditEvent;
@@ -11,10 +12,12 @@ use App\Platform\Notifications\DispatchCompletionNotification;
 use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
 use App\Platform\Reporting\Data\JobReportSaveResult;
 use App\Platform\Reporting\Models\JobReport;
+use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Saves a job's one completion record: what the crew did, the ending meter
@@ -61,6 +64,11 @@ class SubmitJobReport
         $result = DB::transaction(function () use ($author, $data, $recordedAt): JobReportSaveResult {
             // Locking the job serializes saves, so a job never gets two records.
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($data['dispatch_job_id']);
+            if (! in_array($job->status, [DispatchStatus::Working, DispatchStatus::Completed], true)) {
+                throw ValidationException::withMessages([
+                    'dispatch_job_id' => 'Completion records can only be submitted while a dispatch is working or completed.',
+                ]);
+            }
             $report = JobReport::query()->where('dispatch_job_id', $job->id)->first();
 
             if ($report !== null && $report->recorded_at !== null && $recordedAt->lt($report->recorded_at)) {
@@ -149,15 +157,52 @@ class SubmitJobReport
      */
     private function applyEndingMeter(User $author, DispatchJob $job, JobReport $report): void
     {
-        if ($report->ending_meter_value === null) {
+        if ($report->ending_meter_value === null || $report->meter_type === 'none') {
             return;
         }
 
-        $reading = (float) $report->ending_meter_value;
-        $assignments = $job->assetAssignments()->whereNull('active_until')->with('asset')->get();
+        $assetIds = $job->assetAssignments()
+            ->whereNull('active_until')
+            ->pluck('operational_asset_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
 
-        foreach ($assignments as $assignment) {
-            $asset = $assignment->asset;
+        if ($assetIds === []) {
+            return;
+        }
+
+        $assets = OperationalAsset::query()
+            ->whereIn('id', $assetIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $reportFamily = $this->meterFamily($report->meter_type);
+        if ($reportFamily === null) {
+            $distinctAssetFamilies = $assets
+                ->map(fn (OperationalAsset $asset): ?string => $this->meterFamily($asset->meter_type))
+                ->filter()
+                ->unique();
+            if ($distinctAssetFamilies->count() > 1) {
+                return;
+            }
+        }
+
+        $reading = (float) $report->ending_meter_value;
+
+        foreach ($assets as $asset) {
+            if ($asset->meter_type === 'none') {
+                continue;
+            }
+
+            $assetFamily = $this->meterFamily($asset->meter_type);
+            if ($reportFamily !== null && $assetFamily !== null && $assetFamily !== $reportFamily) {
+                continue;
+            }
+
             $current = $asset->meter_value === null ? null : (float) $asset->meter_value;
 
             if ($current !== null && $reading < $current) {
@@ -181,6 +226,15 @@ class SubmitJobReport
                 );
             }
         }
+    }
+
+    private function meterFamily(?string $meterType): ?string
+    {
+        return match ($meterType) {
+            'odometer_km', 'odometer' => 'distance',
+            'engine_hours', 'hour_meter' => 'hours',
+            default => null,
+        };
     }
 
     private function notifyManagers(JobReport $report): void

@@ -18,6 +18,7 @@ final readonly class AssetUsageRequest
         public ?AssetUsageSource $source = null,
         /** @var array<int, int> */
         public array $excludedAssignmentIds = [],
+        public bool $requireActivationClearance = false,
     ) {
         if ($this->assetId < 1) {
             throw new InvalidArgumentException('An asset ID must be positive.');
@@ -54,7 +55,16 @@ final readonly class AssetUsageRequest
         ?CarbonImmutable $windowEnd,
         ?AssetUsageSource $source = null,
         array $excludedAssignmentIds = [],
+        bool $requireActivationClearance = false,
     ): self {
-        return new self($assetId, $usageType, $windowStart, $windowEnd, source: $source, excludedAssignmentIds: $excludedAssignmentIds);
+        return new self(
+            $assetId,
+            $usageType,
+            $windowStart,
+            $windowEnd,
+            source: $source,
+            excludedAssignmentIds: $excludedAssignmentIds,
+            requireActivationClearance: $requireActivationClearance,
+        );
     }
 }

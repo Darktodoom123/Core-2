@@ -5,6 +5,7 @@ namespace App\Platform\Workspace\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -173,13 +174,15 @@ final class WorkspaceSearchController extends Controller
             return [];
         }
 
-        $peopleUrl = $canUsersManage ? '/operations?view=users' : '/operations?view=assign';
+        $peopleBaseUrl = $canUsersManage ? '/operations?view=users&user_search=' : '/operations?view=assign&operator_search=';
 
         return array_values(User::query()
             ->select(['id', 'name'])
             ->with('roles:id,name')
             ->when(! $canUsersManage, static function (Builder $query): void {
-                $query->where('is_active', true)->whereNull('suspended_at');
+                $query->where('is_active', true)
+                    ->whereNull('suspended_at')
+                    ->whereHas('roles', static fn (Builder $roles) => $roles->where('name', RoleName::CraneOperator->value));
             })
             ->where(function (Builder $query) use ($pattern): void {
                 $query->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
@@ -194,7 +197,7 @@ final class WorkspaceSearchController extends Controller
                 'id' => (int) $person->getKey(),
                 'name' => $person->name,
                 'role_label' => $person->operationalRole()?->label() ?? 'Staff',
-                'url' => $peopleUrl,
+                'url' => $peopleBaseUrl.urlencode($person->name),
             ])
             ->all());
     }

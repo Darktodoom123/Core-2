@@ -21,9 +21,14 @@ final class BlockerResolutionContextBuilder
 {
     private const PLANNING_STATUSES = [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled];
 
+    private const MAX_OPTIONS = 3;
+
     private const LIVE_STATUSES = [DispatchStatus::Dispatched, DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working];
 
-    public function __construct(private readonly DispatchResourceEligibility $eligibility) {}
+    public function __construct(
+        private readonly DispatchResourceEligibility $eligibility,
+        private readonly EligibleDispatchResources $resources,
+    ) {}
 
     /**
      * @return array{context: array<string, mixed>, context_hash: string, automation_hash: string, input_references: array{user_ids: list<int>, asset_ids: list<int>}, prompt_summary: string}|null
@@ -149,7 +154,7 @@ final class BlockerResolutionContextBuilder
 
         $options = $blocker['resource_kind'] === 'personnel'
             ? $this->personnelOptions($job, $blocker['assignment_type'], array_values($personnel->pluck('user_id')->map(fn ($id) => (int) $id)->all()))
-            : $this->assetOptions($job, $blocker['assignment_type'], $blocker['replace_assignment_id'], array_values($assets->pluck('operational_asset_id')->map(fn ($id) => (int) $id)->all()));
+            : $this->assetOptions($job, $blocker['assignment_type'], array_values($assets->pluck('operational_asset_id')->map(fn ($id) => (int) $id)->all()));
 
         $context = [
             'purpose' => 'dispatch_blocker_resolution',
@@ -205,10 +210,10 @@ final class BlockerResolutionContextBuilder
      */
     private function personnelOptions(DispatchJob $job, string $assignmentType, array $assignedIds): array
     {
+        $rank = static fn (array $option): int => $option['evidence']['availability'] === 'available' ? 0 : 1;
         $options = [];
-        User::query()->where('is_active', true)->whereNull('suspended_at')
-            ->with(['roles:id,name', 'personnelProfile', 'personnelCredentials', 'dispatchAssignments.job'])
-            ->chunkById(100, function ($users) use (&$options, $job, $assignmentType, $assignedIds): bool {
+        $this->resources->crewQuery($job)
+            ->chunkById(100, function ($users) use (&$options, $rank, $job, $assignmentType, $assignedIds): void {
                 foreach ($users as $user) {
                     if (in_array((int) $user->id, $assignedIds, true)) {
                         continue;
@@ -218,7 +223,7 @@ final class BlockerResolutionContextBuilder
                         continue;
                     }
                     $options[] = [
-                        'id' => count($options) + 1,
+                        'id' => 0,
                         'candidate_id' => (int) $user->id,
                         'resource_kind' => 'personnel',
                         'assignment_type' => $assignmentType,
@@ -228,12 +233,8 @@ final class BlockerResolutionContextBuilder
                             'schedule_conflicts' => 0,
                         ],
                     ];
-                    if (count($options) === 3) {
-                        return false;
-                    }
                 }
-
-                return true;
+                $options = $this->bestOptions($options, $rank);
             });
 
         return $options;
@@ -242,43 +243,59 @@ final class BlockerResolutionContextBuilder
     /** @param list<int> $assignedIds
      * @return list<array<string, mixed>>
      */
-    private function assetOptions(DispatchJob $job, string $assignmentType, ?int $replaceAssignmentId, array $assignedIds): array
+    private function assetOptions(DispatchJob $job, string $assignmentType, array $assignedIds): array
     {
+        $rank = static fn (array $option): int => count($option['evidence']['activation_constraints']);
         $options = [];
         OperationalAsset::query()->where(function ($query) use ($assignmentType): void {
             $query->where('kind', $assignmentType);
             if ($assignmentType === 'crane') {
                 $query->orWhere('kind', 'mobile_crane');
             }
-        })->with(['maintenanceWorkOrders', 'inspections'])
-            ->chunkById(100, function ($assets) use (&$options, $job, $assignmentType, $replaceAssignmentId, $assignedIds): bool {
+        })
+            ->chunkById(100, function ($assets) use (&$options, $rank, $job, $assignmentType, $assignedIds): void {
+                $assessments = $this->resources->assessAssets($assets, $job);
                 foreach ($assets as $asset) {
                     if (in_array((int) $asset->id, $assignedIds, true)) {
                         continue;
                     }
-                    $assessment = $this->eligibility->asset($asset, $assignmentType, $job, $replaceAssignmentId === null ? [] : [$replaceAssignmentId]);
+                    $assessment = $assessments[(int) $asset->id];
                     if (! $assessment['eligible']) {
                         continue;
                     }
                     $options[] = [
-                        'id' => count($options) + 1,
+                        'id' => 0,
                         'candidate_id' => (int) $asset->id,
                         'resource_kind' => 'asset',
                         'assignment_type' => $assignmentType,
                         'evidence' => [
-                            'readiness' => $assessment['readiness']['value'],
+                            'readiness' => $assessment['readiness'],
                             'schedule_conflicts' => 0,
                             'activation_constraints' => $assessment['activation_constraints'],
                         ],
                     ];
-                    if (count($options) === 3) {
-                        return false;
-                    }
                 }
-
-                return true;
+                $options = $this->bestOptions($options, $rank);
             });
 
         return $options;
+    }
+
+    /**
+     * Keeps the options with the strongest recorded evidence (lowest rank), then the lowest record id.
+     *
+     * @param  list<array<string, mixed>>  $options
+     * @param  callable(array<string, mixed>): int  $rank
+     * @return list<array<string, mixed>>
+     */
+    private function bestOptions(array $options, callable $rank): array
+    {
+        usort($options, static fn (array $left, array $right): int => [$rank($left), $left['candidate_id']] <=> [$rank($right), $right['candidate_id']]);
+
+        return array_map(
+            static fn (array $option, int $index): array => [...$option, 'id' => $index + 1],
+            $best = array_slice($options, 0, self::MAX_OPTIONS),
+            array_keys($best),
+        );
     }
 }

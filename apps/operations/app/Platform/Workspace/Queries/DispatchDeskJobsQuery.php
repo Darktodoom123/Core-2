@@ -20,7 +20,7 @@ final class DispatchDeskJobsQuery
     private const array EXECUTION = ['dispatched', 'accepted', 'en_route', 'arrived', 'working'];
 
     /**
-     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, needs_assignment?: bool}  $filters
+     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, delayed?: bool, stage?: string|null, outcome?: string|null, needs_assignment?: bool}  $filters
      * @return LengthAwarePaginator<int, DispatchJob>
      */
     public function paginate(User $user, array $filters): LengthAwarePaginator
@@ -52,7 +52,7 @@ final class DispatchDeskJobsQuery
     }
 
     /**
-     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, needs_assignment?: bool}  $filters
+     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, delayed?: bool, stage?: string|null, outcome?: string|null, needs_assignment?: bool}  $filters
      */
     public function attentionCount(User $user, array $filters): int
     {
@@ -61,13 +61,15 @@ final class DispatchDeskJobsQuery
         }
 
         $filters['attention'] = true;
+        $filters['delayed'] = false;
+        $filters['stage'] = null;
         $filters['needs_assignment'] = false;
 
         return $this->query($user, $filters)->count();
     }
 
     /**
-     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, needs_assignment?: bool}  $filters
+     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, delayed?: bool, stage?: string|null, outcome?: string|null, needs_assignment?: bool}  $filters
      */
     public function needsAssignmentCount(User $user, array $filters): int
     {
@@ -76,12 +78,47 @@ final class DispatchDeskJobsQuery
         }
 
         $filters['attention'] = false;
+        $filters['delayed'] = false;
+        $filters['stage'] = null;
         $filters['needs_assignment'] = true;
 
         return $this->query($user, $filters)->count();
     }
 
-    /** @param array{view: string, q?: string|null, page?: int|string, source?: string, ends_after?: string|null, starts_before?: string|null, attention?: bool, needs_assignment?: bool} $filters
+    /**
+     * Unpaginated server-side counts for In progress stage chips so counts stay
+     * accurate across >25 jobs and remain visible when a single stage chip is active.
+     *
+     * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, delayed?: bool, stage?: string|null, outcome?: string|null, needs_assignment?: bool}  $filters
+     * @return array{dispatched: int, en_route: int, arrived: int, working: int}
+     */
+    public function stageCounts(User $user, array $filters): array
+    {
+        if ($filters['view'] !== 'in-progress') {
+            return [
+                'dispatched' => 0,
+                'en_route' => 0,
+                'arrived' => 0,
+                'working' => 0,
+            ];
+        }
+
+        $filters['stage'] = null;
+        $rows = $this->query($user, $filters)
+            ->reorder()
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+
+        return [
+            'dispatched' => (int) ($rows['dispatched'] ?? 0) + (int) ($rows['accepted'] ?? 0),
+            'en_route' => (int) ($rows['en_route'] ?? 0),
+            'arrived' => (int) ($rows['arrived'] ?? 0),
+            'working' => (int) ($rows['working'] ?? 0),
+        ];
+    }
+
+    /** @param array{view: string, q?: string|null, page?: int|string, source?: string, ends_after?: string|null, starts_before?: string|null, attention?: bool, delayed?: bool, stage?: string|null, outcome?: string|null, needs_assignment?: bool} $filters
      * @return Builder<DispatchJob>
      */
     private function query(User $user, array $filters): Builder
@@ -92,7 +129,7 @@ final class DispatchDeskJobsQuery
                 ->when(! $canViewAllAssignments, fn ($assignment) => $assignment->where('user_id', $user->id))
                 ->with('user:id,name'),
             'assetAssignments' => fn ($assignment) => $assignment->whereNull('active_until')->with('asset:id,code,name'),
-            'source', 'serviceRequest:id,reference', 'canonicalHandoff',
+            'source', 'serviceRequest' => fn ($query) => $query->select(['id', 'reference', 'status'])->withCount('dispatchJobs'), 'canonicalHandoff',
             'latestDelay.reporter:id,name', 'latestDelay.operationalAsset:id,code,name',
         ])->whereIn('status', match ($filters['view']) {
             'history' => ['completed', 'cancelled'],
@@ -115,6 +152,24 @@ final class DispatchDeskJobsQuery
 
         if (($filters['attention'] ?? false) && $filters['view'] !== 'history') {
             $this->filterAttention($query, $user);
+        }
+
+        if (($filters['delayed'] ?? false) && $filters['view'] === 'in-progress') {
+            $query->whereHas('delays');
+        }
+
+        $stage = $filters['stage'] ?? null;
+        if ($filters['view'] === 'in-progress' && is_string($stage) && $stage !== '') {
+            if ($stage === 'dispatched') {
+                $query->whereIn('status', ['dispatched', 'accepted']);
+            } else {
+                $query->where('status', $stage);
+            }
+        }
+
+        $outcome = $filters['outcome'] ?? 'all';
+        if ($filters['view'] === 'history' && in_array($outcome, ['completed', 'cancelled'], true)) {
+            $query->where('status', $outcome);
         }
 
         if (($filters['needs_assignment'] ?? false) && $filters['view'] === 'schedule') {

@@ -2,12 +2,14 @@
 
 namespace App\Platform\Reporting\Exports;
 
+use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportType;
+use App\Shared\Assets\Models\OperationalAsset;
 use Generator;
 
 final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDataset
@@ -79,6 +81,7 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
 
             $asset = $log->request->asset;
             $job = $log->request->job;
+            $fallbackAssetDisplayUnit = $this->displayAssetBurnRateUnit($asset?->burn_rate_unit);
 
             yield [
                 $log->id,
@@ -92,9 +95,9 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
                 $log->variance_litres ?? '0.00',
                 $log->variance_percentage !== null ? $log->variance_percentage.'%' : '0.00%',
                 $log->total_cost,
-                $log->effective_burn_rate ?? 'N/A',
-                $log->burn_rate_unit ?? 'N/A',
-                $asset !== null && $asset->baseline_burn_rate !== null ? (string) $asset->baseline_burn_rate : 'N/A',
+                $log->displayBurnRate() ?? 'N/A',
+                $log->displayBurnRateUnit() ?? $fallbackAssetDisplayUnit ?? 'N/A',
+                $this->displayBaselineBurnRate($asset),
                 $log->is_anomaly ? 'YES' : 'NO',
                 $log->anomaly_reason ?? 'None',
                 $log->fuel_station ?? 'N/A',
@@ -109,5 +112,40 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
                 $log->receiptState()->label(),
             ];
         }
+    }
+
+    private function displayAssetBurnRateUnit(?string $unit): ?string
+    {
+        if ($unit === null || trim($unit) === '') {
+            return null;
+        }
+
+        if (strcasecmp($unit, FuelBurnRateUnit::LitresPerKm->value) === 0) {
+            return FuelBurnRateUnit::KmPerLitre->value;
+        }
+
+        if (strcasecmp($unit, FuelBurnRateUnit::KmPerLitre->value) === 0) {
+            return FuelBurnRateUnit::KmPerLitre->value;
+        }
+
+        if (strcasecmp($unit, FuelBurnRateUnit::LitresPerHour->value) === 0) {
+            return FuelBurnRateUnit::LitresPerHour->value;
+        }
+
+        return $unit;
+    }
+
+    private function displayBaselineBurnRate(?OperationalAsset $asset): string
+    {
+        if ($asset === null || $asset->baseline_burn_rate === null) {
+            return 'N/A';
+        }
+
+        $baseline = (float) $asset->baseline_burn_rate;
+        if (strcasecmp((string) $asset->burn_rate_unit, FuelBurnRateUnit::LitresPerKm->value) === 0) {
+            return $baseline > 0.0 ? number_format(1.0 / $baseline, 2, '.', '') : 'N/A';
+        }
+
+        return number_format($baseline, 2, '.', '');
     }
 }

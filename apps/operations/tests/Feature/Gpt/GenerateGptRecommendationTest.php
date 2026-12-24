@@ -9,8 +9,13 @@ use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Gpt\Services\BoundedContextBuilder;
 use App\Platform\Gpt\Services\OpenAiClientWrapper;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Identity\Models\PersonnelCredential;
+use App\Platform\Identity\Models\PersonnelProfile;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 
@@ -49,6 +54,44 @@ function gptDispatchJob(User $creator): DispatchJob
     ]);
 }
 
+function gptEligibleOperator(string $name): User
+{
+    $user = gptUser(RoleName::CraneOperator);
+    $user->update(['name' => $name]);
+    PersonnelProfile::query()->create(['user_id' => $user->id, 'availability_status' => 'available']);
+    foreach (['driver_license', 'operator_certification'] as $kind) {
+        PersonnelCredential::query()->create([
+            'user_id' => $user->id, 'kind' => $kind, 'credential_number' => $kind.'-'.$user->id,
+            'credential_type' => 'Professional', 'status' => 'active',
+            'issued_at' => now()->subYear(), 'expires_at' => now()->addYear(),
+        ]);
+    }
+
+    return $user;
+}
+
+function gptEligibleAsset(User $technician, string $code, string $kind): OperationalAsset
+{
+    $asset = OperationalAsset::query()->create(['code' => $code, 'name' => 'Asset '.$code, 'kind' => $kind, 'status' => AssetStatus::Available]);
+    $asset->inspections()->create(['technician_id' => $technician->id, 'type' => 'daily_safety', 'result' => 'passed', 'checklist' => [], 'completed_at' => now()->subDay()]);
+
+    return $asset;
+}
+
+/** Runs the worker on a new draft and returns the stored outcome. */
+function runGptDraft(User $requester, DispatchJob $job): GptRecommendation
+{
+    $draft = GptRecommendation::query()->create([
+        'subject_type' => $job->getMorphClass(), 'subject_id' => $job->id, 'requested_by' => $requester->id,
+        'purpose' => 'dispatch_assignment', 'context_hash' => 'draft-hash',
+        'input_references' => ['user_ids' => [], 'asset_ids' => []],
+        'recommendation' => [], 'model' => 'gpt-6-luna', 'status' => 'draft',
+    ]);
+    app()->call([new GenerateGptRecommendationJob($draft->id), 'handle']);
+
+    return $draft->fresh();
+}
+
 test('authorized dispatcher can initiate async gpt recommendation request', function (): void {
     Queue::fake();
 
@@ -62,7 +105,8 @@ test('authorized dispatcher can initiate async gpt recommendation request', func
     ]);
 
     $response->assertRedirect();
-    $response->assertSessionHas('flash.success');
+    $response->assertSessionHas('flash.tone', 'success')
+        ->assertSessionHas('flash.message');
 
     $this->assertDatabaseHas('gpt_recommendations', [
         'subject_type' => (new DispatchJob)->getMorphClass(),
@@ -94,57 +138,26 @@ test('bounded AI context presents the scheduled window in Philippine local time'
 test('extra AI crew is marked optional and unverified clock advice is rejected', function (): void {
     $manager = gptUser(RoleName::OperationsManager);
     $job = gptDispatchJob($manager);
-    $context = [
-        'job' => [
-            'id' => $job->id,
-            'version' => $job->version,
-            'schedule_timezone' => 'Asia/Manila',
-            'scheduled_start' => '2026-09-30T16:00:00+08:00',
-            'scheduled_end' => '2026-09-30T20:00:00+08:00',
-            'resource_requirements' => ['personnel' => ['crane_operator' => 1], 'assets' => ['crane' => 1]],
-            'assigned_personnel' => [],
-            'assigned_assets' => [],
-        ],
-        'personnel_candidates' => [
-            ['user_id' => 101, 'name' => 'Operator One', 'role' => 'crane_operator', 'assignment_type' => 'crane_operator', 'eligible' => true],
-            ['user_id' => 102, 'name' => 'Operator Two', 'role' => 'crane_operator', 'assignment_type' => 'crane_operator', 'eligible' => true],
-        ],
-        'asset_candidates' => [
-            ['asset_id' => 201, 'code' => 'CR-201', 'name' => 'Test crane', 'kind' => 'crane', 'eligible' => true],
-        ],
-    ];
+    $job->update(['resource_requirements' => ['personnel' => ['crane_operator' => 1], 'assets' => ['crane' => 1]]]);
+    [$first, $second] = [gptEligibleOperator('Operator One'), gptEligibleOperator('Operator Two')];
+    $crane = gptEligibleAsset($manager, 'CR-201', 'crane');
     $payload = [
         'summary' => 'Use the selected resources during the planned window.',
-        'proposed_personnel' => [['user_id' => 101], ['user_id' => 102]],
-        'proposed_assets' => [['operational_asset_id' => 201]],
+        'proposed_personnel' => [['user_id' => $first->id, 'assignment_type' => 'crane_operator'], ['user_id' => $second->id, 'assignment_type' => 'crane_operator']],
+        'proposed_assets' => [['operational_asset_id' => $crane->id]],
         'reasons' => ['Candidates are available.'],
         'assumptions' => ['Confirm site readiness.'],
     ];
 
-    $makeRecommendation = static fn () => GptRecommendation::query()->create([
-        'subject_type' => $job->getMorphClass(),
-        'subject_id' => $job->id,
-        'requested_by' => $manager->id,
-        'purpose' => 'dispatch_assignment',
-        'context_hash' => 'quality-test',
-        'input_references' => ['user_ids' => [101, 102], 'asset_ids' => [201]],
-        'recommendation' => [],
-        'model' => 'gpt-6-luna',
-        'status' => 'draft',
-    ]);
-
     OpenAiClientWrapper::fake(['recommendation' => $payload]);
-    $valid = $makeRecommendation();
-    (new GenerateGptRecommendationJob($valid->id, $context))->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
-    expect($valid->fresh()->status->value)->toBe('pending_review')
-        ->and($valid->fresh()->recommendation['proposed_personnel'][0]['optional'])->toBeFalse()
-        ->and($valid->fresh()->recommendation['proposed_personnel'][1]['optional'])->toBeTrue()
-        ->and($valid->fresh()->recommendation['proposed_assets'][0]['optional'])->toBeFalse();
+    $valid = runGptDraft($manager, $job);
+    expect($valid->status->value)->toBe('pending_review')
+        ->and($valid->recommendation['proposed_personnel'][0]['optional'])->toBeFalse()
+        ->and($valid->recommendation['proposed_personnel'][1]['optional'])->toBeTrue()
+        ->and($valid->recommendation['proposed_assets'][0]['optional'])->toBeFalse();
 
-    OpenAiClientWrapper::fake(['recommendation' => [...$payload, 'summary' => 'Start at 08:00.']]);
-    $invalid = $makeRecommendation();
-    (new GenerateGptRecommendationJob($invalid->id, $context))->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
-    expect($invalid->fresh()->status->value)->toBe('failed');
+    OpenAiClientWrapper::fake(['recommendation' => [...$payload, 'summary' => 'Start at 05:00.']]);
+    expect(runGptDraft($manager, $job)->status->value)->toBe('failed');
 });
 
 test('unauthorized user cannot request gpt recommendation', function (): void {
@@ -177,7 +190,7 @@ test('async job processes context redaction and generates structured recommendat
         'prompt_summary' => 'Dispatch test prompt',
     ]);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
     $jobHandler->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
 
     $recommendation->refresh();
@@ -219,7 +232,7 @@ test('failed recommendation retains reported token usage and cost for governance
         'error_message' => 'The estimated GPT cost exceeds the configured ceiling.',
     ]);
 
-    (new GenerateGptRecommendationJob($recommendation->id, ['job' => ['id' => $job->id]]))->handle(
+    (new GenerateGptRecommendationJob($recommendation->id))->handle(
         app(OpenAiClientWrapper::class),
         app(RecordAuditEvent::class),
     );
@@ -240,48 +253,21 @@ test('failed recommendation retains reported token usage and cost for governance
 test('worker rejects ineligible or unknown proposed resources before review', function (): void {
     $dispatcher = gptUser(RoleName::OperationsManager);
     $job = gptDispatchJob($dispatcher);
-    $context = [
-        'job' => ['id' => $job->id],
-        'personnel_candidates' => [
-            ['user_id' => 12, 'eligible' => false],
-            ['user_id' => 13, 'eligible' => true],
-        ],
-        'asset_candidates' => [
-            ['asset_id' => 21, 'eligible' => true],
-        ],
-    ];
+    $eligible = gptEligibleOperator('Available Operator');
+    $ineligible = gptEligibleOperator('Operator On Leave');
+    $ineligible->personnelProfile()->update(['availability_status' => 'on_leave']);
 
     foreach ([
-        ['proposed_personnel' => [['user_id' => 12]], 'proposed_assets' => []],
-        ['proposed_personnel' => [], 'proposed_assets' => [['operational_asset_id' => 22]]],
-        ['proposed_personnel' => [['user_id' => 13], ['user_id' => 13]], 'proposed_assets' => []],
+        ['proposed_personnel' => [['user_id' => $ineligible->id]], 'proposed_assets' => []],
+        ['proposed_personnel' => [], 'proposed_assets' => [['operational_asset_id' => 999]]],
+        ['proposed_personnel' => [['user_id' => $eligible->id], ['user_id' => $eligible->id]], 'proposed_assets' => []],
     ] as $proposal) {
-        $recommendation = GptRecommendation::query()->create([
-            'subject_type' => $job->getMorphClass(),
-            'subject_id' => $job->id,
-            'requested_by' => $dispatcher->id,
-            'purpose' => 'dispatch_assignment',
-            'context_hash' => 'invalid-candidate-hash',
-            'input_references' => ['user_ids' => [12, 13], 'asset_ids' => [21]],
-            'recommendation' => [],
-            'model' => 'gpt-6-luna',
-            'status' => 'draft',
-        ]);
         OpenAiClientWrapper::fake([
-            'recommendation' => array_merge($proposal, [
-                'summary' => 'Invalid proposal',
-                'reasons' => [],
-                'assumptions' => [],
-            ]),
+            'recommendation' => [...$proposal, 'summary' => 'Invalid proposal', 'reasons' => [], 'assumptions' => []],
             'cost_usd' => 0.0003,
         ]);
+        $recommendation = runGptDraft($dispatcher, $job);
 
-        (new GenerateGptRecommendationJob($recommendation->id, $context))->handle(
-            app(OpenAiClientWrapper::class),
-            app(RecordAuditEvent::class),
-        );
-
-        $recommendation->refresh();
         expect($recommendation->status->value)->toBe('failed')
             ->and($recommendation->recommendation)->toBe([])
             ->and((float) $recommendation->cost_usd)->toBe(0.0003);
@@ -295,7 +281,7 @@ test('provider output is redacted before recommendation persistence', function (
 
     OpenAiClientWrapper::fake([
         'recommendation' => [
-            'summary' => "Use {$job->title} at {$job->site}; contact jane@example.com 555-019-2831.",
+            'summary' => 'Use CR-201 at North Yard, Pier 4; contact jane@example.com 555-019-2831 or 0917 123 4567.',
             'proposed_personnel' => [],
             'proposed_assets' => [],
             'reasons' => ['Coordinates 14.5995, 120.9842 and token sk-live-secret-value.'],
@@ -315,7 +301,7 @@ test('provider output is redacted before recommendation persistence', function (
         'status' => 'draft',
     ]);
 
-    (new GenerateGptRecommendationJob($recommendation->id, $context['context']))->handle(
+    (new GenerateGptRecommendationJob($recommendation->id))->handle(
         app(OpenAiClientWrapper::class),
         app(RecordAuditEvent::class),
     );
@@ -324,80 +310,99 @@ test('provider output is redacted before recommendation persistence', function (
     $serialized = json_encode($recommendation->recommendation, JSON_THROW_ON_ERROR);
 
     expect($serialized)
-        ->not->toContain($job->title)
-        ->not->toContain($job->site)
+        // Ordinary words stay readable: only contact details, secrets and locations go.
+        ->toContain('CR-201 at North Yard, Pier 4')
+        ->not->toContain('0917 123 4567')
         ->not->toContain('jane@example.com')
         ->not->toContain('555-019-2831')
         ->not->toContain('14.5995, 120.9842')
         ->not->toContain('sk-live-secret-value');
 });
 
-test('async job hydrates personnel names and equipment codes and capacities from candidates before saving', function (): void {
+test('saved names codes and capacities come from Core 2 records, never from the model', function (): void {
     $dispatcher = gptUser(RoleName::OperationsManager);
     $job = gptDispatchJob($dispatcher);
+    $driver = gptEligibleOperator('Candidate Driver Bob');
+    $crane = gptEligibleAsset($dispatcher, 'CR-088', 'mobile_crane');
+    $crane->update(['name' => 'Grove GMK 5150', 'rated_capacity' => 150, 'capacity_unit' => 't']);
 
     OpenAiClientWrapper::fake([
         'recommendation' => [
             'summary' => 'Recommend candidate personnel and asset.',
             'proposed_personnel' => [
-                ['user_id' => 99, 'name' => 'Wrong person', 'role' => 'crane_operator', 'assignment_type' => 'crane_operator'],
+                ['user_id' => $driver->id, 'name' => 'Wrong person', 'role' => 'administrator', 'assignment_type' => 'driver'],
             ],
             'proposed_assets' => [
-                ['operational_asset_id' => 88, 'name' => 'Wrong asset', 'asset_code' => 'WRONG', 'capacity' => '1 t', 'assignment_type' => 'truck'],
+                ['operational_asset_id' => $crane->id, 'name' => 'Wrong asset', 'asset_code' => 'WRONG', 'capacity' => '1 t', 'assignment_type' => 'truck'],
             ],
             'reasons' => ['Matches criteria.'],
             'assumptions' => ['Normal conditions.'],
         ],
     ]);
 
+    $payload = runGptDraft($dispatcher, $job)->recommendation;
+
+    expect($payload['proposed_personnel'][0])->toMatchArray(['name' => 'Candidate Driver Bob', 'role' => 'crane_operator', 'assignment_type' => 'driver'])
+        ->and($payload['proposed_assets'][0])->toMatchArray(['name' => 'Grove GMK 5150', 'asset_code' => 'CR-088', 'capacity' => '150 t'])
+        ->and($payload['proposed_assets'][0]['assignment_type'])->toBeIn(['crane', 'mobile_crane']);
+});
+
+test('attempt 2 reclaims a processing recommendation row and transitions to pending review', function (): void {
+    $dispatcher = gptUser(RoleName::OperationsManager);
+    $job = gptDispatchJob($dispatcher);
+    $stuckAt = now()->subMinutes(5);
+
     $recommendation = GptRecommendation::query()->create([
         'subject_type' => $job->getMorphClass(),
         'subject_id' => $job->id,
         'requested_by' => $dispatcher->id,
         'purpose' => 'dispatch_assignment',
-        'context_hash' => 'dummy-hash',
-        'input_references' => ['user_ids' => [99], 'asset_ids' => [88]],
+        'context_hash' => 'reclaim-hash',
+        'input_references' => ['user_ids' => [], 'asset_ids' => []],
         'recommendation' => [],
-        'model' => 'gpt-5-mini',
-        'status' => 'draft',
-        'prompt_summary' => 'Hydration test prompt',
+        'model' => 'gpt-6-luna',
+        'status' => 'processing',
     ]);
+    $recommendation->forceFill(['updated_at' => $stuckAt])->saveQuietly();
 
-    $boundedContext = [
-        'job' => ['id' => $job->id],
-        'personnel_candidates' => [
-            [
-                'user_id' => 99,
-                'name' => 'Candidate Driver Bob',
-                'role' => 'driver',
-                'assignment_type' => 'driver',
-                'eligible' => true,
-            ],
-        ],
-        'asset_candidates' => [
-            [
-                'asset_id' => 88,
-                'code' => 'CR-088',
-                'name' => 'Grove GMK 5150',
-                'kind' => 'mobile_crane',
-                'rated_capacity' => 150,
-                'capacity_unit' => 't',
-                'eligible' => true,
-            ],
-        ],
-    ];
+    $queueJob = Mockery::mock(QueueJob::class);
+    $queueJob->shouldReceive('attempts')->andReturn(2);
 
-    $jobHandler = new GenerateGptRecommendationJob($recommendation->id, $boundedContext);
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
+    $jobHandler->setJob($queueJob);
     $jobHandler->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class));
 
     $recommendation->refresh();
-    $payload = $recommendation->recommendation;
+    expect($recommendation->status->value)->toBe('pending_review')
+        ->and($recommendation->updated_at->gt($stuckAt))->toBeTrue();
+});
 
-    expect($payload['proposed_personnel'][0]['name'])->toBe('Candidate Driver Bob')
-        ->and($payload['proposed_personnel'][0]['role'])->toBe('driver')
-        ->and($payload['proposed_personnel'][0]['assignment_type'])->toBe('driver')
-        ->and($payload['proposed_assets'][0]['name'])->toBe('Grove GMK 5150')
-        ->and($payload['proposed_assets'][0]['asset_code'])->toBe('CR-088')
-        ->and($payload['proposed_assets'][0]['capacity'])->toBe('150 t')
-        ->and($payload['proposed_assets'][0]['assignment_type'])->toBe('mobile_crane');
+test('terminal exception after claiming recommendation transitions processing row to failed', function (): void {
+    $dispatcher = gptUser(RoleName::OperationsManager);
+    $job = gptDispatchJob($dispatcher);
+
+    $recommendation = GptRecommendation::query()->create([
+        'subject_type' => $job->getMorphClass(),
+        'subject_id' => $job->id,
+        'requested_by' => $dispatcher->id,
+        'purpose' => 'dispatch_assignment',
+        'context_hash' => 'terminal-exception-hash',
+        'input_references' => ['user_ids' => [], 'asset_ids' => []],
+        'recommendation' => [],
+        'model' => 'gpt-6-luna',
+        'status' => 'processing',
+    ]);
+
+    OpenAiClientWrapper::fake(static fn (): never => throw new RuntimeException('Unexpected SDK failure'));
+
+    $queueJob = Mockery::mock(QueueJob::class);
+    $queueJob->shouldReceive('attempts')->andReturn(2);
+
+    $jobHandler = new GenerateGptRecommendationJob($recommendation->id);
+    $jobHandler->setJob($queueJob);
+
+    expect(fn () => $jobHandler->handle(app(OpenAiClientWrapper::class), app(RecordAuditEvent::class)))
+        ->toThrow(RuntimeException::class, 'Unexpected SDK failure');
+
+    expect($recommendation->fresh()->status->value)->toBe('failed');
 });

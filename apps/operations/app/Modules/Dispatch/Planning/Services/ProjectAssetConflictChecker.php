@@ -14,7 +14,7 @@ final class ProjectAssetConflictChecker implements AssetUsageConflictChecker
 {
     public function conflicts(AssetUsageRequest $request): iterable
     {
-        if ($request->usageType === AssetUsageType::AssetStatusChange) {
+        if (in_array($request->usageType, [AssetUsageType::AssetStatusChange, AssetUsageType::RentalReturn], true)) {
             return [];
         }
         $sourceType = $request->source?->aggregateType;

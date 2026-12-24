@@ -33,8 +33,8 @@ enum ReportExportStatus: string
     public function allowedTransitions(): array
     {
         return match ($this) {
-            self::Queued => [self::Processing, self::Expired],
-            self::Processing => [self::Completed, self::Failed, self::Expired],
+            self::Queued => [self::Processing, self::Failed, self::Expired],
+            self::Processing => [self::Queued, self::Completed, self::Failed, self::Expired],
             self::Completed => [self::Expired],
             self::Failed => [self::Queued, self::Expired],
             self::Expired => [],

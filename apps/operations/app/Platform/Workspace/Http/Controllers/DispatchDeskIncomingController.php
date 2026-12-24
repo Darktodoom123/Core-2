@@ -19,6 +19,7 @@ final class DispatchDeskIncomingController extends Controller
             $filters['focus_service_request_id'],
             $filters['type'],
             $filters['search'],
+            $filters['include_dispatched'],
         ));
     }
 }

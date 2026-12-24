@@ -3,6 +3,7 @@
 namespace App\Platform\Workspace\Queries;
 
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -109,14 +110,44 @@ final class WorkspaceAssetsQuery
         $pageNumber = max(1, (int) ($filters['page'] ?? 1));
 
         /** @var LengthAwarePaginator<int, OperationalAsset> $paginator */
-        $paginator = $query
+        $paginator = $this->withWorkspaceRelations($query)
+            ->orderBy('code')
+            ->orderBy('id')
+            ->paginate($perPage, ['*'], 'asset_page', $pageNumber);
+
+        return $paginator;
+    }
+
+    public function findVisibleById(User $user, int $id): ?OperationalAsset
+    {
+        if ($id <= 0 || ! Gate::forUser($user)->allows('viewAny', OperationalAsset::class)) {
+            return null;
+        }
+
+        /** @var OperationalAsset|null $asset */
+        $asset = $this->withWorkspaceRelations(
+            OperationalAsset::query()->visibleTo($user)->whereKey($id),
+        )->first();
+
+        return $asset;
+    }
+
+    /**
+     * @param  Builder<OperationalAsset>  $query
+     * @return Builder<OperationalAsset>
+     */
+    private function withWorkspaceRelations(Builder $query): Builder
+    {
+        $query = $query
             ->withCount([
                 'inspections as inspections_count',
                 'dvirInspections as dvir_inspections_count',
                 'maintenanceWorkOrders as maintenance_work_orders_count',
                 'documents as documents_count',
                 'maintenanceWorkOrders as blocking_work_orders_count' => fn ($q) => $q->where('dispatch_blocking', true)->whereNull('released_at'),
-            ])
+            ]);
+
+        return AssetPreventiveMaintenance::addLatestDueAtSelect($query)
             ->with([
                 'documents.latestAttachment',
                 'inspections' => fn ($q) => $q->with('technician:id,name')->latest('completed_at')->limit(10),
@@ -126,6 +157,7 @@ final class WorkspaceAssetsQuery
                 'activeOperatorShift.activeDutyLog.operationalAsset',
                 'activeOperatorShift.dutyLogs.operationalAsset',
                 'activeOperatorShift.operationalAsset',
+                'openUnitLink.user:id,name',
                 'openUnitLink.activeShift.user:id,name',
                 'openUnitLink.activeShift.activeDutyLog',
                 'openUnitLink.activeShift.activeDutyLog.operationalAsset',
@@ -136,12 +168,7 @@ final class WorkspaceAssetsQuery
                 'dvirInspections.checks',
                 'activeBlockingWorkOrder',
                 'latestStatusChange.actor:id,name',
-            ])
-            ->orderBy('code')
-            ->orderBy('id')
-            ->paginate($perPage, ['*'], 'asset_page', $pageNumber);
-
-        return $paginator;
+            ]);
     }
 
     /**
@@ -286,9 +313,26 @@ final class WorkspaceAssetsQuery
                         ->orWhereRaw("LOWER(subtype) NOT LIKE '%tower crane%'");
                 }),
             'heavy_equipment' => $query->where(function (Builder $q): void {
-                $q->whereRaw("LOWER(kind) LIKE '%equipment%'")
-                    ->orWhereRaw("LOWER(subtype) LIKE '%excavator%'")
-                    ->orWhereRaw("LOWER(subtype) LIKE '%loader%'");
+                $q->whereRaw("LOWER(COALESCE(kind, '')) LIKE '%equipment%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%equipment%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%excavator%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%excavator%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%loader%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%loader%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%forklift%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%forklift%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%manlift%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%manlift%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%backhoe%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%backhoe%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%dozer%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%dozer%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%grader%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%grader%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%skid_steer%'")
+                    ->orWhereRaw("LOWER(COALESCE(kind, '')) LIKE '%skid steer%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%skid_steer%'")
+                    ->orWhereRaw("LOWER(COALESCE(subtype, '')) LIKE '%skid steer%'");
             }),
             // Keep the legacy aliases valid for existing deep links and tests.
             'cranes' => $query->where(function (Builder $q): void {
@@ -302,11 +346,77 @@ final class WorkspaceAssetsQuery
                     ->orWhereRaw("LOWER(subtype) LIKE '%truck%'")
                     ->orWhereRaw("LOWER(subtype) LIKE '%trailer%'");
             }),
-            'available' => $query->whereIn('status', ['available', 'ready_for_service'])
+            'other' => $query->where(function (Builder $q): void {
+                foreach ([
+                    'tower_crane',
+                    'tower crane',
+                    'crane',
+                    'equipment',
+                    'excavator',
+                    'loader',
+                    'forklift',
+                    'manlift',
+                    'backhoe',
+                    'dozer',
+                    'grader',
+                    'skid_steer',
+                    'skid steer',
+                    'truck',
+                    'vehicle',
+                    'trailer',
+                ] as $term) {
+                    $q->whereRaw("LOWER(COALESCE(kind, '')) NOT LIKE ?", ['%'.$term.'%'])
+                        ->whereRaw("LOWER(COALESCE(subtype, '')) NOT LIKE ?", ['%'.$term.'%']);
+                }
+            }),
+            'available' => $query->whereIn('status', [AssetStatus::Available->value, AssetStatus::ReadyForService->value])
                 ->whereDoesntHave('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at')),
+            'working' => $query->whereIn('status', [
+                AssetStatus::Working->value,
+                AssetStatus::Assigned->value,
+            ]),
             'maintenance' => $query->where(function (Builder $q): void {
-                $q->whereIn('status', ['maintenance', 'out_of_service', 'under_maintenance'])
+                $q->whereIn('status', [
+                    AssetStatus::UnderMaintenance->value,
+                    AssetStatus::AwaitingParts->value,
+                ])
                     ->orWhereHas('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at'));
+            }),
+            'awaiting_parts' => $query->where('status', AssetStatus::AwaitingParts->value),
+            'inspection' => $query->where(function (Builder $q): void {
+                $q->where('status', AssetStatus::UnderInspection->value)
+                    ->orWhereDoesntHave('inspections', fn (Builder $i) => $i->whereNotNull('completed_at')->where('result', 'passed'))
+                    ->orWhereExists(function (QueryBuilder $sub): void {
+                        $sub->selectRaw('1')
+                            ->from('inspections as latest_insp')
+                            ->whereColumn('latest_insp.operational_asset_id', 'operational_assets.id')
+                            ->whereNotNull('latest_insp.completed_at')
+                            ->where('latest_insp.result', '!=', 'passed')
+                            ->whereNotExists(function (QueryBuilder $newer): void {
+                                $newer->selectRaw('1')
+                                    ->from('inspections as newer_insp')
+                                    ->whereColumn('newer_insp.operational_asset_id', 'operational_assets.id')
+                                    ->whereNotNull('newer_insp.completed_at')
+                                    ->whereColumn('newer_insp.completed_at', '>', 'latest_insp.completed_at');
+                            });
+                    })
+                    ->orWhereExists(function (QueryBuilder $sub): void {
+                        $sub->selectRaw('1')
+                            ->from('dvir_inspections as bad_dvir')
+                            ->whereColumn('bad_dvir.operational_asset_id', 'operational_assets.id')
+                            ->where(function (QueryBuilder $defect): void {
+                                $defect->where('bad_dvir.has_defects', true)
+                                    ->orWhere('bad_dvir.critical_defects_count', '>', 0);
+                            })
+                            ->whereNotExists(function (QueryBuilder $cleared): void {
+                                $cleared->selectRaw('1')
+                                    ->from('inspections as pass_insp')
+                                    ->whereColumn('pass_insp.operational_asset_id', 'operational_assets.id')
+                                    ->whereNotNull('pass_insp.completed_at')
+                                    ->where('pass_insp.result', 'passed')
+                                    ->whereColumn('pass_insp.completed_at', '>=', 'bad_dvir.completed_at');
+                            });
+                    });
             }),
             default => null,
         };

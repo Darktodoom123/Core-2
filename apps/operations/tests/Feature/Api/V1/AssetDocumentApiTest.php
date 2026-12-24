@@ -583,3 +583,58 @@ it('allows authorized user to download asset document attachment via web downloa
     $response->assertOk();
     expect($response->streamedContent())->toBe($fileContent);
 });
+
+it('rejects partial updates that violate expires_at >= issued_at against persisted dates', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    [$asset, $permit] = createAssetWithPermit('TRK-DATES-01');
+    $asset->update(['kind' => 'truck']);
+    $permit->update([
+        'issued_at' => '2026-06-15',
+        'expires_at' => '2026-12-31',
+    ]);
+
+    // Partial PATCH setting expires_at earlier than existing issued_at
+    $this->actingAs($manager)
+        ->patchJson(route('operations.fleet.documents.update', [
+            'operationalAsset' => $asset->id,
+            'document' => $permit->id,
+        ]), ['expires_at' => '2026-06-01'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('expires_at');
+
+    // Partial PATCH setting issued_at later than existing expires_at
+    $this->actingAs($manager)
+        ->patchJson(route('operations.fleet.documents.update', [
+            'operationalAsset' => $asset->id,
+            'document' => $permit->id,
+        ]), ['issued_at' => '2027-01-15'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('expires_at');
+});
+
+it('cleans up staged file when asset document store transaction rolls back', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    [$asset, $permit] = createAssetWithPermit('TRK-STAGE-CLEAN');
+    $asset->update(['kind' => 'truck']);
+    $filesBefore = Storage::disk('private')->allFiles();
+
+    AssetDocument::updating(function (AssetDocument $document) use ($permit): void {
+        if ($document->id === $permit->id) {
+            throw new RuntimeException('forced supersede failure');
+        }
+    });
+
+    $this->actingAs($manager)
+        ->post(route('operations.fleet.documents.store', $asset->id), [
+            'category' => 'road_permits',
+            'file' => UploadedFile::fake()->create('cleanup.pdf', 50, 'application/pdf'),
+            'supersedes_document_id' => $permit->id,
+        ], ['Accept' => 'application/json'])
+        ->assertServerError();
+
+    expect(Storage::disk('private')->allFiles())->toBe($filesBefore);
+});

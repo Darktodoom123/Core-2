@@ -40,7 +40,7 @@ final class WorkspaceFuelRequestsQuery
             $query->whereIn('status', [FuelRequestStatus::Submitted->value, FuelRequestStatus::Forwarded->value])
                 ->orderByRaw("CASE urgency WHEN 'critical' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END");
         } elseif ($status === 'anomalies') {
-            $query->whereHas('logs', fn (Builder $q) => $q->where('is_anomaly', true));
+            $query->whereHas('logs', fn (Builder $q) => $q->where('is_anomaly', true)->whereNull('anomaly_reviewed_at'));
         } elseif ($status === 'receipt_review') {
             $query->whereExists(function ($sub): void {
                 $sub->selectRaw('1')
@@ -98,25 +98,48 @@ final class WorkspaceFuelRequestsQuery
         $pageNumber = max(1, (int) ($filters['page'] ?? 1));
 
         /** @var LengthAwarePaginator<int, FuelRequest> $paginator */
-        $paginator = $query
-            ->with([
-                'requester:id,name',
-                'approver:id,name',
-                'verifier:id,name',
-                'poIssuer:id,name',
-                'supersededFrom:id,reference,po_number,client_request_id',
-                'supersededBy:id,superseded_from_request_id,reference,po_number',
-                'job:id,reference,title',
-                'asset:id,code,name,kind,subtype,registration_number,manufacturer,model,meter_type,meter_value,baseline_burn_rate,burn_rate_unit',
-                'shift.user:id,name',
-                'logs.recorder:id,name',
-                'logs.attachments',
-            ])
+        $paginator = $this->withWorkspaceRelations($query)
             ->latest('created_at')
             ->latest('id')
             ->paginate($perPage, ['*'], 'fuel_page', $pageNumber);
 
         return $paginator;
+    }
+
+    public function findVisibleById(User $user, int $id): ?FuelRequest
+    {
+        if ($id <= 0 || ! Gate::forUser($user)->allows('viewAny', FuelRequest::class)) {
+            return null;
+        }
+
+        /** @var FuelRequest|null $request */
+        $request = $this->withWorkspaceRelations(
+            FuelRequest::query()->visibleTo($user)->whereKey($id),
+        )->first();
+
+        return $request;
+    }
+
+    /**
+     * @param  Builder<FuelRequest>  $query
+     * @return Builder<FuelRequest>
+     */
+    private function withWorkspaceRelations(Builder $query): Builder
+    {
+        return $query->with([
+            'requester:id,name',
+            'approver:id,name',
+            'verifier:id,name',
+            'poIssuer:id,name',
+            'supersededFrom:id,reference,po_number,client_request_id',
+            'supersededBy:id,superseded_from_request_id,reference,po_number',
+            'job:id,reference,title',
+            'asset:id,code,name,kind,subtype,registration_number,manufacturer,model,meter_type,meter_value,baseline_burn_rate,burn_rate_unit',
+            'shift.user:id,name',
+            'logs.recorder:id,name',
+            'logs.anomalyReviewer:id,name',
+            'logs.attachments',
+        ]);
     }
 
     /**
@@ -179,6 +202,7 @@ final class WorkspaceFuelRequestsQuery
                     SELECT 1 FROM fuel_logs
                     WHERE fuel_logs.fuel_request_id = fuel_requests.id
                       AND fuel_logs.is_anomaly = ?
+                      AND fuel_logs.anomaly_reviewed_at IS NULL
                 ) THEN 1 END) AS anomalies,
                 COUNT(CASE WHEN EXISTS (
                     SELECT 1 FROM fuel_logs

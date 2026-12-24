@@ -213,34 +213,42 @@ class DeviceTrustService
     }
 
     /**
-     * Lost-device action: revokes both associated trust and access sessions/tokens.
+     * Lost-device action (BR-IAM-005): revokes the device trust record, clears
+     * remember_token, deletes all web sessions (excluding $exceptSessionId only
+     * when reporting a different device from web), and deletes all API tokens.
      */
-    public function markDeviceLost(User $user, string $deviceId): bool
+    public function markDeviceLost(User $user, string $deviceId, ?string $exceptSessionId = null): bool
     {
-        /** @var TrustedDevice|null $device */
-        $device = TrustedDevice::query()
-            ->where('user_id', $user->id)
-            ->where('device_id', $deviceId)
-            ->first();
+        return DB::transaction(function () use ($user, $deviceId, $exceptSessionId): bool {
+            /** @var TrustedDevice|null $device */
+            $device = TrustedDevice::query()
+                ->where('user_id', $user->id)
+                ->where('device_id', $deviceId)
+                ->lockForUpdate()
+                ->first();
 
-        if (! $device) {
-            return false;
-        }
+            if (! $device) {
+                return false;
+            }
 
-        // Revoke the trust record
-        $device->delete();
+            // Revoke the trust record
+            $device->delete();
 
-        // Revoke web sessions associated with the device IP or user agent if recorded
-        if ($device->ip_address) {
+            // Invalidate remember-me cookie persistence
+            $user->forceFill(['remember_token' => null])->save();
+
+            // Revoke all web sessions for this user (optionally preserving the reporting web session)
             DB::table('sessions')
                 ->where('user_id', $user->id)
-                ->where('ip_address', $device->ip_address)
+                ->when($exceptSessionId !== null && $exceptSessionId !== '', static function ($query) use ($exceptSessionId): void {
+                    $query->where('id', '!=', $exceptSessionId);
+                })
                 ->delete();
-        }
 
-        // Revoke mobile personal access tokens matching device label
-        $user->tokens()->where('name', $device->device_label)->delete();
+            // Revoke all mobile personal access tokens
+            $user->tokens()->delete();
 
-        return true;
+            return true;
+        });
     }
 }

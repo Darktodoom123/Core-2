@@ -10,6 +10,7 @@ use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use LogicException;
 
 final class LocalDevelopmentSeeder extends Seeder
@@ -280,11 +281,10 @@ final class LocalDevelopmentSeeder extends Seeder
                 DB::table('dispatch_personnel_assignments')->where('assigned_by', $user->id)->update(['assigned_by' => $replacementId]);
                 DB::table('dispatch_personnel_assignments')->where('user_id', $user->id)->update(['user_id' => $replacementId]);
                 DB::table('dispatch_asset_assignments')->where('assigned_by', $user->id)->update(['assigned_by' => $replacementId]);
-                DB::table('toolbox_meetings')->where('safety_officer_id', $user->id)->update(['safety_officer_id' => $replacementId]);
-                DB::table('toolbox_meetings')->where('conductor_id', $user->id)->update(['conductor_id' => $replacementId]);
-                DB::table('site_hazard_tickets')->where('reporter_id', $user->id)->update(['reporter_id' => $replacementId]);
-                DB::table('work_stoppage_notices')->where('issued_by', $user->id)->update(['issued_by' => $replacementId]);
-                DB::table('work_stoppage_notices')->where('lifted_by', $user->id)->update(['lifted_by' => $replacementId]);
+                if (Schema::hasTable('work_stoppage_notices')) {
+                    DB::table('work_stoppage_notices')->where('issued_by', $user->id)->update(['issued_by' => $replacementId]);
+                    DB::table('work_stoppage_notices')->where('lifted_by', $user->id)->update(['lifted_by' => $replacementId]);
+                }
                 DB::table('personnel_credentials')->where('user_id', $user->id)->update(['user_id' => $replacementId]);
             }
 

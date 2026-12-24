@@ -3,7 +3,10 @@
 namespace App\Modules\Dispatch\Actions;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Services\DispatchResourceRequirements;
@@ -24,7 +27,7 @@ final class ActivateDispatchJob
         private DispatchResourceRequirements $resourceRequirements,
     ) {}
 
-    public function handle(User $actor, DispatchJob $job, int $version): DispatchJob
+    public function handle(User $actor, DispatchJob $job, int $version, ?DispatchExecutionAttempt $attempt = null): DispatchJob
     {
         $this->audit->handle(
             $actor,
@@ -35,7 +38,14 @@ final class ActivateDispatchJob
         );
         Gate::forUser($actor)->authorize('activate', $job);
 
-        return DB::transaction(function () use ($actor, $job, $version): DispatchJob {
+        return DB::transaction(function () use ($actor, $job, $version, $attempt): DispatchJob {
+            $lockedAttempt = null;
+            if ($attempt !== null) {
+                // Lock in canonical global order before ProjectPlan and DispatchJob.
+                DispatchHandoff::query()->whereKey($attempt->handoff_id)->lockForUpdate()->first();
+                $lockedAttempt = DispatchExecutionAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            }
+
             $projectReadiness = app(ProjectShiftReadiness::class);
             $projectReadiness->lockPlan((int) $job->id);
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
@@ -84,6 +94,9 @@ final class ActivateDispatchJob
                 'user.dispatchAssignments' => fn ($query) => $query
                     ->whereNull('active_until')
                     ->with('job'),
+                'user.rentalOperatorAssignments' => fn ($query) => $query
+                    ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', $job->scheduled_start ?? now()))
+                    ->with('reservation:id,reference,status,dispatch_job_id'),
             ]);
 
             foreach ($personnelAssignments as $assignment) {
@@ -142,6 +155,13 @@ final class ActivateDispatchJob
 
             $before = $job->only(['status', 'version']);
             $job->transitionTo(DispatchStatus::Dispatched, ['activated_by' => $actor->id, 'version' => $job->version + 1]);
+            if ($lockedAttempt !== null) {
+                $lockedAttempt->update([
+                    'status' => DispatchAttemptStatus::Dispatched,
+                    'activated_by' => $actor->id,
+                    'version' => $lockedAttempt->version + 1,
+                ]);
+            }
             $this->audit->handle($actor, $job, 'dispatch.activated', $before, $job->only(['status', 'version']));
 
             return $job->refresh();

@@ -10,7 +10,6 @@ use App\Modules\Dispatch\Actions\ReopenDispatchJob;
 use App\Modules\Dispatch\Actions\RestoreDispatchJob;
 use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
-use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
@@ -20,9 +19,13 @@ use App\Modules\Dispatch\Http\Requests\CancelDispatchJobRequest;
 use App\Modules\Dispatch\Http\Requests\ReopenDispatchJobRequest;
 use App\Modules\Dispatch\Http\Requests\RestoreDispatchJobRequest;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftLifecycle;
+use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Notifications\DispatchCancellationNotification;
+use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
 use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -35,36 +38,38 @@ final class DispatchWorkflowController extends Controller
         DispatchJob $dispatchJob,
         ActivateDispatchJob $action,
         DispatchV2Commands $commands,
+        RecordAuditEvent $audit,
     ): RedirectResponse {
         $expectedVersion = (int) $request->validated('version');
         $attempt = $this->resolveV2Attempt($dispatchJob);
 
         if (config('dispatch.v2_commands_enabled') && $attempt !== null && $attempt->planVersions()->whereIn('status', ['approved', 'submitted'])->exists()) {
-            $mutation = DispatchV2Mutation::forVersion(
-                expectedVersion: $expectedVersion,
-                reason: 'Activated via web workflow',
-            );
-
             try {
-                DB::transaction(function () use ($commands, $request, $attempt, $mutation, $dispatchJob): void {
-                    $commands->dispatch($request->user(), $attempt, $mutation);
-                    $dispatchJob->transitionTo(DispatchStatus::Dispatched, [
+                $this->underAttemptAndJobVersion($dispatchJob, $attempt, $expectedVersion, function (DispatchJob $locked, DispatchExecutionAttempt $lockedAttempt) use ($commands, $request, $audit): void {
+                    $commands->dispatch($request->user(), $lockedAttempt, DispatchV2Mutation::forVersion(
+                        expectedVersion: $lockedAttempt->version,
+                        reason: 'Activated via web workflow',
+                    ));
+
+                    $before = $locked->only(['status', 'version']);
+                    $locked->transitionTo(DispatchStatus::Dispatched, [
                         'activated_by' => $request->user()->id,
-                        'version' => $attempt->fresh()->version,
+                        'version' => $locked->version + 1,
                     ]);
+
+                    $audit->handle(
+                        $request->user(),
+                        $locked,
+                        'dispatch.activated',
+                        $before,
+                        $locked->only(['status', 'version']),
+                    );
                 });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $dispatchJob, $attempt);
             }
         } else {
-            $activatedJob = $action->handle($request->user(), $dispatchJob, $expectedVersion);
-            if ($attempt !== null) {
-                $attempt->update([
-                    'status' => DispatchAttemptStatus::Dispatched,
-                    'activated_by' => $request->user()->id,
-                    'version' => $activatedJob->version,
-                ]);
-            }
+            $action->handle($request->user(), $dispatchJob, $expectedVersion, $attempt);
         }
 
         return to_route('dispatch-jobs.show', $dispatchJob)->with('flash', [
@@ -79,25 +84,57 @@ final class DispatchWorkflowController extends Controller
         CancelDispatchJob $action,
         DispatchV2Commands $commands,
         ProjectShiftLifecycle $projectLifecycle,
+        RecordAuditEvent $audit,
     ): RedirectResponse {
         $expectedVersion = (int) $request->validated('version');
-        $reason = (string) $request->validated('reason');
+        $reason = trim((string) $request->validated('reason'));
         $attempt = $this->resolveV2Attempt($dispatchJob);
 
         if (ProjectShift::query()->where('dispatch_job_id', $dispatchJob->id)->exists()) {
             $job = $projectLifecycle->cancel($request->user(), $dispatchJob, $expectedVersion, $reason);
         } elseif (config('dispatch.v2_commands_enabled') && $attempt !== null) {
             try {
-                $job = $this->underJobVersion($dispatchJob, $expectedVersion, function (DispatchJob $locked) use ($commands, $request, $attempt, $reason): DispatchJob {
-                    $commands->cancel($request->user(), $attempt, DispatchV2Mutation::forVersion(
-                        expectedVersion: $attempt->fresh()->version,
+                $job = $this->underAttemptAndJobVersion($dispatchJob, $attempt, $expectedVersion, function (DispatchJob $locked, DispatchExecutionAttempt $lockedAttempt) use ($commands, $request, $reason, $audit): DispatchJob {
+                    $now = now()->toImmutable();
+                    $affectedPersonnel = $locked->personnelAssignments()
+                        ->whereNull('active_until')
+                        ->orderBy('id')
+                        ->with('user')
+                        ->get();
+
+                    $commands->cancel($request->user(), $lockedAttempt, DispatchV2Mutation::forVersion(
+                        expectedVersion: $lockedAttempt->version,
                         reason: $reason,
                     ));
+
+                    $before = $locked->only(['status', 'version', 'cancelled_by', 'cancellation_reason']);
+                    $locked->cancelled_at = $now;
                     $locked->transitionTo(DispatchStatus::Cancelled, [
                         'cancelled_by' => $request->user()->id,
                         'cancellation_reason' => $reason,
                         'version' => $locked->version + 1,
                     ]);
+
+                    $audit->handle(
+                        $request->user(),
+                        $locked,
+                        'dispatch.cancelled',
+                        $before,
+                        $locked->only(['status', 'version', 'cancelled_by', 'cancellation_reason']),
+                        $reason,
+                    );
+
+                    DB::afterCommit(function () use ($locked, $affectedPersonnel, $reason): void {
+                        foreach ($affectedPersonnel as $assignment) {
+                            $user = $assignment->user;
+                            if ($user && $user->isAccountActive()) {
+                                SendQueuedNotificationJob::dispatch(
+                                    $user,
+                                    new DispatchCancellationNotification($locked, $reason)
+                                );
+                            }
+                        }
+                    });
 
                     return $locked->fresh();
                 });
@@ -125,25 +162,38 @@ final class DispatchWorkflowController extends Controller
         ReopenDispatchJob $action,
         DispatchV2Commands $commands,
         ProjectShiftLifecycle $projectLifecycle,
+        RecordAuditEvent $audit,
     ): RedirectResponse {
         $expectedVersion = (int) $request->validated('version');
-        $reason = (string) $request->validated('reason');
+        $rawReason = $request->validated('reason');
+        $reason = is_string($rawReason) && trim($rawReason) !== '' ? trim($rawReason) : null;
         $attempt = $this->resolveV2Attempt($dispatchJob);
 
         if (ProjectShift::query()->where('dispatch_job_id', $dispatchJob->id)->exists()) {
             $job = $projectLifecycle->reopen($request->user(), $dispatchJob, $expectedVersion, $reason);
         } elseif (config('dispatch.v2_commands_enabled') && $attempt !== null) {
             try {
-                $job = $this->underJobVersion($dispatchJob, $expectedVersion, function (DispatchJob $locked) use ($commands, $request, $attempt, $reason): DispatchJob {
-                    $commands->reopen($request->user(), $attempt, DispatchV2Mutation::forVersion(
-                        expectedVersion: $attempt->fresh()->version,
+                $job = $this->underAttemptAndJobVersion($dispatchJob, $attempt, $expectedVersion, function (DispatchJob $locked, DispatchExecutionAttempt $lockedAttempt) use ($commands, $request, $reason, $audit): DispatchJob {
+                    $commands->reopen($request->user(), $lockedAttempt, DispatchV2Mutation::forVersion(
+                        expectedVersion: $lockedAttempt->version,
                         reason: $reason,
                     ));
+
+                    $before = $locked->only(['status', 'version', 'cancelled_by', 'cancellation_reason']);
                     $locked->transitionTo(DispatchStatus::Draft, [
                         'cancelled_by' => null,
                         'cancellation_reason' => null,
                         'version' => $locked->version + 1,
                     ]);
+
+                    $audit->handle(
+                        $request->user(),
+                        $locked,
+                        'dispatch.reopened',
+                        $before,
+                        $locked->only(['status', 'version', 'cancelled_by', 'cancellation_reason']),
+                        $reason,
+                    );
 
                     return $locked->fresh();
                 });
@@ -170,24 +220,65 @@ final class DispatchWorkflowController extends Controller
         DispatchJob $dispatchJob,
         ArchiveDispatchJob $action,
         DispatchV2Commands $commands,
+        RecordAuditEvent $audit,
     ): RedirectResponse {
         $attempt = $this->resolveV2Attempt($dispatchJob);
-        $reason = $request->validated('reason');
+        $rawReason = $request->validated('reason');
+        $reason = is_string($rawReason) && trim($rawReason) !== '' ? trim($rawReason) : null;
 
         if (config('dispatch.v2_commands_enabled') && $attempt !== null) {
-            $mutation = DispatchV2Mutation::forVersion(
-                expectedVersion: $attempt->version,
-                reason: $reason,
-            );
-
             try {
                 // Archive the attempt, close open assignments, and soft-delete the job together, or neither.
-                DB::transaction(function () use ($commands, $request, $attempt, $mutation, $dispatchJob): void {
-                    $commands->archive($request->user(), $attempt, $mutation);
+                DB::transaction(function () use ($commands, $request, $attempt, $reason, $dispatchJob, $audit): void {
+                    $handoff = DispatchHandoff::query()->whereKey($attempt->handoff_id)->lockForUpdate()->first();
+                    $lockedAttempt = DispatchExecutionAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+                    $locked = DispatchJob::query()->whereKey($dispatchJob->getKey())->lockForUpdate()->firstOrFail();
+
+                    if (in_array($locked->status, [
+                        DispatchStatus::Dispatched,
+                        DispatchStatus::Accepted,
+                        DispatchStatus::EnRoute,
+                        DispatchStatus::Arrived,
+                        DispatchStatus::Working,
+                    ], true)) {
+                        throw ValidationException::withMessages([
+                            'status' => 'Active field jobs cannot be archived. Cancel or complete the dispatch first.',
+                        ]);
+                    }
+
+                    $activePersonnelIds = $locked->personnelAssignments()->whereNull('active_until')->orderBy('id')->pluck('id')->all();
+                    $activeAssetIds = $locked->assetAssignments()->whereNull('active_until')->orderBy('id')->pluck('id')->all();
+                    $before = [
+                        ...$locked->only(['status', 'version', 'deleted_at']),
+                        'active_personnel_assignment_ids' => $activePersonnelIds,
+                        'active_asset_assignment_ids' => $activeAssetIds,
+                    ];
+
+                    $mutation = DispatchV2Mutation::forVersion(
+                        expectedVersion: $lockedAttempt->version,
+                        reason: $reason,
+                    );
+                    $commands->archive($request->user(), $lockedAttempt, $mutation);
+
                     $now = now();
-                    $dispatchJob->personnelAssignments()->whereNull('active_until')->update(['active_until' => $now]);
-                    $dispatchJob->assetAssignments()->whereNull('active_until')->update(['active_until' => $now]);
-                    $dispatchJob->delete();
+                    $locked->personnelAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    $locked->assetAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    $locked->update(['version' => $locked->version + 1]);
+                    $locked->delete();
+
+                    $audit->handle(
+                        $request->user(),
+                        $locked,
+                        'dispatch.archived',
+                        $before,
+                        [
+                            ...$locked->only(['status', 'version']),
+                            'deleted_at' => $locked->deleted_at?->toIso8601String(),
+                            'ended_at' => $now->toIso8601String(),
+                        ],
+                        $reason,
+                    );
+                    unset($handoff);
                 });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $dispatchJob, $attempt);
@@ -224,19 +315,22 @@ final class DispatchWorkflowController extends Controller
     }
 
     /**
-     * The page works with the dispatch job's version, so a stale submit is rejected on that.
-     * The execution attempt keeps its own counter, which crew, plan and offer edits made
-     * before activation do not advance, so the V2 command is given the attempt's own
-     * current version instead of the page's.
+     * Lock in canonical global order: DispatchHandoff -> DispatchExecutionAttempt -> DispatchJob.
      *
      * @template T
      *
-     * @param  callable(DispatchJob): T  $callback
+     * @param  callable(DispatchJob, DispatchExecutionAttempt): T  $callback
      * @return T
      */
-    private function underJobVersion(DispatchJob $dispatchJob, int $expectedVersion, callable $callback): mixed
-    {
-        return DB::transaction(function () use ($dispatchJob, $expectedVersion, $callback) {
+    private function underAttemptAndJobVersion(
+        DispatchJob $dispatchJob,
+        DispatchExecutionAttempt $attempt,
+        int $expectedVersion,
+        callable $callback,
+    ): mixed {
+        return DB::transaction(function () use ($dispatchJob, $attempt, $expectedVersion, $callback) {
+            $handoff = DispatchHandoff::query()->whereKey($attempt->handoff_id)->lockForUpdate()->first();
+            $lockedAttempt = DispatchExecutionAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
             $locked = DispatchJob::query()->whereKey($dispatchJob->getKey())->lockForUpdate()->firstOrFail();
 
             if ($locked->version !== $expectedVersion) {
@@ -246,7 +340,9 @@ final class DispatchWorkflowController extends Controller
                 );
             }
 
-            return $callback($locked);
+            unset($handoff);
+
+            return $callback($locked, $lockedAttempt);
         });
     }
 

@@ -40,10 +40,12 @@ final class GptRecommendationPolicy
         if ($recommendation->purpose === 'dispatch_assignment' && config('services.openai.blocker_resolution_enabled', false)) {
             return false;
         }
-        $retryable = $recommendation->status->isTerminal()
-            && $recommendation->status !== GptRecommendationStatus::Accepted;
+        $retryable = ($recommendation->status->isTerminal()
+            && $recommendation->status !== GptRecommendationStatus::Accepted)
+            || ($recommendation->status === GptRecommendationStatus::PendingReview && $recommendation->isExpired())
+            || $recommendation->isStuckPending();
 
-        return ($retryable || ($recommendation->status === GptRecommendationStatus::PendingReview && $recommendation->isExpired()))
+        return $retryable
             && $this->canAccessPurpose($user, $recommendation->purpose)
             && $this->canAccessSubject($user, $recommendation);
     }

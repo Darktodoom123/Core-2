@@ -20,10 +20,11 @@ final class DispatchDeskIncomingRequest extends FormRequest
             'focus_service_request_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'type' => ['sometimes', 'nullable', 'string', 'in:all,service,rental'],
             'search' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'include_dispatched' => ['sometimes', 'boolean'],
         ];
     }
 
-    /** @return array{page: int, focus_service_request_id: int|null, type: 'all'|'service'|'rental', search: string|null} */
+    /** @return array{page: int, focus_service_request_id: int|null, type: 'all'|'service'|'rental', search: string|null, include_dispatched: bool} */
     public function filters(): array
     {
         $rawType = $this->validated('type');
@@ -38,6 +39,7 @@ final class DispatchDeskIncomingRequest extends FormRequest
                 : (int) $this->validated('focus_service_request_id'),
             'type' => $type,
             'search' => $search !== '' ? $search : null,
+            'include_dispatched' => $this->boolean('include_dispatched'),
         ];
     }
 }

@@ -7,6 +7,7 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Models\LocationUpdate;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -209,4 +210,31 @@ it('prevents system administrators from having location sharing permissions', fu
     expect($admin->can(PermissionName::TrackingShareOwn->value))->toBeFalse()
         ->and($admin->can(PermissionName::TrackingViewAll->value))->toBeTrue()
         ->and($driver->can(PermissionName::TrackingShareOwn->value))->toBeTrue();
+});
+
+it('treats <=300s future skew as fresh and null-coordinate sharing-enabled rows as offline', function (): void {
+    $driver = createFieldUser(RoleName::CraneOperator);
+
+    $futureSkew = LocationUpdate::query()->create([
+        'user_id' => $driver->id,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'sharing_enabled' => true,
+        'captured_at' => now()->addSeconds(240),
+        'received_at' => now()->addSeconds(240),
+    ]);
+
+    $pruned = LocationUpdate::query()->create([
+        'user_id' => $driver->id,
+        'latitude' => null,
+        'longitude' => null,
+        'sharing_enabled' => true,
+        'captured_at' => now()->subDays(35),
+        'received_at' => now()->subSeconds(10),
+    ]);
+
+    expect($futureSkew->freshness_status)->toBe('fresh')
+        ->and(LatestLocationDto::fromLocationUpdate($futureSkew)->freshnessStatus)->toBe('fresh')
+        ->and($pruned->freshness_status)->toBe('offline')
+        ->and(LatestLocationDto::fromLocationUpdate($pruned)->freshnessStatus)->toBe('offline');
 });

@@ -102,3 +102,45 @@ it('does not create a success audit when checkout validation fails', function ()
 
     expect(AuditEvent::query()->where('action', 'rental_reservation.checked_out')->exists())->toBeFalse();
 });
+
+it('records cancellation reason in the audit reason column without adding it to the snapshot', function (): void {
+    $manager = r0AuditUser(RoleName::OperationsManager);
+    $client = r0AuditClient();
+    $asset = OperationalAsset::query()->create([
+        'code' => 'EQ-AUDIT-CANCEL-'.fake()->unique()->numerify('###'),
+        'name' => 'Cancel audit asset',
+        'kind' => 'equipment',
+        'status' => AssetStatus::Available,
+    ]);
+    $reservation = RentalReservation::query()->create([
+        'reference' => 'REN-AUDIT-CANCEL',
+        'client_id' => $client->id,
+        'created_by' => $manager->id,
+        'status' => RentalReservationStatus::Reserved,
+        'start_date' => now()->addDay()->toDateString(),
+        'end_date' => now()->addDays(2)->toDateString(),
+        'fulfillment_mode' => 'pickup',
+        'total_cents' => 100,
+    ]);
+    RentalReservationItem::query()->create([
+        'rental_reservation_id' => $reservation->id,
+        'operational_asset_id' => $asset->id,
+        'quantity' => 1,
+        'rate_cents' => 100,
+        'line_total_cents' => 200,
+    ]);
+
+    $this->actingAs($manager)
+        ->postJson("/operations/rental-reservations/{$reservation->id}/cancel", [
+            'reason' => '  Private site closure  ',
+        ])
+        ->assertOk();
+
+    $audit = AuditEvent::query()->where('action', 'rental_reservation.cancelled')->sole();
+    expect($audit->reason)->toBe('Private site closure')
+        ->and($audit->before)->not->toHaveKey('cancellation_reason')
+        ->and($audit->after)->not->toHaveKey('cancellation_reason')
+        ->and($audit->after)->not->toHaveKey('cancelled_by')
+        ->and($audit->after)->not->toHaveKey('cancelled_at')
+        ->and(json_encode($audit->after, JSON_THROW_ON_ERROR))->not->toContain('Private site closure');
+});

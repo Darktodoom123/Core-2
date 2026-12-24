@@ -6,11 +6,15 @@ use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Models\UnitLink;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -26,6 +30,14 @@ function unitLinkOperator(string $name): User
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true, 'name' => $name]);
     $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'UL-OP-'.$user->id,
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
 
     return $user;
 }
@@ -298,4 +310,105 @@ it('links on a scheduled job the operator accepted, but not on a finished or una
 
     linkAs($other, $finished)->assertStatus(422);
     linkAs($other, $draft)->assertStatus(422);
+});
+
+it('releases dispatch job links and fallback null-job links without touching other jobs', function (): void {
+    $operatorA = unitLinkOperator('Operator A');
+    $operatorB = unitLinkOperator('Operator B');
+    $operatorC = unitLinkOperator('Operator C');
+    $craneA = unitLinkCrane('UL-JOB-A');
+    $craneB = unitLinkCrane('UL-JOB-B');
+    $craneC = unitLinkCrane('UL-JOB-C');
+    $jobA = unitLinkJob($craneA, $operatorA);
+    $jobOther = unitLinkJob($craneC, $operatorC);
+
+    $linkJob = UnitLink::query()->create([
+        'operational_asset_id' => $craneA->id,
+        'user_id' => $operatorA->id,
+        'dispatch_job_id' => $jobA->id,
+        'linked_at' => now(),
+    ]);
+    $linkNullFallback = UnitLink::query()->create([
+        'operational_asset_id' => $craneB->id,
+        'user_id' => $operatorB->id,
+        'dispatch_job_id' => null,
+        'linked_at' => now(),
+    ]);
+    $linkOtherJob = UnitLink::query()->create([
+        'operational_asset_id' => $craneC->id,
+        'user_id' => $operatorC->id,
+        'dispatch_job_id' => $jobOther->id,
+        'linked_at' => now(),
+    ]);
+
+    $releaser = app(UnitLinkReleaser::class);
+    $releaser->forDispatchJob($jobA->id, UnitLinkReleaseReason::DispatchCancelled, [$operatorB->id], []);
+
+    expect($linkJob->refresh()->release_reason)->toBe(UnitLinkReleaseReason::DispatchCancelled)
+        ->and($linkNullFallback->refresh()->release_reason)->toBe(UnitLinkReleaseReason::DispatchCancelled)
+        ->and($linkOtherJob->refresh()->released_at)->toBeNull();
+});
+
+it('short-circuits forDispatchResources when empty and targets only matching job or null-job links', function (): void {
+    $operatorA = unitLinkOperator('Operator A');
+    $operatorB = unitLinkOperator('Operator B');
+    $craneA = unitLinkCrane('UL-RES-A');
+    $craneB = unitLinkCrane('UL-RES-B');
+    $jobA = unitLinkJob($craneA, $operatorA);
+    $jobB = unitLinkJob($craneB, $operatorB);
+
+    $linkA = UnitLink::query()->create([
+        'operational_asset_id' => $craneA->id,
+        'user_id' => $operatorA->id,
+        'dispatch_job_id' => $jobA->id,
+        'linked_at' => now(),
+    ]);
+    $linkB = UnitLink::query()->create([
+        'operational_asset_id' => $craneB->id,
+        'user_id' => $operatorB->id,
+        'dispatch_job_id' => $jobB->id,
+        'linked_at' => now(),
+    ]);
+
+    $releaser = app(UnitLinkReleaser::class);
+    expect($releaser->forDispatchResources($jobA->id, [], [], UnitLinkReleaseReason::Reassigned))->toHaveCount(0);
+    expect($linkA->refresh()->released_at)->toBeNull();
+
+    $released = $releaser->forDispatchResources($jobA->id, [$operatorA->id, $operatorB->id], [], UnitLinkReleaseReason::Reassigned);
+    expect($released->pluck('id')->all())->toBe([$linkA->id])
+        ->and($linkA->refresh()->release_reason)->toBe(UnitLinkReleaseReason::Reassigned)
+        ->and($linkB->refresh()->released_at)->toBeNull();
+});
+
+it('exposes LOCKED_OUT shifts on UnitLink::activeShift, OperationalAsset::activeOperatorShift, and fuel options', function (): void {
+    $operator = unitLinkOperator('Locked Out Operator');
+    $crane = unitLinkCrane('UL-LOCK-SHIFT');
+    $otherCrane = unitLinkCrane('UL-LOCK-OTHER');
+    $job = unitLinkJob($crane, $operator);
+    unitLinkJob($otherCrane, $operator);
+
+    $link = UnitLink::query()->create([
+        'operational_asset_id' => $crane->id,
+        'user_id' => $operator->id,
+        'dispatch_job_id' => $job->id,
+        'linked_at' => now(),
+    ]);
+
+    $shift = OperatorShift::query()->create([
+        'user_id' => $operator->id,
+        'operational_asset_id' => $crane->id,
+        'dispatch_job_id' => $job->id,
+        'status' => ShiftStatus::LOCKED_OUT,
+        'started_at' => now()->subHours(10),
+    ]);
+
+    expect($link->refresh()->activeShift?->id)->toBe($shift->id)
+        ->and($crane->refresh()->activeOperatorShift?->id)->toBe($shift->id);
+
+    app('auth')->forgetGuards();
+    $this->withToken($operator->createToken('phone')->plainTextToken)
+        ->getJson('/api/v1/fuel-options')
+        ->assertOk()
+        ->assertJsonPath('data.defaults.operational_asset_id', $crane->id)
+        ->assertJsonPath('data.defaults.dispatch_job_id', $job->id);
 });

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Services;
 
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Data\DispatchReadinessProjection;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
@@ -11,6 +12,7 @@ use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
+use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
@@ -21,6 +23,8 @@ use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Queries\DispatchReadinessEvaluator;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -34,6 +38,7 @@ final class DispatchV2CommandService
         private readonly DispatchEmergencyOverrideCommandService $overrides,
         private readonly DispatchPlanMateriality $materiality,
         private readonly DispatchPreTripGate $preTripGate,
+        private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     public function create(
@@ -406,17 +411,33 @@ final class DispatchV2CommandService
                     throw $this->invalidTransition('That execution step is not available from the current state.');
                 }
 
-                if ($lockedAttempt->legacy_dispatch_job_id !== null) {
-                    $legacyJob = DispatchJob::query()->find($lockedAttempt->legacy_dispatch_job_id);
-                    if ($legacyJob !== null) {
-                        if ($next === DispatchAttemptStatus::EnRoute) {
-                            $missing = $this->preTripGate->missingAssetCodes($legacyJob);
-                            if ($missing !== []) {
-                                throw new DispatchV2CommandException(
-                                    DispatchV2CommandCode::NotReady,
-                                    'Complete a signed, defect-free pre-trip DVIR for '.implode(', ', $missing).' before starting the route or work.',
-                                );
-                            }
+                $legacyJob = $lockedAttempt->legacy_dispatch_job_id !== null
+                    ? DispatchJob::query()->find($lockedAttempt->legacy_dispatch_job_id)
+                    : null;
+
+                if ($legacyJob !== null && in_array($next, [DispatchAttemptStatus::EnRoute, DispatchAttemptStatus::Arrived, DispatchAttemptStatus::Working], true)) {
+                    $lockedOut = $this->preTripGate->lockedOutAssetCodes($legacyJob);
+                    if ($lockedOut !== []) {
+                        throw new DispatchV2CommandException(
+                            DispatchV2CommandCode::NotReady,
+                            'Dispatch cannot continue while assigned asset '.implode(', ', $lockedOut).' is locked out for maintenance or unavailable.',
+                        );
+                    }
+
+                    if (in_array($next, [DispatchAttemptStatus::EnRoute, DispatchAttemptStatus::Working], true) && $this->preTripGate->requiresActiveAsset($legacyJob)) {
+                        throw new DispatchV2CommandException(
+                            DispatchV2CommandCode::NotReady,
+                            'Assign an active asset before starting the route or work.',
+                        );
+                    }
+
+                    if ($next === DispatchAttemptStatus::EnRoute) {
+                        $missing = $this->preTripGate->missingAssetCodes($legacyJob);
+                        if ($missing !== []) {
+                            throw new DispatchV2CommandException(
+                                DispatchV2CommandCode::NotReady,
+                                'Complete a signed, defect-free pre-trip DVIR for '.implode(', ', $missing).' before starting the route or work.',
+                            );
                         }
                     }
                 }
@@ -437,6 +458,20 @@ final class DispatchV2CommandService
                 $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version];
                 $lockedAttempt->update(['status' => $next, 'version' => $lockedAttempt->version + 1]);
                 $lockedAttempt->refresh();
+
+                if ($next === DispatchAttemptStatus::Completed && $legacyJob !== null) {
+                    $userIds = $legacyJob->personnelAssignments()->whereNull('active_until')->orderBy('id')->pluck('user_id')->all();
+                    $assetIds = $legacyJob->assetAssignments()->whereNull('active_until')->orderBy('id')->pluck('operational_asset_id')->all();
+                    ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchJob(
+                        $legacyJob->id,
+                        UnitLinkReleaseReason::DispatchCompleted,
+                        $userIds,
+                        $assetIds,
+                    );
+                    EquipmentHandover::cancelPendingForJob($legacyJob->id);
+                    ApprovalRequest::closePendingForDispatch((int) $legacyJob->id, $actor, 'Dispatch job was completed.');
+                }
+
                 $this->transactions->recordMutation(
                     $actor,
                     $lockedAttempt,
@@ -477,21 +512,43 @@ final class DispatchV2CommandService
                     );
                 }
 
+                $now = now()->toImmutable();
+                $reason = trim((string) $mutation->reason);
                 $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version];
+
+                $openOffers = $lockedAttempt->offers()
+                    ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+                foreach ($openOffers as $offer) {
+                    $offer->release($actor->id, $reason, $now);
+                }
+
                 $lockedAttempt->update([
                     'status' => DispatchAttemptStatus::Cancelled,
                     'cancelled_by' => $actor->id,
-                    'cancellation_reason' => trim((string) $mutation->reason),
+                    'cancellation_reason' => $reason,
+                    'designated_lead_offer_id' => null,
+                    'lead_designated_by' => null,
+                    'lead_designated_at' => null,
+                    'lead_designation_reason' => null,
                     'version' => $lockedAttempt->version + 1,
                 ]);
                 $lockedAttempt->refresh();
+
+                $this->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
+                if ($lockedAttempt->legacy_dispatch_job_id !== null) {
+                    ApprovalRequest::closePendingForDispatch((int) $lockedAttempt->legacy_dispatch_job_id, $actor, 'Dispatch job was cancelled.');
+                }
+
                 $this->transactions->recordMutation(
                     $actor,
                     $lockedAttempt,
                     'dispatch.v2.execution.cancelled',
                     $before,
                     ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version],
-                    trim((string) $mutation->reason),
+                    $reason,
                 );
 
                 return $lockedAttempt;
@@ -507,7 +564,6 @@ final class DispatchV2CommandService
         DispatchExecutionAttempt|int $attempt,
         DispatchV2Mutation $mutation,
     ): DispatchExecutionAttempt {
-        $this->requireReason($mutation);
         $result = $this->transactions->runForAttempt(
             $actor,
             $attempt,
@@ -532,6 +588,9 @@ final class DispatchV2CommandService
                     );
                 }
 
+                $trimmedReason = $mutation->reason !== null ? trim($mutation->reason) : null;
+                $reason = $trimmedReason !== '' ? $trimmedReason : null;
+
                 $handoff = $lockedAttempt->handoff;
                 $handoffAttempts = DispatchExecutionAttempt::query()
                     ->where('handoff_id', $handoff->id)
@@ -551,7 +610,7 @@ final class DispatchV2CommandService
                     'attempt_number' => $nextNumber,
                     'replaces_attempt_id' => $lockedAttempt->id,
                     'replacement_policy' => $replacementPolicy,
-                    'replacement_reason' => trim((string) $mutation->reason),
+                    'replacement_reason' => $reason,
                     'legacy_dispatch_job_id' => $legacyDispatchJobId,
                     'status' => DispatchAttemptStatus::Draft,
                     'compatibility_state' => 'v2_command',
@@ -574,7 +633,7 @@ final class DispatchV2CommandService
                     'dispatch.v2.execution.reopened',
                     ['replaced_attempt_id' => $lockedAttempt->id, 'status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version],
                     ['attempt_id' => $replacement->id, 'status' => $replacement->status->value, 'version' => $replacement->version, 'plan_version' => $plan->version],
-                    trim((string) $mutation->reason),
+                    $reason,
                     $plan->id,
                 );
 
@@ -601,28 +660,61 @@ final class DispatchV2CommandService
                 if ($lockedAttempt->archived_at !== null) {
                     throw $this->archived();
                 }
-                if (! in_array($lockedAttempt->status, [DispatchAttemptStatus::Completed, DispatchAttemptStatus::Cancelled], true)) {
+                if (in_array($lockedAttempt->status, [
+                    DispatchAttemptStatus::Dispatched,
+                    DispatchAttemptStatus::EnRoute,
+                    DispatchAttemptStatus::Arrived,
+                    DispatchAttemptStatus::Working,
+                ], true)) {
                     throw new DispatchV2CommandException(
                         DispatchV2CommandCode::InvalidTransition,
-                        'Only terminal dispatch records can be archived.',
+                        'Active field dispatch records cannot be archived. Cancel or complete the dispatch first.',
                     );
                 }
 
+                $now = now()->toImmutable();
+                $reason = $mutation->reason !== null && trim($mutation->reason) !== '' ? trim($mutation->reason) : null;
                 $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version, 'archived' => false];
+
+                $openOffers = $lockedAttempt->offers()
+                    ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+                foreach ($openOffers as $offer) {
+                    $offer->release($actor->id, $reason ?? 'Dispatch archived.', $now);
+                }
+
+                $leadUpdates = $openOffers->contains('id', $lockedAttempt->designated_lead_offer_id)
+                    ? [
+                        'designated_lead_offer_id' => null,
+                        'lead_designated_by' => null,
+                        'lead_designated_at' => null,
+                        'lead_designation_reason' => null,
+                    ]
+                    : [];
+
                 $lockedAttempt->update([
-                    'archived_at' => now(),
+                    'archived_at' => $now,
                     'archived_by' => $actor->id,
-                    'archive_reason' => $mutation->reason !== null ? trim($mutation->reason) : null,
+                    'archive_reason' => $reason,
+                    ...$leadUpdates,
                     'version' => $lockedAttempt->version + 1,
                 ]);
                 $lockedAttempt->refresh();
+
+                $this->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
+                if ($lockedAttempt->legacy_dispatch_job_id !== null) {
+                    ApprovalRequest::closePendingForDispatch((int) $lockedAttempt->legacy_dispatch_job_id, $actor, 'Dispatch job was archived.');
+                }
+
                 $this->transactions->recordMutation(
                     $actor,
                     $lockedAttempt,
                     'dispatch.v2.execution.archived',
                     $before,
                     ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version, 'archived' => true],
-                    $mutation->reason,
+                    $reason,
                 );
 
                 return $lockedAttempt;
@@ -825,6 +917,47 @@ final class DispatchV2CommandService
         }
 
         return $normalized;
+    }
+
+    private function releaseLegacyResources(DispatchExecutionAttempt $attempt, UnitLinkReleaseReason $reason, \DateTimeInterface $now): void
+    {
+        if ($attempt->legacy_dispatch_job_id === null) {
+            return;
+        }
+
+        $legacyJob = DispatchJob::query()->withTrashed()->whereKey($attempt->legacy_dispatch_job_id)->lockForUpdate()->first();
+        if (! $legacyJob instanceof DispatchJob) {
+            return;
+        }
+
+        $openPersonnel = $legacyJob->personnelAssignments()
+            ->whereNull('active_until')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+        $openAssets = $legacyJob->assetAssignments()
+            ->whereNull('active_until')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $userIds = $openPersonnel->pluck('user_id')->map(static fn (mixed $id): int => (int) $id)->all();
+        $assetIds = $openAssets->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->all();
+
+        if ($openPersonnel->isNotEmpty()) {
+            $legacyJob->personnelAssignments()
+                ->whereIn('id', $openPersonnel->modelKeys())
+                ->update(['active_until' => $now]);
+        }
+
+        if ($openAssets->isNotEmpty()) {
+            $legacyJob->assetAssignments()
+                ->whereIn('id', $openAssets->modelKeys())
+                ->update(['active_until' => $now]);
+        }
+
+        ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchJob($legacyJob->id, $reason, $userIds, $assetIds);
+        EquipmentHandover::cancelPendingForJob($legacyJob->id);
     }
 
     private function incrementAttempt(DispatchExecutionAttempt $attempt): void

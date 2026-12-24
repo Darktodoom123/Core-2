@@ -104,6 +104,16 @@ it('requires field-operator permission on handover claim and unit link requests 
     $outgoing = secUser(RoleName::CraneOperator, 'Outgoing');
     $designatedRelief = secUser(RoleName::CraneOperator, 'Designated Relief');
     $otherOperator = secUser(RoleName::CraneOperator, 'Other Operator');
+    foreach ([$designatedRelief, $otherOperator] as $reliefCandidate) {
+        $reliefCandidate->personnelCredentials()->create([
+            'kind' => 'operator_certification',
+            'credential_number' => 'SEC-OP-'.$reliefCandidate->id,
+            'credential_type' => 'TESDA',
+            'status' => 'active',
+            'issued_at' => now()->subYear(),
+            'expires_at' => now()->addYear(),
+        ]);
+    }
     $manager = secUser(RoleName::OperationsManager, 'Ops Manager');
     $admin = secUser(RoleName::SystemAdministrator, 'Sys Admin');
 

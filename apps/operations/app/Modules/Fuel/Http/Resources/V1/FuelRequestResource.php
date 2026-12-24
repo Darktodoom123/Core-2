@@ -93,6 +93,13 @@ final class FuelRequestResource extends JsonResource
                     'display_burn_rate_unit' => $log->displayBurnRateUnit(),
                     'is_anomaly' => $log->is_anomaly,
                     'anomaly_reason' => $log->anomaly_reason,
+                    'requires_anomaly_review' => $log->requiresAnomalyReview(),
+                    'anomaly_reviewed_at' => $log->anomaly_reviewed_at?->toISOString(),
+                    'anomaly_review_note' => $log->anomaly_review_note,
+                    'anomaly_reviewed_by' => $log->relationLoaded('anomalyReviewer') && $log->anomalyReviewer !== null ? [
+                        'id' => (int) $log->anomalyReviewer->getKey(),
+                        'name' => $log->anomalyReviewer->name,
+                    ] : null,
                     'total_cost' => $log->total_cost,
                     'price_per_litre' => $log->price_per_litre,
                     'remarks' => $log->remarks,

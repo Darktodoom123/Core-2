@@ -19,6 +19,7 @@ use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Http\Requests\ReportDispatchJobDelayRequest;
 use App\Modules\Dispatch\Http\Requests\TransitionDispatchJobRequest;
 use App\Modules\Dispatch\Http\Resources\V1\DispatchJobResource;
+use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchJobDelay;
@@ -27,6 +28,7 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\DispatchCancellationNotification;
 use App\Platform\Notifications\DispatchDelayNotification;
 use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
 use App\Platform\Workspace\Events\WorkspaceUpdated;
@@ -106,12 +108,12 @@ final class FieldDispatchJobController extends Controller
         $commandId = $idempotency->resolveCommandId($request, required: true);
 
         $execute = function () use ($request, $dispatchJob, $assignment, $action, $commands, $commandId): JsonResponse {
+            abort_unless($assignment->dispatch_job_id === $dispatchJob->id, 404);
+
             $expectedVersion = (int) $request->validated('version');
             $responseType = AssignmentResponse::from($request->validated('response'));
             $attempt = $this->resolveV2Attempt($dispatchJob);
-
-            $offer = $attempt?->offers()->where('legacy_assignment_id', $assignment->id)->first()
-                ?? $attempt?->offers()->where('user_id', $assignment->user_id)->first();
+            $offer = $this->resolveOpenOffer($attempt, $assignment->id, $assignment->user_id);
 
             if (config('dispatch.v2_commands_enabled') && $attempt !== null && $offer !== null) {
                 $mutation = DispatchV2Mutation::forVersion(
@@ -121,21 +123,28 @@ final class FieldDispatchJobController extends Controller
                 );
 
                 try {
-                    if ($responseType === AssignmentResponse::Accepted) {
-                        $commands->acceptOffer($request->user(), $offer, $mutation);
-                    } else {
-                        $commands->rejectOffer($request->user(), $offer, $mutation);
-                    }
+                    DB::transaction(function () use ($responseType, $commands, $request, $offer, $mutation, $assignment, $dispatchJob, $attempt): void {
+                        if ($responseType === AssignmentResponse::Accepted) {
+                            $commands->acceptOffer($request->user(), $offer, $mutation);
+                        } else {
+                            $commands->rejectOffer($request->user(), $offer, $mutation);
+                        }
+
+                        $now = now();
+                        $attributes = [
+                            'response_status' => $responseType,
+                            'responded_at' => $now,
+                            'response_reason' => $request->validated('reason'),
+                        ];
+                        if ($responseType === AssignmentResponse::Rejected) {
+                            $attributes['active_until'] = $now;
+                        }
+                        $assignment->update($attributes);
+                        $dispatchJob->update(['version' => $attempt->fresh()->version]);
+                    });
                 } catch (DispatchV2CommandException $e) {
                     $this->handleV2CommandException($e, $dispatchJob, $attempt, $request, $expectedVersion);
                 }
-
-                $assignment->update([
-                    'response_status' => $responseType,
-                    'responded_at' => now(),
-                    'response_reason' => $request->validated('reason'),
-                ]);
-                $dispatchJob->update(['version' => $attempt->fresh()->version]);
             } else {
                 try {
                     $action->handle(
@@ -216,7 +225,7 @@ final class FieldDispatchJobController extends Controller
                 try {
                     DB::transaction(function () use ($statusStr, $attempt, $request, $commands, $mutation, $dispatchJob): void {
                         if ($statusStr === 'accepted') {
-                            $offer = $attempt->offers()->where('user_id', $request->user()->id)->first();
+                            $offer = $this->resolveOpenOffer($attempt, null, $request->user()->id);
                             if ($offer !== null && $offer->status !== DispatchAssignmentOfferStatus::Accepted) {
                                 $commands->acceptOffer($request->user(), $offer, $mutation);
                             }
@@ -232,11 +241,43 @@ final class FieldDispatchJobController extends Controller
                                     'responded_at' => now(),
                                 ]);
                             }
+                            $dispatchJob->update(['version' => $attempt->fresh()->version]);
                         } elseif ($statusStr === 'cancelled') {
-                            $commands->cancel($request->user(), $attempt, $mutation);
-                            $dispatchJob->transitionTo(DispatchStatus::Cancelled, [
-                                'version' => $attempt->fresh()->version,
+                            $now = now()->toImmutable();
+                            $reason = trim((string) ($request->validated('reason') ?? ''));
+                            $affectedPersonnel = $dispatchJob->personnelAssignments()
+                                ->whereNull('active_until')
+                                ->orderBy('id')
+                                ->with('user')
+                                ->get();
+                            $updatedAttempt = $commands->cancel($request->user(), $attempt, $mutation);
+                            $lockedJob = DispatchJob::query()->whereKey($dispatchJob->id)->lockForUpdate()->firstOrFail();
+                            $before = $lockedJob->only(['status', 'version', 'cancelled_by', 'cancellation_reason']);
+                            $lockedJob->cancelled_at = $now;
+                            $lockedJob->transitionTo(DispatchStatus::Cancelled, [
+                                'cancelled_by' => $request->user()->id,
+                                'cancellation_reason' => $reason !== '' ? $reason : null,
+                                'version' => $updatedAttempt->version,
                             ]);
+                            app(RecordAuditEvent::class)->handle(
+                                $request->user(),
+                                $lockedJob,
+                                'dispatch.cancelled',
+                                $before,
+                                $lockedJob->only(['status', 'version', 'cancelled_by', 'cancellation_reason']),
+                                $reason !== '' ? $reason : null,
+                            );
+                            DB::afterCommit(function () use ($lockedJob, $affectedPersonnel, $reason): void {
+                                foreach ($affectedPersonnel as $assignment) {
+                                    $user = $assignment->user;
+                                    if ($user && $user->isAccountActive()) {
+                                        SendQueuedNotificationJob::dispatch(
+                                            $user,
+                                            new DispatchCancellationNotification($lockedJob, $reason)
+                                        );
+                                    }
+                                }
+                            });
                         } elseif (in_array($statusStr, ['en_route', 'arrived', 'working', 'completed'], true)) {
                             $attemptStatus = match ($statusStr) {
                                 'en_route' => DispatchAttemptStatus::EnRoute,
@@ -322,6 +363,34 @@ final class FieldDispatchJobController extends Controller
         assert($response instanceof JsonResponse);
 
         return $response;
+    }
+
+    private function resolveOpenOffer(?DispatchExecutionAttempt $attempt, ?int $legacyAssignmentId, int $userId): ?DispatchAssignmentOffer
+    {
+        if ($attempt === null) {
+            return null;
+        }
+
+        $openValues = DispatchAssignmentOfferStatus::openValues();
+        if ($legacyAssignmentId !== null) {
+            $byLegacy = $attempt->offers()
+                ->whereIn('status', $openValues)
+                ->where('legacy_assignment_id', $legacyAssignmentId)
+                ->latest('id')
+                ->first();
+            if ($byLegacy instanceof DispatchAssignmentOffer) {
+                return $byLegacy;
+            }
+        }
+
+        $latestPlanVersionId = $attempt->planVersions()->orderByDesc('version')->orderByDesc('id')->value('id');
+
+        return $attempt->offers()
+            ->whereIn('status', $openValues)
+            ->where('user_id', $userId)
+            ->when($latestPlanVersionId !== null, fn ($query) => $query->where('plan_version_id', $latestPlanVersionId))
+            ->latest('id')
+            ->first();
     }
 
     private function resolveV2Attempt(DispatchJob $job): ?DispatchExecutionAttempt

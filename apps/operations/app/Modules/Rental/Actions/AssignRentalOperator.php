@@ -2,6 +2,10 @@
 
 namespace App\Modules\Rental\Actions;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Rental\Enums\RentalOperatorType;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalOperatorAssignment;
@@ -94,11 +98,60 @@ final class AssignRentalOperator
                 ->where(function ($query) use ($start): void {
                     $query->whereNull('active_until')->orWhere('active_until', '>', $start);
                 })
+                ->whereHas('reservation', function ($query): void {
+                    $query->whereIn('status', [
+                        RentalReservationStatus::Requested->value,
+                        RentalReservationStatus::Reserved->value,
+                        RentalReservationStatus::CheckedOut->value,
+                    ]);
+                })
                 ->lockForUpdate()
                 ->exists();
             if ($overlap) {
                 throw ValidationException::withMessages([
                     'user_id' => 'The operator is already assigned during this rental period.',
+                ]);
+            }
+
+            $dispatchOverlap = DispatchPersonnelAssignment::query()
+                ->where('user_id', $operator->id)
+                ->where(function ($query) use ($start): void {
+                    $query->whereNull('active_until')->orWhere('active_until', '>', $start);
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('response_status')
+                        ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+                })
+                ->whereHas('job', function ($query) use ($lockedReservation, $start, $end): void {
+                    $query->whereNotIn('status', [
+                        DispatchStatus::Completed->value,
+                        DispatchStatus::Cancelled->value,
+                    ]);
+
+                    if ($lockedReservation->dispatch_job_id !== null) {
+                        $query->where('id', '!=', $lockedReservation->dispatch_job_id);
+                    }
+
+                    $query->where(function ($excludeSelf) use ($lockedReservation): void {
+                        $excludeSelf->whereNull('source_type')
+                            ->orWhere('source_type', '!=', DispatchSourceType::RentalReservation->value)
+                            ->orWhereNull('source_id')
+                            ->orWhere('source_id', '!=', $lockedReservation->id);
+                    });
+
+                    $query->where(function ($window) use ($start, $end): void {
+                        $window->whereNull('scheduled_start')
+                            ->orWhereNull('scheduled_end')
+                            ->orWhere(function ($overlap) use ($start, $end): void {
+                                $overlap->where('scheduled_start', '<', $end)
+                                    ->where('scheduled_end', '>', $start);
+                            });
+                    });
+                })
+                ->exists();
+            if ($dispatchOverlap) {
+                throw ValidationException::withMessages([
+                    'user_id' => 'The operator is already assigned to an overlapping dispatch during this rental period.',
                 ]);
             }
 

@@ -261,10 +261,8 @@ test('legacy coverage links open operational coverage and restore the selected s
         (await coverageLink.getAttribute('href'))!,
         'http://localhost',
     );
-    expect(
-        coverageTarget.searchParams.get('dispatch_tab') === 'project-plans' ||
-            coverageTarget.searchParams.get('dispatch_mode') === 'resources',
-    ).toBe(true);
+    expect(coverageTarget.searchParams.get('view')).toBe('assign');
+    expect(coverageTarget.searchParams.get('assign_tab')).toBe('coverage');
     await coverageLink.click();
     await expect(
         page.getByRole('dialog').getByText('Shift coverage', { exact: true }),

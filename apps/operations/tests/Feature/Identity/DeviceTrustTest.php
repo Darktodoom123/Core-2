@@ -554,7 +554,8 @@ it('reports a device lost, marking it lost and terminating all sessions and toke
 
     expect(TrustedDevice::where('id', $device->id)->count())->toBe(0)
         ->and($user->tokens()->count())->toBe(0)
-        ->and(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+        ->and($user->fresh()->remember_token)->toBeNull()
+        ->and(DB::table('sessions')->where('id', 'lost-session-id')->count())->toBe(0);
 });
 
 it('cleans up OTP state and rate limits gracefully when mail delivery fails', function (): void {
@@ -877,4 +878,72 @@ it('falls back to reading the legacy unprefixed device trust cookie during HTTPS
         ])
         ->assertRedirect('/');
     $this->assertAuthenticatedAs($user);
+});
+
+it('revokes remember_token, all tokens, and all sessions when reporting the current device lost, while preserving the caller session for a different device', function (): void {
+    $user = User::factory()->create([
+        'username' => 'lost.scope.user',
+        'email' => 'lost.scope@example.com',
+        'remember_token' => 'secret-remember-token',
+        'is_active' => true,
+    ]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    $user->createToken('Phone A');
+    $user->createToken('Tablet B');
+
+    $currentToken = 'current-web-trust-token-123456';
+    $currentDevice = TrustedDevice::create([
+        'user_id' => $user->id,
+        'device_id' => (string) Str::uuid(),
+        'device_label' => 'Current Laptop',
+        'device_key_hash' => hash('sha256', $currentToken),
+        'platform' => 'web',
+        'ip_address' => '10.0.0.1',
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $otherDevice = TrustedDevice::create([
+        'user_id' => $user->id,
+        'device_id' => (string) Str::uuid(),
+        'device_label' => 'Stolen Phone',
+        'device_key_hash' => hash('sha256', 'other-phone-trust-token'),
+        'platform' => 'mobile',
+        'ip_address' => '10.0.0.2',
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    // Insert another device session that must be wiped.
+    DB::table('sessions')->insert([
+        ['id' => 'other-session-1', 'user_id' => $user->id, 'ip_address' => '10.0.0.9', 'user_agent' => 'Safari', 'payload' => serialize([]), 'last_activity' => time()],
+    ]);
+
+    // Reporting a DIFFERENT device preserves only the caller's reporting web session, clears remember_token and ALL tokens.
+    $this->actingAs($user)
+        ->withCredentials()
+        ->withCookie(DeviceTrustService::COOKIE_NAME, $currentToken)
+        ->postJson("/account/trusted-devices/{$otherDevice->device_id}/lost")
+        ->assertOk();
+
+    $reportingSessionId = (string) session('active_session_id');
+    expect($reportingSessionId)->not->toBe('')
+        ->and($user->fresh()->remember_token)->toBeNull()
+        ->and($user->tokens()->count())->toBe(0)
+        ->and(TrustedDevice::whereKey($otherDevice->id)->exists())->toBeFalse()
+        ->and(TrustedDevice::whereKey($currentDevice->id)->exists())->toBeTrue()
+        ->and(DB::table('sessions')->where('user_id', $user->id)->pluck('id')->all())->toBe([$reportingSessionId]);
+
+    // Reporting the CURRENT device deletes ALL sessions including the caller's session.
+    $user->forceFill(['remember_token' => 'restored-remember'])->save();
+    $user->createToken('Phone C');
+
+    $this->actingAs($user)
+        ->withCredentials()
+        ->withCookie(DeviceTrustService::COOKIE_NAME, $currentToken)
+        ->postJson("/account/trusted-devices/{$currentDevice->device_id}/lost")
+        ->assertOk();
+
+    expect($user->fresh()->remember_token)->toBeNull()
+        ->and($user->tokens()->count())->toBe(0)
+        ->and(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
 });

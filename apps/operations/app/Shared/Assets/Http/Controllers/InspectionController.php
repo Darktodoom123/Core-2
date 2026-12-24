@@ -6,12 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Shared\Assets\Contracts\PendingHandoverCanceller;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\Inspection;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +28,8 @@ final class InspectionController extends Controller
         RecordAuditEvent $audit,
         OperationalAssetStatusGuard $statusGuard,
         IdempotentCommandService $idempotentCommandService,
+        UnitLinkReleaser $unitLinks,
+        PendingHandoverCanceller $handovers,
     ): Response {
         $isFleet = in_array($operationalAsset->kind, ['truck', 'vehicle'], true);
         Gate::authorize(($isFleet ? PermissionName::FleetInspect : PermissionName::EquipmentInspect)->value);
@@ -38,8 +43,8 @@ final class InspectionController extends Controller
 
         $commandId = $idempotentCommandService->resolveCommandId($request);
 
-        $execute = function () use ($request, $operationalAsset, $validated, $audit, $statusGuard): Response {
-            $inspection = DB::transaction(function () use ($request, $operationalAsset, $validated, $audit, $statusGuard): Inspection {
+        $execute = function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): Response {
+            $inspection = DB::transaction(function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): Inspection {
                 $asset = OperationalAsset::query()->withTrashed()->lockForUpdate()->findOrFail($operationalAsset->id);
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
                 Gate::forUser($request->user())->authorize(($isFleet ? PermissionName::FleetInspect : PermissionName::EquipmentInspect)->value);
@@ -73,6 +78,8 @@ final class InspectionController extends Controller
                             usageType: AssetUsageType::AssetStatusChange,
                             targetStatus: AssetStatus::UnderMaintenance,
                         ));
+                        $unitLinks->forAsset((int) $asset->id, UnitLinkReleaseReason::SafetyLockout);
+                        $handovers->cancelForAsset($asset->code);
 
                         if (! $hasOpenBlockingWorkOrders) {
 

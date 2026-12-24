@@ -14,7 +14,7 @@ final class DispatchDeskJobsController extends Controller
     {
         $filters = $request->filters();
         $page = $query->paginate($request->user(), $filters);
-        $countFilters = [...$filters, 'attention' => false, 'needs_assignment' => false];
+        $countFilters = [...$filters, 'attention' => false, 'needs_assignment' => false, 'stage' => null];
 
         return response()->json([
             'jobs' => OperationsWorkspaceViewModel::jobs($page->getCollection()),
@@ -24,6 +24,7 @@ final class DispatchDeskJobsController extends Controller
             'per_page' => $page->perPage(),
             'attention_total' => $query->attentionCount($request->user(), $countFilters),
             'needs_assignment_total' => $query->needsAssignmentCount($request->user(), $countFilters),
+            'stage_counts' => $query->stageCounts($request->user(), $countFilters),
             'desk_counts' => $query->counts($request->user()),
         ]);
     }

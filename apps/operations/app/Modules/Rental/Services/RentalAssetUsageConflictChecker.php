@@ -2,6 +2,7 @@
 
 namespace App\Modules\Rental\Services;
 
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservationItem;
 use App\Shared\Assets\Contracts\AssetUsageConflictChecker;
@@ -19,9 +20,19 @@ final class RentalAssetUsageConflictChecker implements AssetUsageConflictChecker
             return [];
         }
 
+        $dispatchJobId = $request->source?->aggregateType === 'dispatch_job'
+            ? $request->source->aggregateId
+            : null;
+        $linkedReservationId = $dispatchJobId !== null
+            ? DispatchJob::query()
+                ->whereKey($dispatchJobId)
+                ->where('source_type', 'rental_reservation')
+                ->value('source_id')
+            : null;
+
         $query = RentalReservationItem::query()
             ->where('operational_asset_id', $request->assetId)
-            ->whereHas('reservation', function ($reservation) use ($request): void {
+            ->whereHas('reservation', function ($reservation) use ($request, $dispatchJobId, $linkedReservationId): void {
                 $reservation->whereIn('status', [
                     RentalReservationStatus::Requested->value,
                     RentalReservationStatus::Reserved->value,
@@ -35,6 +46,17 @@ final class RentalAssetUsageConflictChecker implements AssetUsageConflictChecker
                         AssetUsageType::RentalReturn,
                     ], true)) {
                     $reservation->where('id', '<>', $request->source->aggregateId);
+                }
+
+                if ($dispatchJobId !== null) {
+                    $reservation->where(function ($excludeSelf) use ($dispatchJobId): void {
+                        $excludeSelf->whereNull('dispatch_job_id')
+                            ->orWhere('dispatch_job_id', '<>', $dispatchJobId);
+                    });
+
+                    if ($linkedReservationId !== null) {
+                        $reservation->where('id', '<>', (int) $linkedReservationId);
+                    }
                 }
 
                 if ($request->windowStart !== null && $request->windowEnd !== null) {

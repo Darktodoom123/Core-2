@@ -33,11 +33,13 @@ class ReportExportController extends Controller
             'fuel_source' => $validated['fuel_source'] ?? null,
         ]);
 
-        $createAction->execute($user, $type, $format, $filters);
+        $export = $createAction->execute($user, $type, $format, $filters);
 
         return back(fallback: route('operations', ['section' => 'reports']))->with('flash', [
             'tone' => 'success',
-            'message' => 'Export task requested. Your file is generating in the background.',
+            'message' => $export->wasRecentlyCreated
+                ? 'Export task requested. Your file is generating in the background.'
+                : 'An identical export is already queued or generating.',
         ]);
     }
 

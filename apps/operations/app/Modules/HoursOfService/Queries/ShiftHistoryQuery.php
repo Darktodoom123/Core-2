@@ -2,13 +2,17 @@
 
 namespace App\Modules\HoursOfService\Queries;
 
+use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
+use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Models\User;
 use App\Shared\Support\KeysetPage;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Office history of operator shifts with DOLE-OSHC 9h/10h flags (FR-HOS-003,
@@ -42,9 +46,9 @@ final class ShiftHistoryQuery
                 $q->where('started_at', '>=', now()->subDays($days)->startOfDay());
             });
 
-        $this->applyFlag($query, $flag);
-
         $now = CarbonImmutable::now();
+        $this->applyFlag($query, $flag, $now);
+
         $page = KeysetPage::respond(
             $query,
             $request,
@@ -52,38 +56,67 @@ final class ShiftHistoryQuery
             fn (OperatorShift $shift): array => $this->serialize($shift, $now),
         );
 
+        $viewer = $request->user();
         $page['meta']['thresholds'] = [
             'warning_minutes' => DoleOperatingLimit::WARNING_MINUTES,
             'cap_minutes' => DoleOperatingLimit::CAP_MINUTES,
         ];
+        $page['meta']['can_force_close'] = $viewer instanceof User && (
+            $viewer->can(PermissionName::AssignmentsOverride->value)
+            || $viewer->can(PermissionName::SystemConfigure->value)
+        );
 
         return $page;
     }
 
     /**
-     * Stored minutes are final for closed shifts; open shifts may still be
-     * running, so the flag filters use stored totals and the row shows live time.
+     * Match stored totals and, for open shifts, live running operating/driving
+     * time using driver-portable SQL so filter results match serialized flags.
      *
      * @param  Builder<OperatorShift>  $query
      */
-    private function applyFlag(Builder $query, string $flag): void
+    private function applyFlag(Builder $query, string $flag, CarbonImmutable $now): void
     {
-        $counted = '(operating_minutes + driving_minutes)';
+        $counted = '(operator_shifts.operating_minutes + operator_shifts.driving_minutes)';
+        $openValues = array_map(static fn (ShiftStatus $s): string => $s->value, ShiftStatus::openValues());
+        $countedStatuses = [DutyStatus::OPERATING->value, DutyStatus::DRIVING->value];
+        $driver = DB::getDriverName();
+        $elapsedSql = $driver === 'pgsql'
+            ? 'GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (?::timestamp - operator_duty_logs.started_at)) / 60))'
+            : 'MAX(0, CAST((julianday(?) - julianday(operator_duty_logs.started_at)) * 1440 AS INTEGER))';
+        $nowSql = $now->toDateTimeString();
+
+        $applyThreshold = static function (Builder $target, int $threshold, bool $includeLockedOut) use ($counted, $openValues, $countedStatuses, $elapsedSql, $nowSql): void {
+            $target->where(function (Builder $q) use ($counted, $threshold, $openValues, $countedStatuses, $elapsedSql, $nowSql, $includeLockedOut): void {
+                $q->whereRaw("{$counted} >= ?", [$threshold]);
+                if ($includeLockedOut) {
+                    $q->orWhere('status', ShiftStatus::LOCKED_OUT->value);
+                }
+                $q->orWhere(function (Builder $open) use ($counted, $threshold, $openValues, $countedStatuses, $elapsedSql, $nowSql): void {
+                    $open->whereIn('status', $openValues)
+                        ->whereExists(function ($sub) use ($counted, $threshold, $countedStatuses, $elapsedSql, $nowSql): void {
+                            $sub->selectRaw('1')
+                                ->from('operator_duty_logs')
+                                ->whereColumn('operator_duty_logs.operator_shift_id', 'operator_shifts.id')
+                                ->whereNull('operator_duty_logs.ended_at')
+                                ->whereIn('operator_duty_logs.duty_status', $countedStatuses)
+                                ->whereRaw("({$counted} + {$elapsedSql}) >= ?", [$nowSql, $threshold]);
+                        });
+                });
+            });
+        };
 
         match ($flag) {
-            'near_limit' => $query->whereRaw("{$counted} >= ?", [DoleOperatingLimit::WARNING_MINUTES]),
-            'cap_reached' => $query->where(function (Builder $q) use ($counted): void {
-                $q->whereRaw("{$counted} >= ?", [DoleOperatingLimit::CAP_MINUTES])
-                    ->orWhere('status', ShiftStatus::LOCKED_OUT->value);
-            }),
+            'near_limit' => $applyThreshold($query, DoleOperatingLimit::WARNING_MINUTES, false),
+            'cap_reached' => $applyThreshold($query, DoleOperatingLimit::CAP_MINUTES, true),
             'uncertified' => $query->where('status', ShiftStatus::COMPLETED->value)->where('is_certified', false),
-            'open' => $query->whereIn('status', array_map(static fn (ShiftStatus $s): string => $s->value, ShiftStatus::openValues())),
+            'open' => $query->whereIn('status', $openValues),
             default => null,
         };
     }
 
     /** @return array<string, mixed> */
-    private function serialize(OperatorShift $shift, CarbonImmutable $now): array
+    public function serialize(OperatorShift $shift, CarbonImmutable $now): array
     {
         $isOpen = $shift->status->isOpen();
         $countedMinutes = DoleOperatingLimit::minutesUsed($shift, $isOpen ? $shift->activeDutyLog : null, $now);

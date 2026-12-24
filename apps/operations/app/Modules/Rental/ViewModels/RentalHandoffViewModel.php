@@ -2,7 +2,10 @@
 
 namespace App\Modules\Rental\ViewModels;
 
+use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
+use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -13,18 +16,22 @@ final class RentalHandoffViewModel
      * @param  Collection<int, RentalReservation>  $reservations
      * @return array<int, array<string, mixed>>
      */
-    public static function collection(Collection $reservations): array
+    public static function collection(Collection $reservations, ?User $actor = null): array
     {
-        return $reservations->map(static fn (RentalReservation $reservation): array => self::single($reservation))->values()->all();
+        return $reservations->map(static fn (RentalReservation $reservation): array => self::single($reservation, $actor))->values()->all();
     }
 
     /**
      * @return array<string, mixed>
      */
-    public static function single(RentalReservation $reservation): array
+    public static function single(RentalReservation $reservation, ?User $actor = null): array
     {
+        $resolvedActor = $actor ?? (auth()->user() instanceof User ? auth()->user() : null);
         $status = $reservation->getAttribute('status');
         $statusValue = $status instanceof \BackedEnum ? (string) $status->value : (string) $status;
+        $statusEnum = $status instanceof RentalReservationStatus
+            ? $status
+            : RentalReservationStatus::tryFrom($statusValue);
         $latestEvidence = $reservation->relationLoaded('latestHandoverEvidence')
             ? $reservation->getRelationValue('latestHandoverEvidence')
             : $reservation->latestHandoverEvidence;
@@ -45,6 +52,9 @@ final class RentalHandoffViewModel
             'location' => $reservation->delivery_location,
             'dispatch_job_id' => $reservation->dispatch_job_id,
             'ready' => $reservation->isReadyForDispatchHandoff(),
+            'can_cancel' => $resolvedActor !== null
+                && $resolvedActor->can(PermissionName::RentalCancel->value)
+                && ($statusEnum?->canCancel() ?? false),
             'start_date' => self::dateOnly($reservation->getAttribute('start_date')),
             'end_date' => self::dateOnly($reservation->getAttribute('end_date')),
             'has_evidence' => $latestEvidence !== null,

@@ -62,6 +62,9 @@ class HosShiftController extends Controller
             $initialDuty = isset($validated['duty_status'])
                 ? DutyStatus::from($validated['duty_status'])
                 : DutyStatus::OPERATING;
+            $standbyReason = isset($validated['standby_reason'])
+                ? StandbyReason::from($validated['standby_reason'])
+                : null;
 
             $shift = $action->execute(
                 user: $user,
@@ -76,6 +79,7 @@ class HosShiftController extends Controller
                 locationName: $validated['location_name'] ?? null,
                 remarks: $validated['remarks'] ?? null,
                 occurredAt: isset($validated['occurred_at']) ? Carbon::parse($validated['occurred_at']) : null,
+                standbyReason: $standbyReason,
             );
 
             return response()->json([

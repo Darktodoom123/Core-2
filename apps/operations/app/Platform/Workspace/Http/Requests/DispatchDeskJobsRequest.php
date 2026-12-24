@@ -29,18 +29,24 @@ final class DispatchDeskJobsRequest extends FormRequest
             'source' => ['sometimes', Rule::in(['all', 'manual', 'service_request', 'rental_reservation'])],
             'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
             'attention' => ['sometimes', 'boolean'],
+            'delayed' => ['sometimes', 'boolean'],
+            'stage' => ['sometimes', 'nullable', Rule::in(['dispatched', 'en_route', 'arrived', 'working'])],
+            'outcome' => ['sometimes', 'nullable', Rule::in(['all', 'completed', 'cancelled'])],
             'needs_assignment' => ['sometimes', 'boolean'],
             'ends_after' => [...$timestamp, 'required_if:view,schedule', 'required_with:starts_before'],
             'starts_before' => [...$timestamp, 'required_if:view,schedule', 'required_with:ends_after', 'after:ends_after'],
         ];
     }
 
-    /** @return array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention: bool, needs_assignment: bool} */
+    /** @return array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention: bool, delayed: bool, stage: string|null, outcome: string, needs_assignment: bool} */
     public function filters(): array
     {
-        /** @var array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool|string|int, needs_assignment?: bool|string|int} $validated */
+        /** @var array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool|string|int, delayed?: bool|string|int, stage?: string|null, outcome?: string|null, needs_assignment?: bool|string|int} $validated */
         $validated = $this->validated();
         $validated['attention'] = $this->boolean('attention');
+        $validated['delayed'] = $this->boolean('delayed');
+        $validated['stage'] = is_string($validated['stage'] ?? null) && $validated['stage'] !== '' ? $validated['stage'] : null;
+        $validated['outcome'] = is_string($validated['outcome'] ?? null) && $validated['outcome'] !== '' ? $validated['outcome'] : 'all';
         $validated['needs_assignment'] = $this->boolean('needs_assignment');
 
         return $validated;

@@ -51,7 +51,7 @@ class NotificationController extends Controller
         }
 
         return redirect()->back()->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => 'Notification marked as read.',
         ]);
     }
@@ -78,7 +78,7 @@ class NotificationController extends Controller
         }
 
         return redirect()->back()->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => 'All notifications marked as read.',
         ]);
     }

@@ -106,7 +106,7 @@ class OperationalAsset extends Model
     public function activeOperatorShift(): HasOne
     {
         return $this->hasOne(OperatorShift::class, 'operational_asset_id')
-            ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+            ->whereIn('status', ShiftStatus::openValues())
             ->latestOfMany('started_at');
     }
 

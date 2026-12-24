@@ -16,7 +16,8 @@ class WorkspaceUpdated implements ShouldBroadcastNow
     public function __construct(
         public string $resourceType = 'workspace',
         public string $action = 'updated',
-        public ?string $timestamp = null
+        public ?string $timestamp = null,
+        public ?int $dispatchJobId = null,
     ) {
         $this->timestamp ??= now()->toIso8601String();
     }
@@ -45,6 +46,7 @@ class WorkspaceUpdated implements ShouldBroadcastNow
             'resource_type' => $this->resourceType,
             'action' => $this->action,
             'timestamp' => $this->timestamp,
+            ...($this->dispatchJobId === null ? [] : ['dispatch_job_id' => $this->dispatchJobId]),
         ];
     }
 }

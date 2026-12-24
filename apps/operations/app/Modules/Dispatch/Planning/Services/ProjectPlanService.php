@@ -6,11 +6,14 @@ use App\Modules\Dispatch\Planning\Enums\ProjectPlanStatus;
 use App\Modules\Dispatch\Planning\Models\ProjectAllocation;
 use App\Modules\Dispatch\Planning\Models\ProjectPhase;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
+use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Data\AssetUsageSource;
+use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -230,7 +233,7 @@ final class ProjectPlanService
     /** @param array<string, mixed> $data
      * @return array{conflicts:list<string>,affected_shifts:list<array{id:int,reference:string}>,consequence:string}
      */
-    public function allocationPreview(ProjectPhase $phase, array $data, ?int $id = null): array
+    public function allocationPreview(ProjectPhase $phase, array $data, ?int $id = null, bool $forConfirmation = false): array
     {
         $start = CarbonImmutable::parse($data['starts_at']);
         $end = CarbonImmutable::parse($data['ends_at']);
@@ -244,19 +247,40 @@ final class ProjectPlanService
         if ($sameKind) {
             $conflicts[] = 'This asset already has an overlapping allocation of this type in the phase.';
         }
+
+        $shifts = $phase->shifts()->with('job.assetAssignments')->get();
+        $activeOnThisPhase = $forConfirmation && $shifts->contains(function (ProjectShift $shift) use ($data): bool {
+            $job = $shift->job;
+            if ($job->trashed() || in_array($job->status->value, ['draft', 'pending_approval', 'scheduled', 'completed', 'cancelled'], true)) {
+                return false;
+            }
+
+            return $job->assetAssignments->whereNull('active_until')
+                ->contains('operational_asset_id', (int) $data['operational_asset_id']);
+        });
+        $assetStatus = $activeOnThisPhase
+            ? OperationalAsset::query()->whereKey((int) $data['operational_asset_id'])->value('status')
+            : null;
+        $statusValue = $assetStatus instanceof AssetStatus ? $assetStatus : (is_string($assetStatus) ? AssetStatus::tryFrom($assetStatus) : null);
+        $ignoreInUseStatus = $activeOnThisPhase
+            && $statusValue !== null
+            && in_array($statusValue, [AssetStatus::Assigned, AssetStatus::Working], true);
+
         $assessment = $this->availability->assess(new AssetUsageRequest(
             (int) $data['operational_asset_id'], AssetUsageType::DispatchAssign, $start, $end,
             source: new AssetUsageSource('project_phase', (int) $phase->id),
-            excludedAssignmentIds: $phase->shifts()->with('job.assetAssignments')->get()->flatMap(fn ($s) => $s->job->assetAssignments->pluck('id'))->all(),
+            excludedAssignmentIds: $shifts->flatMap(fn ($s) => $s->job->assetAssignments->pluck('id'))->all(),
         ));
         foreach ($assessment->conflicts as $conflict) {
             // Maintenance may target an unsafe asset, but cannot displace another commitment.
             if ($data['kind'] === 'maintenance' && in_array($conflict->code, ['asset.not_dispatchable', 'asset.maintenance_block', 'asset.inspection_required'], true)) {
                 continue;
             }
+            if ($ignoreInUseStatus && $conflict->code === 'asset.not_dispatchable') {
+                continue;
+            }
             $conflicts[] = $conflict->message;
         }
-        $shifts = $phase->shifts()->with('job')->get();
         $affected = [];
         foreach ($shifts as $shift) {
             $job = $shift->job;
@@ -264,7 +288,7 @@ final class ProjectPlanService
                 continue;
             }
             $affected[] = ['id' => $job->id, 'reference' => $job->reference];
-            if (! in_array($job->status->value, ['draft', 'pending_approval', 'scheduled'], true)) {
+            if (! $forConfirmation && ! in_array($job->status->value, ['draft', 'pending_approval', 'scheduled'], true)) {
                 $conflicts[] = 'An active shift uses this phase. Finish or cancel it before changing allocations.';
             }
         }
@@ -314,7 +338,7 @@ final class ProjectPlanService
             $this->availability->lockAssetsForUpdate($phases->flatMap(fn ($p) => $p->allocations->pluck('operational_asset_id'))->all());
             foreach ($phases as $phase) {
                 foreach ($phase->allocations as $allocation) {
-                    $preview = $this->allocationPreview($phase, $allocation->toArray(), $allocation->id);
+                    $preview = $this->allocationPreview($phase, $allocation->toArray(), $allocation->id, forConfirmation: true);
                     if ($preview['conflicts'] !== []) {
                         throw ValidationException::withMessages(['plan' => $preview['conflicts']]);
                     }
@@ -326,6 +350,99 @@ final class ProjectPlanService
                 'approved_by' => $actor->id, 'approved_at' => now(), 'submitted_by' => $actor->id, 'decision_reason' => null,
             ]);
             $this->audit->handle($actor, $locked, 'project_plan.confirmed', $before, $locked->toArray());
+        });
+    }
+
+    public function deleteAllocation(User $actor, ProjectPlan $plan, int $phaseId, int $allocationId, int $version): void
+    {
+        $this->change($actor, $plan, $version, 'project_plan.allocation_deleted', function (ProjectPlan $locked) use ($actor, $phaseId, $allocationId): void {
+            $phase = $this->phase($locked, $phaseId);
+            if ($phase->shifts()->whereHas('job', fn ($query) => $query->whereNull('deleted_at')
+                ->whereNotIn('status', ['draft', 'pending_approval', 'scheduled', 'completed', 'cancelled']))->exists()) {
+                throw ValidationException::withMessages(['allocation' => 'An active shift uses this phase. Finish or cancel it before removing allocations.']);
+            }
+
+            /** @var ProjectAllocation $allocation */
+            $allocation = $phase->allocations()->whereKey($allocationId)->lockForUpdate()->firstOrFail();
+            $before = $allocation->toArray();
+            $assetId = (int) $allocation->operational_asset_id;
+            $kind = (string) $allocation->kind;
+            $startsAt = $allocation->starts_at;
+            $endsAt = $allocation->ends_at;
+            $allocation->delete();
+
+            if ($kind === 'reservation') {
+                $now = now();
+                $shifts = $phase->shifts()->with('job.attempts.planVersions.requirementSlots')->get();
+                foreach ($shifts as $shift) {
+                    $job = $shift->job;
+                    if ($job->trashed() || ! in_array($job->status->value, ['draft', 'pending_approval', 'scheduled'], true)) {
+                        continue;
+                    }
+                    if ($job->scheduled_start === null || $job->scheduled_end === null) {
+                        continue;
+                    }
+                    if (! ($job->scheduled_start->lt($endsAt) && $job->scheduled_end->gt($startsAt))) {
+                        continue;
+                    }
+                    $stillCovered = $phase->allocations()
+                        ->where('kind', 'reservation')
+                        ->where('operational_asset_id', $assetId)
+                        ->where('starts_at', '<=', $job->scheduled_start)
+                        ->where('ends_at', '>=', $job->scheduled_end)
+                        ->exists();
+                    if (! $stillCovered) {
+                        $job->assetAssignments()
+                            ->whereNull('active_until')
+                            ->where('operational_asset_id', $assetId)
+                            ->update(['active_until' => $now]);
+
+                        $attempt = $job->attempts->sortByDesc('attempt_number')->first();
+                        $executionPlan = $attempt?->planVersions->sortByDesc('version')->first();
+                        $executionPlan?->requirementSlots()
+                            ->where('kind', 'asset')
+                            ->where('operational_asset_id', $assetId)
+                            ->delete();
+                    }
+                }
+            }
+
+            $this->audit->handle($actor, $allocation, 'project_allocation.deleted', $before, null);
+        }, true);
+    }
+
+    public function deletePhase(User $actor, ProjectPlan $plan, int $phaseId, int $version): void
+    {
+        $this->change($actor, $plan, $version, 'project_plan.phase_deleted', function (ProjectPlan $locked) use ($actor, $phaseId): void {
+            $phase = $this->phase($locked, $phaseId);
+            if ($phase->shifts()->exists()) {
+                throw ValidationException::withMessages(['phase' => 'Phases with generated shifts cannot be deleted.']);
+            }
+            $before = $phase->toArray();
+            $phase->delete();
+            $this->audit->handle($actor, $phase, 'project_phase.deleted', $before, null);
+        }, true);
+    }
+
+    public function deletePlan(User $actor, ProjectPlan $plan, int $version): void
+    {
+        abort_unless($plan->statusEnum()->isApproved() ? PlanningAccess::confirm($actor) : PlanningAccess::edit($actor), 403);
+
+        DB::transaction(function () use ($actor, $plan, $version): void {
+            $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            abort_unless($locked->statusEnum()->isApproved() ? PlanningAccess::confirm($actor) : PlanningAccess::edit($actor), 403);
+            $this->assertVersion($locked, $version);
+
+            $hasShifts = ProjectShift::query()
+                ->whereHas('phase', fn ($q) => $q->where('project_plan_id', $locked->id))
+                ->exists();
+            if ($hasShifts) {
+                throw ValidationException::withMessages(['plan' => 'Project plans with generated shifts cannot be deleted.']);
+            }
+
+            $before = $locked->toArray();
+            $locked->delete();
+            $this->audit->handle($actor, $locked, 'project_plan.deleted', $before, null);
         });
     }
 }

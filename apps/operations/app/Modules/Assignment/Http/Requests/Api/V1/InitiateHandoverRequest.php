@@ -15,6 +15,8 @@ final class InitiateHandoverRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'operational_asset_id' => ['nullable', 'integer', 'exists:operational_assets,id'],
+            'asset_code' => ['nullable', 'string', 'max:100'],
             'relief_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'remarks' => ['nullable', 'string', 'max:500'],
         ];

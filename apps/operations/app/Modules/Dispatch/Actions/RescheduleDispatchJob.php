@@ -2,8 +2,13 @@
 
 namespace App\Modules\Dispatch\Actions;
 
+use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Models\DispatchPlanVersion;
+use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\DispatchScheduleChangeNotification;
@@ -37,8 +42,33 @@ final class RescheduleDispatchJob
         }
 
         return DB::transaction(function () use ($actor, $job, $parsedStart, $parsedEnd, $reason, $version): DispatchJob {
+            // Lock in canonical global order: DispatchHandoff -> DispatchExecutionAttempt -> DispatchJob.
+            $handoffId = DispatchHandoff::query()
+                ->where('legacy_dispatch_job_id', $job->id)
+                ->value('id');
+            if ($handoffId !== null) {
+                DispatchHandoff::query()->whereKey($handoffId)->lockForUpdate()->first();
+            }
+
+            $attemptIds = DispatchExecutionAttempt::query()
+                ->where('legacy_dispatch_job_id', $job->id)
+                ->when($handoffId !== null, static fn ($query) => $query->orWhere('handoff_id', $handoffId))
+                ->orderBy('id')
+                ->pluck('id')
+                ->all();
+            $lockedAttempts = $attemptIds !== []
+                ? DispatchExecutionAttempt::query()->whereIn('id', $attemptIds)->orderBy('id')->lockForUpdate()->get()
+                : collect();
+
             /** @var DispatchJob $job */
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
+            Gate::forUser($actor)->authorize('update', $job);
+
+            if (ProjectShift::query()->where('dispatch_job_id', $job->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'scheduled_start' => 'Project shift schedules must be changed in Resource Coverage.',
+                ]);
+            }
 
             if ($job->version !== $version) {
                 throw ValidationException::withMessages([
@@ -63,6 +93,36 @@ final class RescheduleDispatchJob
                 'scheduled_end' => $parsedEnd,
                 'version' => $job->version + 1,
             ]);
+
+            /** @var DispatchExecutionAttempt|null $attempt */
+            $attempt = $lockedAttempts
+                ->sortByDesc(static fn (DispatchExecutionAttempt $item): array => [$item->attempt_number, $item->id])
+                ->first(static fn (DispatchExecutionAttempt $item): bool => ! $item->status->isTerminal());
+            if ($attempt instanceof DispatchExecutionAttempt) {
+                $attempt->update([
+                    'scheduled_start' => $parsedStart,
+                    'scheduled_end' => $parsedEnd,
+                    'version' => $attempt->version + 1,
+                ]);
+
+                /** @var DispatchPlanVersion|null $planVersion */
+                $planVersion = $attempt->planVersions()
+                    ->where('status', '!=', DispatchPlanVersionStatus::Superseded->value)
+                    ->orderByDesc('version')
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->first();
+                if ($planVersion instanceof DispatchPlanVersion) {
+                    $snapshot = $planVersion->snapshot;
+                    $snapshot['scheduled_start'] = $parsedStart->toIso8601String();
+                    $snapshot['scheduled_end'] = $parsedEnd->toIso8601String();
+                    $planVersion->update([
+                        'scheduled_start' => $parsedStart,
+                        'scheduled_end' => $parsedEnd,
+                        'snapshot' => $snapshot,
+                    ]);
+                }
+            }
 
             $this->audit->handle(
                 $actor,

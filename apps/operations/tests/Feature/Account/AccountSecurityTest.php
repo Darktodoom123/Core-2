@@ -339,3 +339,54 @@ it('rejects resending code with non-existent challenge ID', function (): void {
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['code']);
 });
+
+it('preserves prior OTP challenge when resend email delivery fails and deletes it only after resend succeeds', function (): void {
+    Mail::fake();
+    $otpService = app(EmailOtpService::class);
+    $user = User::factory()->create([
+        'email_verified_at' => now(),
+    ]);
+
+    $initial = $otpService->generateCode($user, EmailOneTimeCode::PURPOSE_LOGIN);
+    $initialCode = Mail::sent(EmailOtpMail::class)->first()->code;
+    $this->travel(46)->seconds();
+
+    Mail::shouldReceive('to')->once()->andReturnSelf();
+    Mail::shouldReceive('send')->once()->andThrow(new RuntimeException('SMTP unavailable'));
+
+    expect(fn () => $otpService->resendCode($user, EmailOneTimeCode::PURPOSE_LOGIN, $initial['challenge_id']))
+        ->toThrow(ValidationException::class);
+
+    // Only the original challenge remains, and no unsent replacement row leaked.
+    $rows = EmailOneTimeCode::query()
+        ->where('user_id', $user->id)
+        ->where('purpose', EmailOneTimeCode::PURPOSE_LOGIN)
+        ->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0]->challenge_id)->toBe($initial['challenge_id']);
+
+    // Prior challenge stays valid for verification.
+    $verified = $otpService->verifyCode($user, EmailOneTimeCode::PURPOSE_LOGIN, $initial['challenge_id'], $initialCode);
+    expect($verified->isVerified())->toBeTrue();
+});
+
+it('deletes prior OTP challenge after resend email delivery succeeds', function (): void {
+    Mail::fake();
+    $otpService = app(EmailOtpService::class);
+    $user = User::factory()->create([
+        'email_verified_at' => now(),
+    ]);
+
+    $initial = $otpService->generateCode($user, EmailOneTimeCode::PURPOSE_LOGIN);
+    $this->travel(46)->seconds();
+
+    $resent = $otpService->resendCode($user, EmailOneTimeCode::PURPOSE_LOGIN, $initial['challenge_id']);
+    $resentCode = Mail::sent(EmailOtpMail::class)->last()->code;
+
+    expect(EmailOneTimeCode::query()->where('challenge_id', $initial['challenge_id'])->exists())->toBeFalse()
+        ->and(EmailOneTimeCode::query()->where('challenge_id', $resent['challenge_id'])->exists())->toBeTrue();
+
+    $verified = $otpService->verifyCode($user, EmailOneTimeCode::PURPOSE_LOGIN, $resent['challenge_id'], $resentCode);
+    expect($verified->isVerified())->toBeTrue();
+});

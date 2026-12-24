@@ -2,6 +2,7 @@
 
 namespace App\Platform\Reporting\Models;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\PermissionName;
@@ -94,6 +95,24 @@ class JobReport extends Model
             return $query;
         }
 
-        return $query->where('author_id', $user->id);
+        $canViewCrewReports = $user->can(PermissionName::ReportsViewOwn->value)
+            || $user->can(PermissionName::DispatchUpdateOwnStatus->value);
+
+        return $query->where(static function (Builder $visible) use ($user, $canViewCrewReports): void {
+            $visible->where('author_id', $user->id);
+
+            if ($canViewCrewReports) {
+                $visible->orWhereHas('job.personnelAssignments', static function (Builder $assignment) use ($user): void {
+                    $assignment->where(static function (Builder $open): void {
+                        $open->whereNull('active_until')->orWhere('active_until', '>', now());
+                    })
+                        ->where('user_id', $user->id)
+                        ->where(static function (Builder $statusQuery): void {
+                            $statusQuery->whereNull('response_status')
+                                ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+                        });
+                });
+            }
+        });
     }
 }

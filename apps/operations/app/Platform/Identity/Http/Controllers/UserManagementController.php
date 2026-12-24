@@ -12,6 +12,8 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Support\IpLocationResolver;
 use App\Platform\Identity\Support\UserAgentParser;
 use App\Platform\Identity\Support\Username;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -209,11 +211,11 @@ final class UserManagementController extends Controller
         ]);
     }
 
-    public function update(Request $request, User $user, RecordAuditEvent $audit): JsonResponse
+    public function update(Request $request, User $user, RecordAuditEvent $audit, UnitLinkReleaser $unitLinks): JsonResponse
     {
         Gate::authorize(PermissionName::UsersManage->value);
         $validated = $request->validate(['role' => ['sometimes', Rule::in($this->assignableRoles())], 'is_active' => ['sometimes', 'boolean']]);
-        $updatedUser = DB::transaction(function () use ($request, $user, $validated, $audit): User {
+        $updatedUser = DB::transaction(function () use ($request, $user, $validated, $audit, $unitLinks): User {
             /** @var User $user */
             $user = User::query()->lockForUpdate()->findOrFail($user->id);
             $requestedActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $user->is_active;
@@ -264,6 +266,9 @@ final class UserManagementController extends Controller
                 $user->trustedDevices()->delete();
                 $user->deviceTokens()->active()->update(['is_active' => false, 'revoked_at' => now()]);
                 EmailOneTimeCode::query()->where('user_id', $user->id)->delete();
+            }
+            if (! $requestedActive || ($roleChanged && ! $user->hasRole(RoleName::CraneOperator->value))) {
+                $unitLinks->forUser((int) $user->id, UnitLinkReleaseReason::AccountSuspended);
             }
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $audit->handle($request->user(), $user, 'user.access_updated', ['role' => $currentRole?->value, 'is_active' => $wasActive], ['role' => $user->operationalRole()?->value, 'is_active' => $user->is_active && $user->suspended_at === null]);

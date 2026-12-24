@@ -21,6 +21,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttachmentController extends Controller
 {
+    /** @var list<string> */
+    private const INLINE_PREVIEW_MIME_TYPES = [
+        'application/pdf',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/heic',
+        'image/heif',
+    ];
+
     public function store(UploadAttachmentRequest $request, UploadAttachmentAction $action, AttachmentOwnerResolver $owners, IdempotentCommandService $idempotency): RedirectResponse|JsonResponse
     {
         $ownerType = $request->input('owner_type');
@@ -82,7 +92,7 @@ class AttachmentController extends Controller
         $upload();
 
         return redirect()->back()->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => 'Attachment uploaded successfully.',
         ]);
     }
@@ -117,26 +127,31 @@ class AttachmentController extends Controller
             $requestId = (string) Str::uuid();
         }
 
+        $wantsInline = $request->boolean('inline');
+        $serveInline = $wantsInline
+            && in_array($attachment->mime_type, self::INLINE_PREVIEW_MIME_TYPES, true);
+
         // Audit download / file access
         AuditEvent::query()->create([
             'actor_id' => $request->user()->id,
             'subject_type' => $attachment->getMorphClass(),
             'subject_id' => $attachment->id,
             'action' => 'attachment.downloaded',
-            'after_state' => [
+            'after' => [
                 'owner_type' => $attachment->owner_type,
                 'owner_id' => $attachment->owner_id,
                 'original_filename' => $attachment->original_filename,
                 'mime_type' => $attachment->mime_type,
                 'size_bytes' => $attachment->size_bytes,
                 'checksum_sha256' => $attachment->checksum_sha256,
+                'inline' => $serveInline,
             ],
             'request_id' => $requestId,
             'ip_address' => $request->ip(),
             'occurred_at' => now(),
         ]);
 
-        if ($request->boolean('temporary_url')) {
+        if (! $wantsInline && $request->boolean('temporary_url')) {
             try {
                 $url = Storage::disk($attachment->disk)->temporaryUrl($attachment->path, now()->addMinutes(15));
 
@@ -146,13 +161,23 @@ class AttachmentController extends Controller
             }
         }
 
+        $headers = [
+            'Content-Type' => $attachment->mime_type,
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($serveInline) {
+            return Storage::disk($attachment->disk)->response(
+                $attachment->path,
+                $attachment->original_filename,
+                $headers,
+            );
+        }
+
         return Storage::disk($attachment->disk)->download(
             $attachment->path,
             $attachment->original_filename,
-            [
-                'Content-Type' => $attachment->mime_type,
-                'X-Content-Type-Options' => 'nosniff',
-            ]
+            $headers,
         );
     }
 }

@@ -557,3 +557,55 @@ it('still answers 201 with the unit locked when live updates are down, so the ph
     expect($asset->refresh()->status)->toBe(AssetStatus::UnderMaintenance)
         ->and(MaintenanceWorkOrder::query()->where('operational_asset_id', $asset->id)->count())->toBe(1);
 });
+
+it('appends defects to an existing open blocking work order instead of creating duplicates and preserves completed_at', function (): void {
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-DEDUP-01',
+        'name' => 'Dedup Lockout Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::UnderMaintenance,
+    ]);
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
+    ]);
+    $originalCompletedAt = now()->subMinutes(15)->startOfSecond();
+    $existing = MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $asset->id,
+        'technician_id' => $operator->id,
+        'status' => 'repair_completed',
+        'defect' => 'Original hydraulic leak defect',
+        'dispatch_blocking' => true,
+        'completed_at' => $originalCompletedAt,
+        'remarks' => 'Initial work order',
+    ]);
+
+    $this->withToken($token)
+        ->postJson('/api/v1/dvir/inspections', [
+            'inspection_type' => 'pre_trip',
+            'operational_asset_id' => $asset->id,
+            'has_defects' => true,
+            'signature_captured' => true,
+            'checks' => [
+                ['category' => 'brakes', 'label' => 'Service Brake Line', 'status' => 'critical', 'notes' => 'Leaking air line'],
+            ],
+        ])->assertCreated();
+
+    expect(MaintenanceWorkOrder::query()->where('operational_asset_id', $asset->id)->count())->toBe(1);
+
+    $existing->refresh();
+    expect($existing->defect)->toContain('Original hydraulic leak defect')
+        ->and($existing->defect)->toContain('Service Brake Line')
+        ->and($existing->completed_at?->equalTo($originalCompletedAt))->toBeTrue();
+
+    $this->assertDatabaseHas('audit_events', [
+        'action' => 'maintenance.updated',
+        'subject_id' => (string) $existing->id,
+    ]);
+});

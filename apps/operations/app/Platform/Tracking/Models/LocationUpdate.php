@@ -59,14 +59,15 @@ class LocationUpdate extends Model
     {
         $freshnessTimestamp = $this->received_at ?? $this->captured_at;
 
-        if (! $this->sharing_enabled || ! $freshnessTimestamp) {
+        if (! $this->sharing_enabled || ! $freshnessTimestamp || $this->latitude === null || $this->longitude === null) {
             return 'offline';
         }
 
         // Freshness is based on when the server received the update. The
         // device-captured timestamp is still retained for audit and display.
+        // Signed difference keeps <=300s future clock skew in 'fresh'.
         // Degradation timeline: <=3m fresh, >3m delayed, >=15m stale, >30m offline.
-        $secondsAgo = (int) abs(now()->diffInSeconds($freshnessTimestamp));
+        $secondsAgo = now()->getTimestamp() - $freshnessTimestamp->getTimestamp();
 
         if ($secondsAgo <= 180) {
             return 'fresh';

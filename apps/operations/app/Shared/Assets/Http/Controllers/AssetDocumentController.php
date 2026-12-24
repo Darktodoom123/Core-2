@@ -37,7 +37,7 @@ final class AssetDocumentController extends Controller
             'issued_at' => ['nullable', 'date'],
             'expires_at' => ['nullable', 'date', 'after_or_equal:issued_at'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'file' => ['required', 'file', 'max:10240', 'mimetypes:application/pdf,image/jpeg,image/png,image/heic'],
+            'file' => ['required', 'file', 'max:10240', $this->allowedDocumentMimetypesRule()],
             // A renewal names the earlier permit it replaces; it must be the same asset and category.
             'supersedes_document_id' => [
                 'nullable',
@@ -49,41 +49,44 @@ final class AssetDocumentController extends Controller
             ],
         ]);
 
-        $document = AssetDocument::query()->create([
-            'operational_asset_id' => $operationalAsset->id,
-            'category' => $validated['category'],
-            'document_type' => $validated['document_type'] ?? $validated['category'],
-            'title' => $validated['title'] ?? ucwords(str_replace('_', ' ', $validated['category'])),
-            'document_number' => $validated['document_number'] ?? 'N/A',
-            'issuing_authority' => $validated['issuing_authority'] ?? 'Self/Company',
-            'issued_at' => $validated['issued_at'] ?? null,
-            'expires_at' => $validated['expires_at'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-            'status' => AssetDocumentStatus::Active,
-            'created_by' => $request->user()->id,
-        ]);
-
-        try {
-            $attachment = $uploadAction->execute(
-                uploader: $request->user(),
-                owner: $document,
-                file: $request->file('file'),
-                kind: 'asset_document'
-            );
-        } catch (\Throwable $e) {
-            $document->forceDelete();
-            throw $e;
-        }
-
-        // Supersede only after the new file is stored, so a failed upload leaves the old permit in force.
         $supersededId = isset($validated['supersedes_document_id']) ? (int) $validated['supersedes_document_id'] : null;
+
+        // Remote storage I/O stays strictly outside the database transaction.
+        $staged = $uploadAction->stageFile($request->file('file'));
+
         try {
-            DB::transaction(function () use ($request, $operationalAsset, $document, $attachment, $supersededId, $audit): void {
+            $document = DB::transaction(function () use ($request, $operationalAsset, $validated, $staged, $supersededId, $uploadAction, $audit): AssetDocument {
+                $document = AssetDocument::query()->create([
+                    'operational_asset_id' => $operationalAsset->id,
+                    'category' => $validated['category'],
+                    'document_type' => $validated['document_type'] ?? $validated['category'],
+                    'title' => $validated['title'] ?? ucwords(str_replace('_', ' ', $validated['category'])),
+                    'document_number' => $validated['document_number'] ?? 'N/A',
+                    'issuing_authority' => $validated['issuing_authority'] ?? 'Self/Company',
+                    'issued_at' => $validated['issued_at'] ?? null,
+                    'expires_at' => $validated['expires_at'] ?? null,
+                    'notes' => $validated['notes'] ?? null,
+                    'status' => AssetDocumentStatus::Active,
+                    'created_by' => $request->user()->id,
+                ]);
+
+                $attachment = $uploadAction->persistStaged(
+                    uploader: $request->user(),
+                    owner: $document,
+                    staged: $staged,
+                    kind: 'asset_document',
+                );
+
                 if ($supersededId !== null) {
-                    AssetDocument::query()->whereKey($supersededId)->where('status', AssetDocumentStatus::Active->value)->lockForUpdate()->first()?->update([
-                        'status' => AssetDocumentStatus::Superseded,
-                        'updated_by' => $request->user()->id,
-                    ]);
+                    AssetDocument::query()
+                        ->whereKey($supersededId)
+                        ->where('status', AssetDocumentStatus::Active->value)
+                        ->lockForUpdate()
+                        ->first()
+                        ?->update([
+                            'status' => AssetDocumentStatus::Superseded,
+                            'updated_by' => $request->user()->id,
+                        ]);
                 }
 
                 $audit->handle($request->user(), $operationalAsset, 'asset.document_added', null, [
@@ -91,14 +94,16 @@ final class AssetDocumentController extends Controller
                     'attachment_id' => $attachment->id,
                     'supersedes_document_id' => $supersededId,
                 ]);
+
+                return $document;
             });
         } catch (\Throwable $e) {
-            $this->discardUnsavedDocument($document, $attachment);
+            $uploadAction->cleanupStaged($staged);
             throw $e;
         }
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Document added successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Document added successfully.']);
         }
 
         return response()->json(['data' => $document->load('latestAttachment')], 201);
@@ -110,13 +115,21 @@ final class AssetDocumentController extends Controller
         Gate::authorize(($isFleet ? PermissionName::FleetUpdateStatus : PermissionName::EquipmentUpdateStatus)->value);
         abort_unless($document->operational_asset_id === $operationalAsset->id, 404);
 
+        $effectiveIssuedAt = $request->exists('issued_at')
+            ? $request->input('issued_at')
+            : $document->issued_at?->toDateString();
+        $expiresAtRules = ['nullable', 'date'];
+        if (is_string($effectiveIssuedAt) && trim($effectiveIssuedAt) !== '') {
+            $expiresAtRules[] = 'after_or_equal:'.$effectiveIssuedAt;
+        }
+
         $validated = $request->validate([
             'category' => ['sometimes', 'string', Rule::in(AssetDocumentCategory::values())],
             'title' => ['sometimes', 'string', 'max:255'],
             'document_number' => ['nullable', 'string', 'max:96'],
             'issuing_authority' => ['nullable', 'string', 'max:128'],
             'issued_at' => ['nullable', 'date'],
-            'expires_at' => ['nullable', 'date', 'after_or_equal:issued_at'],
+            'expires_at' => $expiresAtRules,
             'notes' => ['nullable', 'string', 'max:1000'],
             'status' => ['sometimes', Rule::enum(AssetDocumentStatus::class)],
         ]);
@@ -133,6 +146,11 @@ final class AssetDocumentController extends Controller
             }
             $before = $locked->toArray();
             $locked->fill($validated);
+            if ($locked->issued_at !== null && $locked->expires_at !== null && $locked->expires_at->lt($locked->issued_at)) {
+                throw ValidationException::withMessages([
+                    'expires_at' => 'The expiration date must be on or after the issue date.',
+                ]);
+            }
             $locked->updated_by = $request->user()->id;
             $locked->save();
 
@@ -140,7 +158,7 @@ final class AssetDocumentController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Document updated successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Document updated successfully.']);
         }
 
         return response()->json(['data' => $document->fresh()->load('latestAttachment')]);
@@ -152,10 +170,15 @@ final class AssetDocumentController extends Controller
         Gate::authorize(($isFleet ? PermissionName::FleetUpdateStatus : PermissionName::EquipmentUpdateStatus)->value);
         abort_unless($document->operational_asset_id === $operationalAsset->id, 404);
 
+        $expiresAtRules = ['nullable', 'date'];
+        if ($document->issued_at !== null) {
+            $expiresAtRules[] = 'after_or_equal:'.$document->issued_at->toDateString();
+        }
+
         $validated = $request->validate([
-            'file' => ['required', 'file', 'max:10240', 'mimetypes:application/pdf,image/jpeg,image/png,image/heic'],
+            'file' => ['required', 'file', 'max:10240', $this->allowedDocumentMimetypesRule()],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'expires_at' => ['nullable', 'date'],
+            'expires_at' => $expiresAtRules,
         ]);
 
         if (! $document->status->isActive()) {
@@ -209,7 +232,7 @@ final class AssetDocumentController extends Controller
         $replaced->each(fn (Attachment $old) => $this->deleteStoredFile($old));
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Document replaced successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Document replaced successfully.']);
         }
 
         return response()->json(['data' => $document->fresh()->load('latestAttachment')]);
@@ -233,7 +256,7 @@ final class AssetDocumentController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Document removed successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Document removed successfully.']);
         }
 
         return response()->json(['message' => 'Document removed successfully.']);
@@ -261,16 +284,29 @@ final class AssetDocumentController extends Controller
         });
 
         if ($request->header('X-Inertia')) {
-            return back()->with('status', 'Document restored successfully.');
+            return back()->with('flash', ['tone' => 'success', 'message' => 'Document restored successfully.']);
         }
 
         return response()->json(['data' => $restored->load('latestAttachment')]);
     }
 
-    private function discardUnsavedDocument(AssetDocument $document, Attachment $attachment): void
+    private function allowedDocumentMimetypesRule(): string
     {
-        $this->discardAttachment($attachment);
-        $document->forceDelete();
+        $configured = array_keys((array) config('attachments.mime_extensions', []));
+        $mimes = $configured !== []
+            ? $configured
+            : [
+                'application/pdf',
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'image/heic',
+                'image/heif',
+                'image/heic-sequence',
+                'image/heif-sequence',
+            ];
+
+        return 'mimetypes:'.implode(',', $mimes);
     }
 
     private function discardAttachment(Attachment $attachment): void

@@ -76,8 +76,6 @@ class RecordDutyStatusTransitionAction
             // Pessimistic lock on user record to serialize concurrent shift operations per operator
             User::query()->whereKey($user->id)->lockForUpdate()->first();
 
-            AssertShiftAssignment::assertAssigned($user, $operationalAssetId, $dispatchJobId);
-
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()
                 ->where('user_id', $user->id)
@@ -85,6 +83,12 @@ class RecordDutyStatusTransitionAction
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
+
+            if ($nextStatus === DutyStatus::OFF_DUTY) {
+                AssertShiftAssignment::assertAssignedOrOnShift($user, $shift, $operationalAssetId, $dispatchJobId);
+            } else {
+                AssertShiftAssignment::assertAssigned($user, $operationalAssetId, $dispatchJobId);
+            }
 
             // If no active shift exists and nextStatus is not off_duty, start a shift
             if ($shift === null) {
@@ -126,6 +130,7 @@ class RecordDutyStatusTransitionAction
                     locationName: $locationName,
                     remarks: $remarks,
                     occurredAt: $eventAt,
+                    standbyReason: $standbyReason,
                 );
             }
 

@@ -363,7 +363,20 @@ final class AccountSecurityController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $revoked = $trustService->markDeviceLost($user, $deviceId);
+        $currentTrustCookieStr = DeviceTrustService::readCookieToken($request);
+        $currentTrustHash = $currentTrustCookieStr !== null ? hash('sha256', $currentTrustCookieStr) : null;
+        $targetDevice = $user->trustedDevices()
+            ->where('device_id', $deviceId)
+            ->first(['device_key_hash']);
+        $isCurrentDevice = $targetDevice !== null
+            && $currentTrustHash !== null
+            && hash_equals($targetDevice->device_key_hash, $currentTrustHash);
+
+        $revoked = $trustService->markDeviceLost(
+            $user,
+            $deviceId,
+            $isCurrentDevice ? null : $request->session()->getId(),
+        );
         abort_unless($revoked, 404, 'Device not found.');
 
         $deviceInfo = UserAgentParser::parse($request->userAgent());

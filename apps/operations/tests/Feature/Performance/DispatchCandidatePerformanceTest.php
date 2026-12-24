@@ -84,9 +84,9 @@ it('keeps the candidate page query count fixed as the asset pool grows', functio
         );
     });
 
-    // One batched permit-document query per page joined the budget.
+    // Batched permit-document and project-allocation queries keep the page O(1).
     expect($largeCount)->toBe($smallCount)
-        ->and($largeCount)->toBeLessThanOrEqual(9);
+        ->and($largeCount)->toBeLessThanOrEqual(10);
 });
 
 it('batches eligible-only evaluation across asset chunks', function (): void {
@@ -115,10 +115,10 @@ it('batches eligible-only evaluation across asset chunks', function (): void {
         );
     });
 
-    // Three 100-asset chunks each add one batched permit-document query and
-    // one batched preventive-maintenance query.
+    // Three 100-asset chunks each add one batched permit-document query,
+    // one batched preventive-maintenance query, and one batched project-allocation query.
     expect($page->pagination['total'])->toBe(201)
-        ->and($queryCount)->toBeLessThanOrEqual(24);
+        ->and($queryCount)->toBeLessThanOrEqual(27);
 });
 
 it('validates bounded candidate filters at the request boundary', function (): void {

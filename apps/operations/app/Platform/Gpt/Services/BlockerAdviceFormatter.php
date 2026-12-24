@@ -4,6 +4,9 @@ namespace App\Platform\Gpt\Services;
 
 final class BlockerAdviceFormatter
 {
+    /** The verified facts the model may choose to show. The validator uses the same list. */
+    public const FOCUS_KEYS = ['availability', 'credential', 'readiness', 'schedule_conflicts', 'activation_constraints'];
+
     /**
      * @param  array<string, mixed>  $context
      * @param  list<array{id: int, focus: string}>  $rankedOptions
@@ -25,6 +28,9 @@ final class BlockerAdviceFormatter
                     : 'No role-specific credential is required for this assignment.',
                 'readiness' => 'Recorded asset readiness: '.str_replace('_', ' ', (string) $option['evidence']['readiness']).'.',
                 'schedule_conflicts' => 'No overlapping commitment was found for the scheduled window.',
+                'activation_constraints' => $option['evidence']['activation_constraints'] === []
+                    ? 'No activation requirement is outstanding.'
+                    : implode(' ', $option['evidence']['activation_constraints']),
                 default => throw new \UnexpectedValueException('Unsupported blocker evidence key.'),
             };
             $options[] = [...$option, 'explanation' => $explanation];

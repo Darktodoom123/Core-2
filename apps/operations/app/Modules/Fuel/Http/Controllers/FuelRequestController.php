@@ -7,6 +7,7 @@ use App\Modules\Fuel\Actions\CancelFuelRequest;
 use App\Modules\Fuel\Actions\ExtendFuelPo;
 use App\Modules\Fuel\Actions\RecordProxyFuelLog;
 use App\Modules\Fuel\Actions\ReissueFuelPo;
+use App\Modules\Fuel\Actions\ReviewFuelAnomaly;
 use App\Modules\Fuel\Actions\ReviewFuelReceiptException;
 use App\Modules\Fuel\Actions\ReviewFuelRequest;
 use App\Modules\Fuel\Actions\TransitionFuelRequest;
@@ -190,6 +191,17 @@ final class FuelRequestController extends Controller
         return back()->with('flash', [
             'tone' => 'success',
             'message' => 'Receipt exception marked as reviewed.',
+        ]);
+    }
+
+    public function anomalyReview(Request $request, FuelLog $fuelLog, ReviewFuelAnomaly $action): RedirectResponse
+    {
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
+        $action->handle($request->user(), $fuelLog, $validated['note'] ?? null);
+
+        return back()->with('flash', [
+            'tone' => 'success',
+            'message' => 'Fuel anomaly marked as reviewed.',
         ]);
     }
 

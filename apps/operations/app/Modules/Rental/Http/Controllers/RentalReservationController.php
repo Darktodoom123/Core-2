@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Modules\Dispatch\Support\DispatchScheduleUrl;
 use App\Modules\Rental\Actions\ApproveRentalReservation;
 use App\Modules\Rental\Actions\AssignRentalOperator;
+use App\Modules\Rental\Actions\CancelRentalReservation;
 use App\Modules\Rental\Actions\CheckoutRental;
 use App\Modules\Rental\Actions\CreateRentalDispatchHandoff;
 use App\Modules\Rental\Actions\CreateRentalReservation;
 use App\Modules\Rental\Actions\ReturnRental;
 use App\Modules\Rental\Http\Requests\AssignRentalOperatorRequest;
+use App\Modules\Rental\Http\Requests\CancelRentalReservationRequest;
 use App\Modules\Rental\Http\Requests\RentalConditionRequest;
 use App\Modules\Rental\Http\Requests\StoreRentalReservationRequest;
 use App\Modules\Rental\Models\RentalReservation;
@@ -48,7 +50,7 @@ final class RentalReservationController extends Controller
         ])['schedule_date'] ?? null;
         $job = $action->handle($rentalReservation, $request->user());
 
-        if ($request->expectsJson()) {
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json(['data' => $job], 201);
         }
 
@@ -94,6 +96,20 @@ final class RentalReservationController extends Controller
         return back()->with('flash', [
             'tone' => 'success',
             'message' => "Rental {$rentalReservation->reference} returned successfully.",
+        ]);
+    }
+
+    public function cancel(RentalReservation $rentalReservation, CancelRentalReservationRequest $request, CancelRentalReservation $action): JsonResponse|RedirectResponse
+    {
+        $reservation = $action->handle($request->user(), $rentalReservation, (string) $request->validated('reason'));
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json(['data' => $reservation]);
+        }
+
+        return back()->with('flash', [
+            'tone' => 'success',
+            'message' => "Rental {$rentalReservation->reference} cancelled successfully.",
         ]);
     }
 }

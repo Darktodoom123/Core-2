@@ -163,12 +163,6 @@ class EmailOtpService
             ]);
         }
 
-        // Delete earlier code
-        EmailOneTimeCode::query()
-            ->where('user_id', $user->id)
-            ->where('purpose', $purpose)
-            ->delete();
-
         RateLimiter::hit($cooldownKey, 45);
 
         $newChallengeId = (string) Str::uuid();
@@ -176,7 +170,7 @@ class EmailOtpService
         $codeHash = hash_hmac('sha256', $code, (string) config('app.key'));
         $expiresAt = now()->addMinutes(5);
 
-        EmailOneTimeCode::query()->create([
+        $newCode = EmailOneTimeCode::query()->create([
             'user_id' => $user->id,
             'challenge_id' => $newChallengeId,
             'purpose' => $purpose,
@@ -194,10 +188,7 @@ class EmailOtpService
         try {
             Mail::to($recipient)->send(new EmailOtpMail($code, $purpose, 5));
         } catch (\Throwable $e) {
-            EmailOneTimeCode::query()
-                ->where('user_id', $user->id)
-                ->where('challenge_id', $newChallengeId)
-                ->delete();
+            $newCode->delete();
             RateLimiter::clear($cooldownKey);
             Log::error('Failed to resend verification code email: '.$e->getMessage(), [
                 'user_id' => $user->id,
@@ -208,6 +199,13 @@ class EmailOtpService
                 'code' => 'Failed to deliver the verification code to your email. Please try again shortly.',
             ]);
         }
+
+        // Delete prior codes only after the replacement email has been sent.
+        EmailOneTimeCode::query()
+            ->where('user_id', $user->id)
+            ->where('purpose', $purpose)
+            ->where('id', '!=', $newCode->id)
+            ->delete();
 
         return [
             'challenge_id' => $newChallengeId,

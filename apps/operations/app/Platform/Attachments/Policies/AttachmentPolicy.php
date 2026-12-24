@@ -2,6 +2,7 @@
 
 namespace App\Platform\Attachments\Policies;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Modules\Fuel\Models\FuelLog;
@@ -69,8 +70,7 @@ class AttachmentPolicy
                 || $user->can(PermissionName::FuelRecordProxy->value)
                 || $user->can(PermissionName::FuelVerify->value)
             ) && $this->canUploadToFuelLog($user, $owner),
-            $owner instanceof JobReport => (int) $user->id === (int) $owner->author_id
-                || ($user->can(PermissionName::DispatchUpdate->value) && $user->can('view', $owner)),
+            $owner instanceof JobReport => $this->canUploadToJobReport($user, $owner),
             $owner instanceof User => (int) $user->id === (int) $owner->id || $user->can(PermissionName::UsersManage->value),
             default => false,
         };
@@ -79,6 +79,35 @@ class AttachmentPolicy
     public function delete(User $user, Attachment $attachment): bool
     {
         return $user->id === $attachment->uploaded_by || $user->can(PermissionName::SystemConfigure->value);
+    }
+
+    private function canUploadToJobReport(User $user, JobReport $report): bool
+    {
+        if ((int) $user->id === (int) $report->author_id) {
+            return true;
+        }
+
+        if ($user->can(PermissionName::DispatchUpdate->value) && $user->can('view', $report)) {
+            return true;
+        }
+
+        if (! $user->can(PermissionName::ReportsViewOwn->value)
+            && ! $user->can(PermissionName::DispatchUpdateOwnStatus->value)) {
+            return false;
+        }
+
+        return $report->job()
+            ->whereHas('personnelAssignments', static function ($query) use ($user): void {
+                $query->where(static function ($open): void {
+                    $open->whereNull('active_until')->orWhere('active_until', '>', now());
+                })
+                    ->where('user_id', $user->id)
+                    ->where(static function ($statusQuery): void {
+                        $statusQuery->whereNull('response_status')
+                            ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+                    });
+            })
+            ->exists();
     }
 
     private function canUploadToFuelLog(User $user, FuelLog $fuelLog): bool

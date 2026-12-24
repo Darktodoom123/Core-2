@@ -5,10 +5,14 @@ namespace App\Modules\Dispatch\ViewModels;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
+use App\Modules\Dispatch\Enums\ServiceRequestStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\ServiceRequest;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalReservation;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use BackedEnum;
@@ -104,7 +108,7 @@ final class DispatchWorkspaceViewModel
             'requirements' => $job->requirements ?? [],
             'resource_requirements' => $job->resource_requirements,
             'version' => $job->version,
-            'project_coverage_url' => $projectShift === null ? null : '/?view=dispatch&dispatch_tab=project-plans&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString(),
+            'project_coverage_url' => $projectShift === null ? null : '/?view=assign&assign_tab=coverage&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString(),
             'updated_at' => $job->updated_at?->toIso8601String(),
             'personnel_assignments' => $job->personnelAssignments
                 ->map(static function (DispatchPersonnelAssignment $assignment) use ($job): array {
@@ -214,6 +218,7 @@ final class DispatchWorkspaceViewModel
                 ? $subject->assetAssignments->keyBy('id')
                 : collect();
             $canDecide = Gate::forUser($user)->allows('decide', $approval);
+            $requestedVersion = is_int($requestedChanges['version'] ?? null) ? $requestedChanges['version'] : null;
 
             return [
                 'id' => (int) $approval->getKey(),
@@ -252,7 +257,12 @@ final class DispatchWorkspaceViewModel
                     'ended_personnel' => self::approvalEndedPersonnelChanges($requestedChanges, $personnelById),
                     'ended_assets' => self::approvalEndedAssetChanges($requestedChanges, $assetById),
                 ],
+                'requested_version' => $requestedVersion,
+                'is_version_stale' => $subject instanceof DispatchJob
+                    ? $requestedVersion !== $subject->version
+                    : false,
                 'can_decide' => $canDecide,
+                'can_withdraw' => Gate::forUser($user)->allows('withdraw', $approval),
                 'decision_blocker' => $canDecide
                     ? null
                     : ($approval->requested_by === $user->id
@@ -322,7 +332,9 @@ final class DispatchWorkspaceViewModel
 
         if ($sourceType === null && $job->service_request_id !== null) {
             $sourceType = DispatchSourceType::ServiceRequest;
-            $source ??= $job->relationLoaded('serviceRequest') ? $job->getRelationValue('serviceRequest') : null;
+        }
+        if ($sourceType === DispatchSourceType::ServiceRequest && $source === null && $job->relationLoaded('serviceRequest')) {
+            $source = $job->getRelationValue('serviceRequest');
         }
 
         if ($sourceType === null) {
@@ -347,8 +359,11 @@ final class DispatchWorkspaceViewModel
         $status = $source?->getAttribute('status');
         $statusValue = $status instanceof BackedEnum ? (string) $status->value : null;
         $isManual = $sourceType === DispatchSourceType::Manual;
+        $actor = request()->user();
+        $isRental = $source instanceof RentalReservation;
 
-        return [
+        $payload = [
+            'id' => $source !== null ? (int) $source->getKey() : null,
             'type' => $sourceType === null ? 'direct' : $sourceType->value,
             'label' => $isManual ? 'Manual source' : ($sourceType === null ? 'Direct dispatch' : $sourceType->label()),
             'reference' => $reference,
@@ -356,11 +371,36 @@ final class DispatchWorkspaceViewModel
                 'value' => $statusValue,
                 'label' => self::humanizeStatus($statusValue),
             ],
-            'fulfillment_mode' => self::nullableStringAttribute($source, 'fulfillment_mode'),
+            'fulfillment_mode' => $isRental
+                ? $source->fulfillmentMode()->value
+                : self::nullableStringAttribute($source, 'fulfillment_mode'),
             'location' => self::nullableStringAttribute($source, 'delivery_location'),
             'manual_intake' => $isManual,
             'provenance_indicator' => $isManual ? 'manual_intake' : null,
         ];
+
+        if ($isRental) {
+            $payload['can_cancel'] = $actor instanceof User
+                && $actor->can(PermissionName::RentalCancel->value)
+                && $status instanceof RentalReservationStatus
+                && $status->canCancel();
+        }
+
+        if ($source instanceof ServiceRequest) {
+            $payload['can_create_another_dispatch'] = $actor instanceof User
+                && $actor->can(PermissionName::DispatchCreate->value)
+                && $status instanceof ServiceRequestStatus
+                && $status->canCreateDispatch();
+            $dispatchJobsCount = $source->getAttribute('dispatch_jobs_count')
+                ?? ($job->relationLoaded('serviceRequest')
+                    ? $job->getRelationValue('serviceRequest')?->getAttribute('dispatch_jobs_count')
+                    : null);
+            $payload['dispatch_jobs_count'] = $dispatchJobsCount !== null
+                ? (int) $dispatchJobsCount
+                : $source->dispatchJobs()->count();
+        }
+
+        return $payload;
     }
 
     private static function humanizeStatus(string $value): string

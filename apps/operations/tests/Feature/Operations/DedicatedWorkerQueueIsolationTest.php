@@ -97,12 +97,12 @@ test('config queue exposes dedicated channels for default, ai, and reports worke
 });
 
 test('GenerateGptRecommendationJob explicitly routes strictly to ai queue', function (): void {
-    $job = new GenerateGptRecommendationJob(123, ['context' => 'test']);
+    $job = new GenerateGptRecommendationJob(123);
     expect($job->queue)->toBe('ai')
         ->and($job->timeout)->toBe(120);
 
     Queue::fake();
-    GenerateGptRecommendationJob::dispatch(123, ['context' => 'test']);
+    GenerateGptRecommendationJob::dispatch(123);
 
     Queue::assertPushedOn('ai', GenerateGptRecommendationJob::class);
     Queue::assertNotPushed(GenerateGptRecommendationJob::class, function ($job) {
@@ -217,7 +217,7 @@ test('starvation immunity: simulated backlog of heavy export and AI jobs does no
 
     // 2. Seed heavy AI queue backlog
     for ($i = 1; $i <= 5; $i++) {
-        GenerateGptRecommendationJob::dispatch($i, ['payload' => "ai-backlog-{$i}"])->onQueue('ai');
+        GenerateGptRecommendationJob::dispatch($i)->onQueue('ai');
     }
 
     // Assert backlogs exist in the database jobs table

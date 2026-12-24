@@ -60,9 +60,23 @@ it('contains the normalized physical mapping for every supplied ERD entity', fun
         ->and(collect(Schema::getIndexes('rental_returns'))->pluck('name'))
         ->toContain('rental_returns_rental_reservation_id_unique');
 
-    foreach (['sales_catalog_items', 'sales_quotes', 'sales_quote_items', 'sales_orders', 'sales_order_items', 'sales_inventory_ledger', 'ownership_transfers', 'sales_delivery_evidences'] as $table) {
+    foreach ([
+        'sales_catalog_items',
+        'sales_quotes',
+        'sales_quote_items',
+        'sales_orders',
+        'sales_order_items',
+        'sales_inventory_ledger',
+        'ownership_transfers',
+        'sales_delivery_evidences',
+        'critical_lift_plans',
+        'site_hazard_tickets',
+        'toolbox_meetings',
+    ] as $table) {
         expect(Schema::hasTable($table))->toBeFalse("Expected retired {$table} to be dropped.");
     }
+
+    expect(Schema::hasTable('work_stoppage_notices'))->toBeTrue('Expected work_stoppage_notices to remain retained.');
 });
 
 it('links a Core 1 client request to a dispatch without duplicating ERD identity records', function () {

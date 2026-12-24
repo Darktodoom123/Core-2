@@ -36,8 +36,8 @@ use RuntimeException;
  *
  * Prepares one live walkthrough: the Operations Manager converts a Core 1 service request,
  * assigns BJ (username "operator") and a crane, activates, and BJ completes the job on the
- * field app. It also fills in Core 3 equipment clearance, Core 4 fleet and operator documents,
- * and five spare operators ("operator1" to "operator5").
+ * field app. It also fills in Core 3 equipment clearance, Core 4 fleet documents, Core HR
+ * operator records and credentials, and five spare operators ("operator1" to "operator5").
  *
  * Safe to re-run before each rehearsal: it cancels jobs still open for the demo operators,
  * ends their open shifts, and tops up the Core 1 queue. Outside local it runs only with
@@ -206,7 +206,7 @@ final class DefensePresentationSeeder extends Seeder
         app(CertifyAndCompleteShiftAction::class)->execute($operator, 'I certify that my duty log for this shift is true and correct.', 'Shift closed before defense rehearsal.');
     }
 
-    /** Core HR employee record and Core 4 personal documents (shown in the field app Documents tile). */
+    /** Core HR employee record and personnel credentials (shown in the field app Documents tile). */
     private function personnelRecords(User $operator, int $index): void
     {
         $employeeNumber = sprintf('ALB-EMP-2026-%03d', 101 + $index);

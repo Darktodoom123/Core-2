@@ -108,9 +108,8 @@ test('unrecorded availability is explained in plain language', function (): void
     $operator = eligibleBlockerOperator();
     $operator->personnelProfile()->delete();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
 
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     expect($rec->fresh()->recommendation['options'][0]['explanation'])
         ->toBe('Availability is not recorded. Confirm it before assigning.');
@@ -151,10 +150,9 @@ test('changed candidate eligibility stops queued advice before an OpenAI request
     $operator = eligibleBlockerOperator();
     eligibleBlockerOperator();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
     $operator->personnelProfile()->update(['availability_status' => 'on_leave']);
 
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     expect($rec->fresh()->status->value)->toBe('failed')
         ->and(OpenAiClientWrapper::recordedRequests())->toBeEmpty()
@@ -166,9 +164,8 @@ test('invalid model option IDs cannot become reviewable advice', function (): vo
     eligibleBlockerOperator();
     OpenAiClientWrapper::fake(['summary' => 'Use an unknown resource', 'options' => [['id' => 99, 'explanation' => 'Unknown']]]);
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
 
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     expect($rec->fresh()->status->value)->toBe('failed');
 });
@@ -178,9 +175,8 @@ test('unsupported model evidence is discarded before review', function (): void 
     eligibleBlockerOperator();
     OpenAiClientWrapper::fake(['options' => [['id' => 1, 'focus' => 'lifting_capacity']]]);
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
 
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     expect($rec->fresh()->status->value)->toBe('failed');
 });
@@ -197,6 +193,10 @@ test('automatic checks deduplicate the same blocker and refresh when options cha
     $firstOptionId = $first->input_references['user_ids'][0];
     User::query()->findOrFail($firstOptionId)->personnelProfile()->update(['availability_status' => 'on_leave']);
     app()->call([new SweepProactiveGptRecommendationsJob, 'handle']);
+    expect(GptRecommendation::query()->count())->toBe(1);
+
+    $this->travel(6)->minutes();
+    app()->call([new SweepProactiveGptRecommendationsJob, 'handle']);
     expect(GptRecommendation::query()->count())->toBe(2);
 });
 
@@ -205,8 +205,7 @@ test('failed automatic advice retries after the configured cooldown', function (
     eligibleBlockerOperator();
     OpenAiClientWrapper::fake(['options' => [['id' => 99, 'focus' => 'availability']]]);
     $first = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution', automatic: true);
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
-    app()->call([new GenerateGptRecommendationJob($first->id, $context['context'], true), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($first->id, true), 'handle']);
     expect($first->fresh()->status->value)->toBe('failed');
 
     $same = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution', automatic: true);
@@ -220,12 +219,11 @@ test('failed automatic advice retries after the configured cooldown', function (
 test('stale advice cannot prefill or be directly accepted', function (): void {
     $operator = eligibleBlockerOperator();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     $this->actingAs($this->dispatcher)->post("/operations/gpt-recommendations/{$rec->id}/accept", [
-        'selected_personnel_ids' => [$operator->id],
-    ])->assertSessionHasErrors();
+        'expected_version' => $this->job->fresh()->version,
+    ])->assertSessionHasErrors('gpt');
     expect($this->job->personnelAssignments()->count())->toBe(0);
     $this->job->increment('version');
     expect(app(BlockerAdviceReview::class)->prefill($this->dispatcher, $this->job, $rec->id, 1))->toBeNull();
@@ -234,8 +232,7 @@ test('stale advice cannot prefill or be directly accepted', function (): void {
 test('advice review rejects users without dispatch access', function (): void {
     eligibleBlockerOperator();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     $outsider = User::factory()->create(['is_active' => true]);
     expect(app(BlockerAdviceReview::class)->prefill($outsider, $this->job, $rec->id, 1))->toBeNull();
@@ -273,7 +270,7 @@ test('ineligible assigned personnel is replaced through reassignment with advice
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
     $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
     expect($context['context']['blocker']['action'])->toBe('reassign');
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
 
     $prefill = app(BlockerAdviceReview::class)->prefill($this->dispatcher, $this->job, $rec->id, 1);
     expect($prefill['replace_assignment_id'])->toBe($assignment->id);
@@ -293,8 +290,7 @@ test('an edited selection saves normally but is not counted as AI adoption', fun
     eligibleBlockerOperator();
     $chosen = eligibleBlockerOperator();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
     $suggested = $rec->fresh()->recommendation['options'][0]['candidate_id'];
     expect($chosen->id)->not->toBe($suggested);
 
@@ -347,8 +343,7 @@ test('live replacement advice goes stale when the dispatch moves to the next sta
     ]);
     eligibleBlockerOperator();
     $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
-    $context = app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job);
-    app()->call([new GenerateGptRecommendationJob($rec->id, $context['context']), 'handle']);
+    app()->call([new GenerateGptRecommendationJob($rec->id), 'handle']);
     expect(app(BlockerAdviceReview::class)->prefill($this->dispatcher, $this->job, $rec->id, 1))->not->toBeNull();
 
     $this->job->update(['status' => DispatchStatus::Arrived]);
@@ -393,3 +388,42 @@ test('a live crew member is kept when they overlap a job that has not started', 
 
     expect(app(BlockerResolutionContextBuilder::class)->buildForDispatchJob($this->job)['context']['blocker']['code'])->toBe('personnel_ineligible');
 });
+
+test('a refused save does not keep the advice protected from later dispatch changes', function (string $route): void {
+    $operator = eligibleBlockerOperator();
+    $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
+    $payload = [
+        'advice_id' => $rec->id, 'option_id' => 1, 'version' => 99, 'reason' => 'Replace crew',
+        'personnel' => [['user_id' => $operator->id, 'assignment_type' => 'crane_operator']],
+    ];
+
+    $this->actingAs($this->dispatcher)->post("/operations/dispatch-jobs/{$this->job->id}/{$route}", $payload)->assertSessionHasErrors('version');
+    expect($rec->fresh()->status->value)->toBe('pending_review');
+    $this->job->update(['title' => 'Changed lift']);
+
+    expect($rec->fresh()->status->value)->toBe('stale');
+})->with(['assignments', 'reassign']);
+
+test('blocker advice still works on a live dispatch because its replacement can be saved', function (DispatchStatus $status): void {
+    $this->job->update(['status' => $status]);
+    $old = User::factory()->create(['is_active' => true]);
+    $old->syncRoles([RoleName::CraneOperator->value]);
+    $assignment = $this->job->personnelAssignments()->create([
+        'user_id' => $old->id, 'assignment_type' => 'crane_operator',
+        'assigned_by' => $this->dispatcher->id, 'response_status' => 'accepted',
+    ]);
+    $replacement = eligibleBlockerOperator();
+
+    app()->call([new SweepProactiveGptRecommendationsJob, 'handle']);
+    $rec = GptRecommendation::query()->sole();
+    $response = $this->actingAs($this->dispatcher)->post("/operations/dispatch-jobs/{$this->job->id}/reassign", [
+        'advice_id' => $rec->id, 'option_id' => 1, 'version' => $this->job->fresh()->version, 'reason' => 'Replace crew',
+        'end_personnel_assignment_ids' => [$assignment->id],
+        'personnel' => [['user_id' => $replacement->id, 'assignment_type' => 'crane_operator']],
+    ]);
+
+    $response->assertSessionHasNoErrors();
+    expect($rec->purpose)->toBe('dispatch_blocker_resolution')
+        ->and($rec->fresh()->status->value)->toBe('accepted')
+        ->and($this->job->personnelAssignments()->open()->pluck('user_id')->all())->toBe([$replacement->id]);
+})->with([DispatchStatus::Dispatched, DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working]);

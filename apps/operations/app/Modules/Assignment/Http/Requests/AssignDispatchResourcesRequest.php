@@ -29,9 +29,10 @@ final class AssignDispatchResourcesRequest extends FormRequest
             'assets' => ['required_without:personnel', 'array'],
             'assets.*.operational_asset_id' => ['required', 'integer', 'distinct', 'exists:operational_assets,id'],
             'assets.*.assignment_type' => ['required', 'string', Rule::in(ListDispatchCandidatesRequest::assetTypes())],
-            'version' => ['sometimes', 'integer', 'min:1'],
+            // Reviewing a suggestion must prove which dispatch version was on screen.
+            'version' => [Rule::requiredIf(fn (): bool => $this->filled('advice_id') && ! $this->filled('option_id')), 'integer', 'min:1'],
             'advice_id' => ['required_with:option_id', 'integer', 'min:1'],
-            'option_id' => ['required_with:advice_id', 'integer', 'min:1'],
+            'option_id' => ['sometimes', 'integer', 'min:1'],
         ];
     }
 }

@@ -5,7 +5,10 @@ namespace App\Modules\Assignment\Queries;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Planning\Models\ProjectAllocation;
+use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Fleet\Services\AssetPermitCompliance;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
@@ -46,7 +49,12 @@ final class AssetCandidateQuery
         );
         $assets = collect($results->items());
         $assetIds = array_values($assets->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all());
-        $evidence = $this->evidence($assetIds, $job, assets: $assets);
+        $evidence = $this->evidence(
+            $assetIds,
+            $job,
+            assets: $assets,
+            requireActivationClearance: $this->isPostActivation($job),
+        );
 
         $data = $assets
             ->map(fn (OperationalAsset $asset): array => $this->assess($asset, $job, $evidence))
@@ -67,9 +75,10 @@ final class AssetCandidateQuery
     private function eligiblePage(DispatchJob $job, ListDispatchCandidatesRequest $filters): CandidatePage
     {
         $eligible = [];
-        $this->query($filters)->reorder('operational_assets.id')->chunkById(100, function ($assets) use ($job, &$eligible): void {
+        $requireActivationClearance = $this->isPostActivation($job);
+        $this->query($filters)->reorder('operational_assets.id')->chunkById(100, function ($assets) use ($job, $requireActivationClearance, &$eligible): void {
             $ids = array_values($assets->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all());
-            $evidence = $this->evidence($ids, $job, assets: $assets);
+            $evidence = $this->evidence($ids, $job, assets: $assets, requireActivationClearance: $requireActivationClearance);
 
             foreach ($assets as $asset) {
                 $candidate = $this->assess($asset, $job, $evidence);
@@ -89,9 +98,9 @@ final class AssetCandidateQuery
      *
      * @param  list<int>  $assetIds
      * @param  iterable<OperationalAsset>|null  $assets  already loaded with their kind, to skip a lookup
-     * @return array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>
+     * @return array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>
      */
-    public function evidence(array $assetIds, DispatchJob $job, bool $excludeCurrentJob = false, ?iterable $assets = null): array
+    public function evidence(array $assetIds, DispatchJob $job, bool $excludeCurrentJob = false, ?iterable $assets = null, bool $requireActivationClearance = false): array
     {
         if ($assetIds === []) {
             return [];
@@ -122,6 +131,11 @@ final class AssetCandidateQuery
             })
             ->when($excludeCurrentJob, fn (Builder $query): Builder => $query->where('dispatch_job_id', '<>', $job->id))
             ->whereHas('job', function (Builder $query) use ($job): void {
+                $query->whereNotIn('status', [
+                    DispatchStatus::Completed->value,
+                    DispatchStatus::Cancelled->value,
+                ]);
+
                 if ($job->scheduled_start === null || $job->scheduled_end === null) {
                     return;
                 }
@@ -135,7 +149,7 @@ final class AssetCandidateQuery
                         });
                 });
             })
-            ->with('job:id,reference,scheduled_start,scheduled_end')
+            ->with('job:id,reference,status,scheduled_start,scheduled_end')
             ->orderBy('id')
             ->get(['id', 'dispatch_job_id', 'operational_asset_id']);
 
@@ -147,11 +161,20 @@ final class AssetCandidateQuery
         $rentals = RentalReservationItem::query()
             ->join('rental_reservations', 'rental_reservations.id', '=', 'rental_reservation_items.rental_reservation_id')
             ->whereIn('rental_reservation_items.operational_asset_id', $assetIds)
+            ->whereNull('rental_reservations.deleted_at')
             ->whereIn('rental_reservations.status', [
                 RentalReservationStatus::Requested->value,
                 RentalReservationStatus::Reserved->value,
                 RentalReservationStatus::CheckedOut->value,
             ])
+            ->where(function ($excludeSelf) use ($job): void {
+                $excludeSelf->whereNull('rental_reservations.dispatch_job_id')
+                    ->orWhere('rental_reservations.dispatch_job_id', '<>', $job->id);
+            })
+            ->when(
+                $job->source_type === 'rental_reservation' && $job->source_id !== null,
+                fn ($query) => $query->where('rental_reservations.id', '<>', (int) $job->source_id),
+            )
             ->when($windowStartDate !== null && $windowEndDate !== null, fn ($query) => $query
                 ->whereDate('rental_reservations.start_date', '<', $windowEndDate)
                 ->whereDate('rental_reservations.end_date', '>=', $windowStartDate))
@@ -163,6 +186,30 @@ final class AssetCandidateQuery
                 'rental_reservations.end_date',
             ])
             ->groupBy('operational_asset_id');
+
+        $allocationTable = (new ProjectAllocation)->getTable();
+        $shiftTable = (new ProjectShift)->getTable();
+        $projectAllocations = ProjectAllocation::query()
+            ->whereIn('operational_asset_id', $assetIds)
+            ->when(
+                $job->scheduled_start !== null && $job->scheduled_end !== null,
+                fn (Builder $query): Builder => $query
+                    ->where('starts_at', '<', $job->scheduled_end)
+                    ->where('ends_at', '>', $job->scheduled_start),
+                fn (Builder $query): Builder => $query->where('ends_at', '>', now()),
+            )
+            ->whereNot(function (Builder $query) use ($job, $allocationTable, $shiftTable): void {
+                $query->where('kind', 'reservation')
+                    ->whereExists(function ($sub) use ($job, $allocationTable, $shiftTable): void {
+                        $sub->selectRaw('1')
+                            ->from($shiftTable)
+                            ->whereColumn("{$shiftTable}.project_phase_id", "{$allocationTable}.project_phase_id")
+                            ->where("{$shiftTable}.dispatch_job_id", $job->id);
+                    });
+            })
+            ->get(['id', 'project_phase_id', 'operational_asset_id', 'kind'])
+            ->groupBy('operational_asset_id');
+
         $maintenanceDue = $this->preventiveMaintenance->dueBeforeForAssets($assetIds, $job->scheduled_end);
         $permitIssues = $this->permits->blockingIssuesForAssets(
             $assets ?? OperationalAsset::query()->whereKey($assetIds)->get(['id', 'kind']),
@@ -173,10 +220,15 @@ final class AssetCandidateQuery
             'maintenance' => $maintenance->get($assetId, collect())->count(),
             'inspections' => $inspections->get($assetId, collect()),
             'dvir' => $dvirs->get($assetId, collect())->first(),
+            // A later clean DVIR does not clear an earlier defect; only a workshop inspection does.
+            'defective_dvir' => $dvirs->get($assetId, collect())
+                ->first(static fn (DvirInspection $dvir): bool => $dvir->has_defects || $dvir->critical_defects_count > 0),
             'dispatch' => $dispatch->where('operational_asset_id', $assetId)->values(),
             'rentals' => $rentals->get($assetId, collect()),
+            'project_allocations' => $projectAllocations->get($assetId, collect()),
             'preventive_maintenance_due_at' => $maintenanceDue[$assetId] ?? null,
             'activation' => $excludeCurrentJob,
+            'require_activation_clearance' => $excludeCurrentJob || $requireActivationClearance,
             'permit_issues' => $permitIssues[$assetId] ?? [],
         ]])->all();
     }
@@ -206,7 +258,7 @@ final class AssetCandidateQuery
     }
 
     /**
-     * @param  array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>  $evidence
+     * @param  array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations?: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance?: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>  $evidence
      * @return array{id: int, code: string, name: string, subtype: string|null, capacity: string|null, assignment_type: string, assignment_label: string, eligible: bool, reasons: list<string>, activation_constraints: list<string>, readiness: array{value: string, label: string}, blocking_maintenance_count: int, schedule_conflicts: list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>, already_assigned: bool}
      */
     public function assess(OperationalAsset $asset, DispatchJob $job, array $evidence): array
@@ -215,14 +267,18 @@ final class AssetCandidateQuery
             'maintenance' => 0,
             'inspections' => collect(),
             'dvir' => null,
+            'defective_dvir' => null,
             'dispatch' => collect(),
             'rentals' => collect(),
+            'project_allocations' => collect(),
             'preventive_maintenance_due_at' => null,
             'activation' => false,
+            'require_activation_clearance' => false,
             'permit_issues' => [],
         ];
         $reasons = [];
         $conflicts = [];
+        $requiresClearance = $facts['activation'] || ($facts['require_activation_clearance'] ?? false);
 
         if (! $asset->status->dispatchable()) {
             $reasons[] = "Readiness is {$asset->status->label()}.";
@@ -235,11 +291,11 @@ final class AssetCandidateQuery
 
         // Planning only refuses recorded unsafe evidence; activation also needs a passing
         // workshop inspection, the same rule DispatchResourceEligibility enforces.
-        if ($facts['activation']) {
-            if ($this->inspectionReadiness->lacksPassingClearance($facts['inspections'], $facts['dvir'])) {
+        if ($requiresClearance) {
+            if ($this->inspectionReadiness->lacksPassingClearance($facts['inspections'], $facts['dvir'], $facts['defective_dvir'])) {
                 $reasons[] = 'A completed passing workshop inspection is required before activation; a later defect removes clearance.';
             }
-        } elseif ($this->inspectionReadiness->hasUnsafeEvidence($facts['inspections'], $facts['dvir'])) {
+        } elseif ($this->inspectionReadiness->hasUnsafeEvidence($facts['inspections'], $facts['dvir'], $facts['defective_dvir'])) {
             $reasons[] = 'Recorded failed inspection or DVIR defects must be cleared before assignment.';
         }
 
@@ -259,6 +315,11 @@ final class AssetCandidateQuery
         foreach ($facts['rentals'] as $rental) {
             $reasons[] = 'The asset is committed to another active rental reservation.';
         }
+        foreach ($facts['project_allocations'] ?? collect() as $allocation) {
+            $reasons[] = $allocation->kind === 'maintenance'
+                ? 'Planned maintenance blocks this asset during the selected window.'
+                : 'This asset is reserved for another project phase.';
+        }
         foreach ($facts['permit_issues'] as $permit) {
             $reasons[] = match ($permit['state']) {
                 'missing' => "{$permit['label']} is missing.",
@@ -267,12 +328,12 @@ final class AssetCandidateQuery
             };
         }
 
-        $activationConstraints = $this->inspectionReadiness->lacksPassingClearance($facts['inspections'], $facts['dvir'])
+        $activationConstraints = $this->inspectionReadiness->lacksPassingClearance($facts['inspections'], $facts['dvir'], $facts['defective_dvir'])
             ? ['A passing workshop inspection is still required.']
             : [];
         // Due preventive maintenance warns while planning and blocks activation.
         $maintenanceDueAt = $facts['preventive_maintenance_due_at'];
-        if ($maintenanceDueAt !== null && $facts['activation']) {
+        if ($maintenanceDueAt !== null && $requiresClearance) {
             $reasons[] = 'Preventive maintenance is due '.$this->preventiveMaintenance->describe($maintenanceDueAt).', before this work ends.';
         } elseif ($maintenanceDueAt !== null) {
             $activationConstraints[] = 'Preventive maintenance is due '.$this->preventiveMaintenance->describe($maintenanceDueAt).'; complete it before activation.';
@@ -307,5 +368,10 @@ final class AssetCandidateQuery
             'schedule_conflicts' => $conflicts,
             'already_assigned' => collect($conflicts)->contains(static fn (array $conflict): bool => $conflict['id'] === (int) $job->id),
         ];
+    }
+
+    private function isPostActivation(DispatchJob $job): bool
+    {
+        return $job->status->isPostActivation();
     }
 }

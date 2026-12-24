@@ -17,7 +17,9 @@ use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Attachments\Policies\AttachmentPolicy;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Gpt\Models\GptRecommendation;
+use App\Platform\Gpt\Observers\DispatchAdviceObserver;
 use App\Platform\Gpt\Policies\GptRecommendationPolicy;
+use App\Platform\Gpt\Support\AdviceUnderReview;
 use App\Platform\Idempotency\Models\CommandLog;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -54,6 +56,8 @@ final class PlatformServiceProvider extends ServiceProvider
             );
         });
 
+        $this->app->scoped(AdviceUnderReview::class);
+
         $this->app->alias(StorageFallbackServiceInterface::class, StorageFallbackService::class);
     }
 
@@ -67,6 +71,7 @@ final class PlatformServiceProvider extends ServiceProvider
         Gate::policy(Notification::class, NotificationPolicy::class);
 
         DispatchJob::observe(WorkspaceResourceObserver::class);
+        DispatchJob::observe(DispatchAdviceObserver::class);
         DispatchAssetAssignment::observe(WorkspaceResourceObserver::class);
         DispatchPersonnelAssignment::observe(WorkspaceResourceObserver::class);
         ApprovalRequest::observe(WorkspaceResourceObserver::class);

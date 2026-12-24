@@ -52,7 +52,7 @@ final class TriggerSosIncidentRequest extends FormRequest
             'worker_note' => ['nullable', 'string', 'max:2000'],
             'dispatch_job_id' => ['nullable', 'integer'],
             'operational_asset_id' => ['nullable', 'integer'],
-            'device_activated_at' => ['nullable', 'date', 'before_or_equal:now'],
+            'device_activated_at' => ['nullable', 'date', 'before_or_equal:'.now()->addMinutes(5)->toIso8601String()],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'accuracy_metres' => ['nullable', 'numeric', 'min:0', 'max:10000'],

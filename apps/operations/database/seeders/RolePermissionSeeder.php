@@ -63,7 +63,7 @@ final class RolePermissionSeeder extends Seeder
                 PermissionName::GptUseDispatch, PermissionName::GptUseOperations,
                 PermissionName::ReportsViewAll, PermissionName::ReportsViewDispatch, PermissionName::ReportsViewMaintenance, PermissionName::ReportsExport,
                 PermissionName::RentalView, PermissionName::RentalCreate, PermissionName::RentalApprove, PermissionName::RentalAssignOperator, PermissionName::RentalCheckout,
-                PermissionName::RentalReturn,
+                PermissionName::RentalReturn, PermissionName::RentalCancel,
                 PermissionName::SosView, PermissionName::SosRespond,
             ]),
             RoleName::CraneOperator->value => self::values([

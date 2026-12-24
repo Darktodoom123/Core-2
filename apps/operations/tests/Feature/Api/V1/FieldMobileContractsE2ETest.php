@@ -41,6 +41,25 @@ function createE2EUser(RoleName $role, array $attributes = []): User
     ], $attributes));
     $user->syncRoles([$role->value]);
 
+    if ($role === RoleName::CraneOperator) {
+        $user->personnelCredentials()->create([
+            'kind' => 'operator_certification',
+            'credential_number' => 'E2E-OP-'.$user->id,
+            'credential_type' => 'TESDA',
+            'status' => 'active',
+            'issued_at' => now()->subYear(),
+            'expires_at' => now()->addYear(),
+        ]);
+        $user->personnelCredentials()->create([
+            'kind' => 'driver_license',
+            'credential_number' => 'E2E-DL-'.$user->id,
+            'credential_type' => 'professional',
+            'status' => 'active',
+            'issued_at' => now()->subYear(),
+            'expires_at' => now()->addYear(),
+        ]);
+    }
+
     return $user;
 }
 

@@ -1,22 +1,36 @@
 <?php
 
+use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Http\Controllers\AssetUtilizationController;
 use App\Platform\Reporting\Http\Controllers\AssetWeeklyReportController;
 use App\Platform\Reporting\Http\Controllers\JobReportController;
 use App\Platform\Reporting\Http\Controllers\JobReportDocumentController;
 use App\Platform\Reporting\Http\Controllers\OperationsSummaryController;
 use App\Platform\Reporting\Http\Controllers\ReportExportController;
+use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->group(function (): void {
-    Route::middleware('throttle:exports')->group(function (): void {
-        Route::get('/reports/exports', fn () => redirect()->route('operations', ['section' => 'exports']));
+$redirectToExports = static function (Request $request): RedirectResponse {
+    $user = $request->user();
+    $hasReports = $user instanceof User
+        && collect(OperationsWorkspaceViewModel::navigation($user))->contains('id', 'reports');
+
+    return $hasReports
+        ? redirect('/?view=reports&report=exports')
+        : redirect('/?view=audit');
+};
+
+Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->group(function () use ($redirectToExports): void {
+    Route::middleware('throttle:exports')->group(function () use ($redirectToExports): void {
+        Route::get('/reports/exports', $redirectToExports);
         Route::post('/reports/exports', [ReportExportController::class, 'store']);
-        Route::get('/exports', fn () => redirect()->route('operations', ['section' => 'exports']));
+        Route::get('/exports', $redirectToExports);
         Route::post('/exports', [ReportExportController::class, 'store']);
     });
 
-    Route::prefix('operations')->group(function (): void {
+    Route::prefix('operations')->group(function () use ($redirectToExports): void {
         Route::get('/job-reports', [JobReportController::class, 'index']);
         Route::middleware('throttle:exports')->group(function (): void {
             Route::get('/job-reports/packet.pdf', [JobReportDocumentController::class, 'packet'])->name('operations.job-reports.packet');
@@ -29,10 +43,10 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->group(funct
         Route::get('/reports/daily-summary', [OperationsSummaryController::class, 'dailySummary']);
         Route::get('/reports/weekly-fuel-summary', [OperationsSummaryController::class, 'weeklyFuelSummary']);
 
-        Route::middleware('throttle:exports')->group(function (): void {
-            Route::get('/reports/exports', fn () => redirect()->route('operations', ['section' => 'exports']));
+        Route::middleware('throttle:exports')->group(function () use ($redirectToExports): void {
+            Route::get('/reports/exports', $redirectToExports);
             Route::post('/reports/exports', [ReportExportController::class, 'store'])->name('operations.reports.exports.store');
-            Route::get('/exports', fn () => redirect()->route('operations', ['section' => 'exports']));
+            Route::get('/exports', $redirectToExports);
             Route::post('/exports', [ReportExportController::class, 'store']);
             Route::get('/reports/exports/{export}/download', [ReportExportController::class, 'download'])
                 ->name('operations.exports.download')

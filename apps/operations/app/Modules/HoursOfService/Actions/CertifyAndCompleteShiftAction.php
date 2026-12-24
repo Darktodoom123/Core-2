@@ -68,8 +68,6 @@ class CertifyAndCompleteShiftAction
             // Pessimistic lock on user record to serialize concurrent shift operations per operator
             User::query()->whereKey($user->id)->lockForUpdate()->first();
 
-            AssertShiftAssignment::assertAssigned($user, $operationalAssetId, $dispatchJobId);
-
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()
                 ->where('user_id', $user->id)
@@ -84,6 +82,8 @@ class CertifyAndCompleteShiftAction
                     ->latest('started_at')
                     ->lockForUpdate()
                     ->first();
+
+                AssertShiftAssignment::assertAssignedOrOnShift($user, $lastShift, $operationalAssetId, $dispatchJobId);
 
                 // Nothing to end: the operator is already off duty.
                 if ($lastShift === null) {
@@ -109,6 +109,8 @@ class CertifyAndCompleteShiftAction
 
                 return $lastShift->load(['dutyLogs', 'activeDutyLog']);
             }
+
+            AssertShiftAssignment::assertAssignedOrOnShift($user, $shift, $operationalAssetId, $dispatchJobId);
 
             // Close active duty log
             /** @var OperatorDutyLog|null $activeLog */

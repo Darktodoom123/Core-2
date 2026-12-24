@@ -4,68 +4,25 @@ namespace App\Modules\Assignment\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Actions\ClaimEquipmentHandover;
+use App\Modules\Assignment\Actions\InitiateEquipmentHandover;
 use App\Modules\Assignment\Http\Requests\Api\V1\ClaimHandoverByUnitRequest;
 use App\Modules\Assignment\Http\Requests\Api\V1\ClaimHandoverRequest;
 use App\Modules\Assignment\Http\Requests\Api\V1\InitiateHandoverRequest;
-use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Str;
 
 final class EquipmentHandoverController extends Controller
 {
     public function initiate(
         InitiateHandoverRequest $request,
         DispatchJob $dispatchJob,
+        InitiateEquipmentHandover $action,
     ): JsonResponse {
         /** @var User $actor */
         $actor = $request->user();
 
-        /** @var DispatchPersonnelAssignment|null $activeAssignment */
-        $activeAssignment = $dispatchJob->personnelAssignments()
-            ->open()
-            ->where('user_id', $actor->id)
-            ->first();
-
-        if ($activeAssignment === null) {
-            return response()->json([
-                'message' => 'You are not actively assigned to this dispatch job.',
-            ], 403);
-        }
-
-        $assetAssignment = $dispatchJob->assetAssignments()->open()->with('asset')->first();
-        $assetCode = $assetAssignment?->asset->code ?? 'UNSPECIFIED';
-
-        $reliefOperator = null;
-        if ($request->filled('relief_user_id')) {
-            /** @var User|null $reliefUser */
-            $reliefUser = User::query()->find($request->input('relief_user_id'));
-            if ($reliefUser !== null) {
-                $reliefOperator = [
-                    'id' => $reliefUser->id,
-                    'name' => $reliefUser->name,
-                ];
-            }
-        }
-
-        $handoverToken = (string) Str::uuid();
-        $pin = sprintf('%04d', random_int(0, 9999));
-        $expiresAt = now()->addMinutes(15);
-
-        $payload = [
-            'dispatch_job_id' => $dispatchJob->id,
-            'asset_code' => $assetCode,
-            'outgoing_user_id' => $actor->id,
-            'outgoing_user_name' => $actor->name,
-            'relief_operator' => $reliefOperator,
-            'handover_token' => $handoverToken,
-            'pin' => $pin,
-            'expires_at' => $expiresAt->toIso8601String(),
-            'remarks' => $request->input('remarks'),
-        ];
-
-        ClaimEquipmentHandover::remember($payload, $expiresAt);
+        $payload = $action->handle($actor, $dispatchJob, $request->validated());
 
         return response()->json([
             'message' => 'Equipment handover initiated successfully.',

@@ -5,11 +5,13 @@ use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\ViewModels\DispatchWorkspaceViewModel;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
+use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
@@ -441,8 +443,15 @@ test('actor with override permission executes post-activation reassignment direc
     $job = createReassignmentJob($manager, 'DSP-REASSIGN-MGR', DispatchStatus::Dispatched);
 
     $oldDriver = createReassignmentUser(RoleName::CraneOperator, 'Old Active Driver');
+    $backupDriver = createReassignmentUser(RoleName::CraneOperator, 'Backup Active Driver');
     $oldAssignment = $job->personnelAssignments()->create([
         'user_id' => $oldDriver->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $manager->id,
+        'active_from' => $job->scheduled_start,
+    ]);
+    $job->personnelAssignments()->create([
+        'user_id' => $backupDriver->id,
         'assignment_type' => 'driver',
         'assigned_by' => $manager->id,
         'active_from' => $job->scheduled_start,
@@ -460,6 +469,115 @@ test('actor with override permission executes post-activation reassignment direc
     expect($oldAssignment->active_until)->not->toBeNull();
 
     expect(ApprovalRequest::query()->where('subject_id', $job->id)->exists())->toBeFalse();
+});
+
+test('post-activation reassignment refuses stripping the last worker or last asset', function (): void {
+    $manager = createReassignmentUser(RoleName::OperationsManager, 'Manager Floor');
+    $manager->givePermissionTo([
+        PermissionName::AssignmentsReassign->value,
+        PermissionName::AssignmentsOverride->value,
+    ]);
+
+    $job = createReassignmentJob($manager, 'DSP-REASSIGN-FLOOR', DispatchStatus::Working);
+    $driver = createReassignmentUser(RoleName::CraneOperator, 'Last Driver');
+    $asset = OperationalAsset::query()->create([
+        'code' => 'TRK-LAST-1',
+        'name' => 'Last Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $pAssign = $job->personnelAssignments()->create([
+        'user_id' => $driver->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $manager->id,
+        'active_from' => $job->scheduled_start,
+    ]);
+    $aAssign = $job->assetAssignments()->create([
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'truck',
+        'assigned_by' => $manager->id,
+        'active_from' => $job->scheduled_start,
+    ]);
+
+    $this->actingAs($manager)->post("/operations/dispatch-jobs/{$job->id}/reassign", [
+        'end_personnel_assignment_ids' => [$pAssign->id],
+        'version' => $job->version,
+        'reason' => 'Try removing last worker.',
+    ])->assertSessionHasErrors('personnel');
+
+    $this->actingAs($manager)->post("/operations/dispatch-jobs/{$job->id}/reassign", [
+        'end_asset_assignment_ids' => [$aAssign->id],
+        'version' => $job->version,
+        'reason' => 'Try removing last asset.',
+    ])->assertSessionHasErrors('assets');
+
+    expect($pAssign->refresh()->active_until)->toBeNull()
+        ->and($aAssign->refresh()->active_until)->toBeNull();
+});
+
+test('requester can withdraw a pending reassignment approval and badges exclude terminal jobs', function (): void {
+    $dispatcher = User::factory()->create(['name' => 'Requester Withdraw']);
+    $dispatcher->givePermissionTo([
+        PermissionName::AssignmentsReassign->value,
+        PermissionName::AssignmentsViewAll->value,
+        PermissionName::DispatchViewAll->value,
+    ]);
+    $manager = createReassignmentUser(RoleName::OperationsManager, 'Manager Badge Check');
+    $job = createReassignmentJob($dispatcher, 'DSP-REASSIGN-WITHDRAW', DispatchStatus::Dispatched);
+
+    $oldDriver = createReassignmentUser(RoleName::CraneOperator, 'Withdraw Old Driver');
+    $newDriver = createReassignmentUser(RoleName::CraneOperator, 'Withdraw New Driver');
+    PersonnelCredential::query()->create([
+        'user_id' => $newDriver->id,
+        'kind' => 'driver_license',
+        'credential_number' => 'DL-WITHDRAW',
+        'credential_type' => 'Professional License',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
+    $oldAssignment = $job->personnelAssignments()->create([
+        'user_id' => $oldDriver->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $dispatcher->id,
+        'active_from' => $job->scheduled_start,
+    ]);
+
+    $this->actingAs($dispatcher)->post("/operations/dispatch-jobs/{$job->id}/reassign", [
+        'end_personnel_assignment_ids' => [$oldAssignment->id],
+        'personnel' => [['user_id' => $newDriver->id, 'assignment_type' => 'driver']],
+        'version' => 1,
+    ])->assertSessionHasNoErrors();
+
+    $approval = ApprovalRequest::query()->where('subject_id', $job->id)->sole();
+    $serialized = DispatchWorkspaceViewModel::approvals(collect([$approval->load('subject', 'requester')]), $dispatcher)[0];
+    expect($serialized['requested_version'])->toBe(2)
+        ->and($serialized['is_version_stale'])->toBeFalse()
+        ->and($serialized['can_withdraw'])->toBeTrue();
+
+    // Non-requester cannot withdraw
+    $this->actingAs($manager)->post("/operations/approval-requests/{$approval->id}/withdraw")->assertForbidden();
+
+    // Mark job completed -> excluded from pending approvals badge
+    $job->update(['status' => DispatchStatus::Completed]);
+    expect(app(WorkspaceBadgesQuery::class)->forUser($manager)['pending_approvals'])->toBe(0);
+    $job->update(['status' => DispatchStatus::Dispatched]);
+
+    // Stale flag flips when job version diverges
+    $job->update(['version' => 5]);
+    $staleSerialized = DispatchWorkspaceViewModel::approvals(collect([$approval->fresh()->load('subject', 'requester')]), $manager)[0];
+    expect($staleSerialized['is_version_stale'])->toBeTrue()
+        ->and($staleSerialized['can_withdraw'])->toBeFalse();
+
+    // Requester withdraws successfully
+    $this->actingAs($dispatcher)->post("/operations/approval-requests/{$approval->id}/withdraw", [
+        'reason' => 'No longer needed',
+    ])->assertRedirect();
+
+    expect($approval->refresh()->status)->toBe(ApprovalStatus::Rejected)
+        ->and($approval->decided_by)->toBe($dispatcher->id)
+        ->and(AuditEvent::query()->where('action', 'approval.withdrawn')->where('subject_id', $approval->id)->exists())->toBeTrue();
 });
 
 test('unauthorized user cannot end or reassign resources', function (): void {

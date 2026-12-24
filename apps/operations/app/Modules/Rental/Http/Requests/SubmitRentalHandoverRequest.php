@@ -52,6 +52,17 @@ class SubmitRentalHandoverRequest extends FormRequest
         return false;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->routeIs('api.v1.rentals.checkout')) {
+            $this->merge(['handover_type' => 'checkout']);
+        } elseif ($this->routeIs('api.v1.rentals.return')) {
+            $this->merge(['handover_type' => 'return']);
+        } elseif (empty($this->input('handover_type'))) {
+            $this->merge(['handover_type' => 'checkout']);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

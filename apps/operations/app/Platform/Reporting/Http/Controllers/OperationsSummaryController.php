@@ -35,7 +35,7 @@ class OperationsSummaryController extends Controller
             'subject_type' => $user->getMorphClass(),
             'subject_id' => $user->id,
             'action' => 'reports.daily_summary_viewed',
-            'after_state' => [
+            'after' => [
                 'summary_date' => $summary['summary_date'],
             ],
             'request_id' => $request->header('X-Request-ID') ?? $request->ip(),
@@ -59,7 +59,20 @@ class OperationsSummaryController extends Controller
         }
 
         $dateParam = $request->query('date');
-        $date = is_string($dateParam) && $dateParam !== '' ? Carbon::parse($dateParam) : null;
+        $date = null;
+        if (is_string($dateParam) && trim($dateParam) !== '') {
+            try {
+                $date = Carbon::parse(trim($dateParam));
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'date' => 'Provide a valid date.',
+                ]);
+            }
+        } elseif ($dateParam !== null && $dateParam !== '') {
+            throw ValidationException::withMessages([
+                'date' => 'Provide a valid date.',
+            ]);
+        }
 
         $rawFuelSource = $request->query('fuel_source');
         $fuelSource = null;
@@ -83,7 +96,7 @@ class OperationsSummaryController extends Controller
             'subject_type' => $user->getMorphClass(),
             'subject_id' => $user->id,
             'action' => 'reports.weekly_fuel_summary_viewed',
-            'after_state' => [
+            'after' => [
                 'week_starting' => $summary['week_starting'],
                 'week_ending' => $summary['week_ending'],
             ],

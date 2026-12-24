@@ -68,6 +68,15 @@ it('filters search results strictly by permissions and excludes sensitive PII', 
     $admin = User::factory()->create(['name' => 'Alpha Admin', 'email' => 'alpha.admin@example.com']);
     $admin->syncRoles([RoleName::SystemAdministrator->value]);
 
+    $operator = User::factory()->create(['name' => 'Alpha Operator', 'is_active' => true, 'suspended_at' => null]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $inactiveOperator = User::factory()->create(['name' => 'Alpha Inactive Operator', 'is_active' => false]);
+    $inactiveOperator->syncRoles([RoleName::CraneOperator->value]);
+
+    $suspendedOperator = User::factory()->create(['name' => 'Alpha Suspended Operator', 'is_active' => true, 'suspended_at' => now()]);
+    $suspendedOperator->syncRoles([RoleName::CraneOperator->value]);
+
     $fleetOnly = User::factory()->create(['name' => 'Fleet Viewer']);
     $fleetOnly->givePermissionTo(PermissionName::FleetViewAll->value);
 
@@ -124,7 +133,7 @@ it('filters search results strictly by permissions and excludes sensitive PII', 
     ]);
     $deletedAsset->delete();
 
-    // OperationsManager sees dispatches, fleet+equipment assets, and people (linked to Assign, no PII)
+    // OperationsManager sees dispatches, fleet+equipment assets, and active non-suspended operators only (linked to Assign, no PII)
     $managerResponse = $this->actingAs($manager)
         ->getJson('/operations/search?q=Alpha')
         ->assertOk();
@@ -133,7 +142,8 @@ it('filters search results strictly by permissions and excludes sensitive PII', 
         ->assertJsonPath('dispatches.0.id', $activeJob->id)
         ->assertJsonPath('dispatches.0.url', "/operations/dispatch-jobs/{$activeJob->id}")
         ->assertJsonCount(2, 'assets')
-        ->assertJsonCount(2, 'people');
+        ->assertJsonCount(1, 'people')
+        ->assertJsonPath('people.0.id', $operator->id);
 
     $assetsByCode = collect($managerResponse->json('assets'))->keyBy('code');
     expect($assetsByCode[$fleetAsset->code]['scope'])->toBe('fleet')
@@ -143,14 +153,16 @@ it('filters search results strictly by permissions and excludes sensitive PII', 
 
     $firstPerson = $managerResponse->json('people.0');
     expect(array_keys($firstPerson))->toBe(['id', 'name', 'role_label', 'url'])
-        ->and($firstPerson['url'])->toBe('/operations?view=assign')
+        ->and($firstPerson['url'])->toBe('/operations?view=assign&operator_search='.urlencode($firstPerson['name']))
         ->and($firstPerson)->not->toHaveKeys(['email', 'username', 'phone', 'password']);
 
-    // SystemAdministrator sees people linked to Users & access
-    $this->actingAs($admin)
+    // SystemAdministrator sees all matching people linked to Users & access with user_search
+    $adminResponse = $this->actingAs($admin)
         ->getJson('/operations/search?q=Alpha')
-        ->assertOk()
-        ->assertJsonPath('people.0.url', '/operations?view=users');
+        ->assertOk();
+    $adminResponse->assertJsonCount(5, 'people');
+    $adminFirstPerson = $adminResponse->json('people.0');
+    expect($adminFirstPerson['url'])->toBe('/operations?view=users&user_search='.urlencode($adminFirstPerson['name']));
 
     // Fleet-only user sees ONLY fleet assets
     $this->actingAs($fleetOnly)

@@ -322,6 +322,14 @@ it('prevents double-claiming an equipment handover and syncs V2 offer', function
     $manager = smUser(RoleName::OperationsManager, 'HO Manager');
     $outgoing = smUser(RoleName::CraneOperator, 'HO Outgoing');
     $relief = smUser(RoleName::CraneOperator, 'HO Relief');
+    $relief->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'SM-OP-'.$relief->id,
+        'credential_type' => 'TESDA',
+        'status' => 'active',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
 
     $asset = OperationalAsset::query()->create([
         'code' => 'CRN-HO-'.uniqid(),

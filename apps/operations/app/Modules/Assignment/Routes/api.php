@@ -26,6 +26,8 @@ Route::prefix('v1')->name('api.v1.')->middleware(['auth:sanctum', 'active', 'api
 Route::prefix('v2')->name('api.v2.')->middleware(['auth:sanctum', 'active', 'api-token', 'throttle:120,1'])->group(function (): void {
     Route::post('/dispatch-jobs/{dispatchJob}/offers', [AssignmentOfferV2Controller::class, 'propose'])
         ->name('dispatch-jobs.offers.propose');
+    Route::post('/dispatch-jobs/{dispatchJob}/offers/{offer}/offer', [AssignmentOfferV2Controller::class, 'offer'])
+        ->name('dispatch-jobs.offers.offer');
     Route::post('/dispatch-jobs/{dispatchJob}/offers/{offer}/accept', [AssignmentOfferV2Controller::class, 'accept'])
         ->name('dispatch-jobs.offers.accept');
     Route::post('/dispatch-jobs/{dispatchJob}/offers/{offer}/reject', [AssignmentOfferV2Controller::class, 'reject'])

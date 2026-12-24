@@ -4,6 +4,7 @@ namespace App\Platform\Gpt\Actions;
 
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -24,6 +25,15 @@ final class SetGptCircuitBreaker
     }
 
     public function handle(User $actor, bool $paused, ?string $reason = null): bool
+    {
+        try {
+            return $this->change($actor, $paused, $reason);
+        } catch (LockTimeoutException) {
+            abort(409, 'The AI pause setting is being changed right now. Try again in a moment.');
+        }
+    }
+
+    private function change(User $actor, bool $paused, ?string $reason): bool
     {
         return Cache::lock(self::CACHE_KEY.':lock', self::LOCK_SECONDS)->block(self::LOCK_SECONDS, function () use ($actor, $paused, $reason): bool {
             $current = self::isPaused();

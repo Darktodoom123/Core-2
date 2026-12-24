@@ -7,11 +7,16 @@ use App\Modules\Dispatch\Data\DispatchReadinessBlocker;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchReadinessBlockerCode;
 use App\Modules\Dispatch\Enums\DispatchReadinessSeverity;
+use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalOperatorAssignment;
+use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\PersonnelProfile;
@@ -187,6 +192,9 @@ final class DispatchReadinessResourceEvaluator
             'personnelProfile',
             'personnelCredentials',
             'dispatchAssignments' => fn ($assignmentQuery) => $assignmentQuery->whereNull('active_until')->with('job'),
+            'rentalOperatorAssignments' => fn ($rentalQuery) => $rentalQuery
+                ->where(fn ($q) => $q->whereNull('active_until')->orWhere('active_until', '>', $attempt->scheduled_start ?? now()))
+                ->with('reservation:id,reference,status,dispatch_job_id'),
         ])->get()->keyBy('id');
 
         $blockers = [];
@@ -229,6 +237,7 @@ final class DispatchReadinessResourceEvaluator
                 }
             }
 
+            $hasConflict = false;
             foreach ($user->dispatchAssignments as $assignment) {
                 if ($this->assignmentConflicts($assignment, $attempt, $sourceJobId)) {
                     $blockers[] = $this->personnelBlocker(
@@ -238,7 +247,22 @@ final class DispatchReadinessResourceEvaluator
                         $plan,
                         $attempt,
                     );
+                    $hasConflict = true;
                     break;
+                }
+            }
+            if (! $hasConflict) {
+                foreach ($user->rentalOperatorAssignments as $rentalAssignment) {
+                    if ($this->rentalAssignmentConflicts($rentalAssignment, $attempt, $sourceJobId)) {
+                        $blockers[] = $this->personnelBlocker(
+                            DispatchReadinessBlockerCode::PersonnelConflict,
+                            $offer,
+                            ['user_id' => $user->id, 'conflicting_rental_id' => $rentalAssignment->rental_reservation_id],
+                            $plan,
+                            $attempt,
+                        );
+                        break;
+                    }
                 }
             }
         }
@@ -249,7 +273,7 @@ final class DispatchReadinessResourceEvaluator
     private function hasRequiredRole(User $user, string $assignmentType): bool
     {
         return match ($assignmentType) {
-            'crane_operator', 'operator', 'lead', 'driver' => $user->hasRole(RoleName::CraneOperator->value),
+            'crane_operator', 'operator', 'lead', 'foreman', 'field_foreman', 'driver' => $user->hasRole(RoleName::CraneOperator->value),
             default => false,
         };
     }
@@ -258,15 +282,17 @@ final class DispatchReadinessResourceEvaluator
     {
         return match ($assignmentType) {
             'driver' => 'driver_license',
-            'crane_operator' => 'operator_certification',
-            'lead' => null,
+            'crane_operator', 'operator', 'lead', 'foreman', 'field_foreman' => 'operator_certification',
             default => null,
         };
     }
 
     private function assignmentConflicts(DispatchPersonnelAssignment $assignment, DispatchExecutionAttempt $attempt, ?int $sourceJobId): bool
     {
-        $job = $assignment->job;
+        $job = $assignment->relationLoaded('job') ? $assignment->getRelation('job') : $assignment->job;
+        if (! $job instanceof DispatchJob || $job->status->isTerminal()) {
+            return false;
+        }
         if ($job->id === $sourceJobId) {
             return false;
         }
@@ -275,6 +301,32 @@ final class DispatchReadinessResourceEvaluator
         }
 
         return $job->scheduled_start->lt($attempt->scheduled_end) && $job->scheduled_end->gt($attempt->scheduled_start);
+    }
+
+    private function rentalAssignmentConflicts(RentalOperatorAssignment $assignment, DispatchExecutionAttempt $attempt, ?int $sourceJobId): bool
+    {
+        $reservation = $assignment->reservation;
+        if (! $reservation instanceof RentalReservation || $reservation->trashed()) {
+            return false;
+        }
+        if (in_array($reservation->status, [RentalReservationStatus::Returned, RentalReservationStatus::Cancelled], true)) {
+            return false;
+        }
+        if ($sourceJobId !== null && (int) $reservation->dispatch_job_id === $sourceJobId) {
+            return false;
+        }
+        $handoff = $attempt->relationLoaded('handoff') ? $attempt->handoff : null;
+        if ($handoff !== null
+            && $handoff->source_type === DispatchSourceType::RentalReservation->value
+            && (int) $handoff->source_id === (int) $reservation->id) {
+            return false;
+        }
+        if ($attempt->scheduled_start === null || $attempt->scheduled_end === null) {
+            return $assignment->active_until->gt(now());
+        }
+
+        return $assignment->active_from->lt($attempt->scheduled_end)
+            && $assignment->active_until->gt($attempt->scheduled_start);
     }
 
     /** @return list<DispatchReadinessBlocker> */

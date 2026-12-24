@@ -17,10 +17,12 @@ use App\Platform\Reporting\Jobs\GenerateReportExportJob;
 use App\Platform\Reporting\Jobs\PruneExpiredExportsJob;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Reporting\ViewModels\ReportingWorkspaceViewModel;
 use Carbon\CarbonInterface;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -935,14 +937,23 @@ it('creates a system audit export via POST /operations/reports/exports and redir
     ]);
 });
 
-it('redirects GET /operations/reports/exports to the exports alias, which each role resolves', function (): void {
+it('redirects GET export aliases based on whether the user has reports navigation', function (string $path): void {
     $admin = createExportUser(RoleName::SystemAdministrator);
+    $manager = createExportUser(RoleName::OperationsManager);
 
-    $response = $this->actingAs($admin)
-        ->get('/operations/reports/exports');
+    $this->actingAs($admin)
+        ->get($path)
+        ->assertRedirect('/?view=audit');
 
-    $response->assertRedirect('/operations?section=exports');
-});
+    $this->actingAs($manager)
+        ->get($path)
+        ->assertRedirect('/?view=reports&report=exports');
+})->with([
+    '/reports/exports',
+    '/exports',
+    '/operations/reports/exports',
+    '/operations/exports',
+]);
 
 it('normalizes section=exports and view=exports to reports initial_section on workspace', function (string $queryParam): void {
     $manager = createExportUser(RoleName::OperationsManager);
@@ -1127,4 +1138,203 @@ it('flashes canonical error tone when downloading a missing export file', functi
             'tone' => 'error',
             'message' => 'The requested export file is no longer available or has expired.',
         ]);
+});
+
+it('creates a fresh export when matching fingerprint is completed, failed, expired, or stuck processing', function (ReportExportStatus $status, bool $expired, bool $stuckProcessing): void {
+    Queue::fake();
+    $manager = createExportUser(RoleName::OperationsManager);
+    $action = app(CreateReportExportAction::class);
+
+    $first = $action->execute($manager, ReportExportType::JobReports, 'csv');
+    $first->update([
+        'status' => $status,
+        'started_at' => $stuckProcessing ? now()->subSeconds(361) : now(),
+        'expires_at' => $expired ? now()->subMinute() : now()->addDay(),
+        'download_expires_at' => $expired ? now()->subMinute() : now()->addDay(),
+    ]);
+
+    $second = $action->execute($manager, ReportExportType::JobReports, 'csv');
+
+    expect($second->id)->not->toBe($first->id)
+        ->and($second->wasRecentlyCreated)->toBeTrue()
+        ->and($first->fresh()->request_fingerprint)->toBeNull()
+        ->and($second->request_fingerprint)->not->toBeNull();
+
+    if ($stuckProcessing) {
+        expect($first->fresh()->status)->toBe(ReportExportStatus::Failed)
+            ->and($first->fresh()->error_message)->toBe('Export generation timed out. Please retry or request a new export.');
+    }
+
+    Queue::assertPushed(GenerateReportExportJob::class, 2);
+})->with([
+    'completed' => [ReportExportStatus::Completed, false, false],
+    'failed' => [ReportExportStatus::Failed, false, false],
+    'expired status' => [ReportExportStatus::Expired, false, false],
+    'queued but expired' => [ReportExportStatus::Queued, true, false],
+    'stuck processing' => [ReportExportStatus::Processing, false, true],
+]);
+
+it('flashes honest deduplication message when an identical export is actively queued', function (): void {
+    Queue::fake();
+    $manager = createExportUser(RoleName::OperationsManager);
+
+    $this->actingAs($manager)
+        ->post('/operations/reports/exports', [
+            'export_type' => 'job_reports',
+            'format' => 'csv',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('flash', [
+            'tone' => 'success',
+            'message' => 'Export task requested. Your file is generating in the background.',
+        ]);
+
+    $this->actingAs($manager)
+        ->post('/operations/reports/exports', [
+            'export_type' => 'job_reports',
+            'format' => 'csv',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('flash', [
+            'tone' => 'success',
+            'message' => 'An identical export is already queued or generating.',
+        ]);
+
+    expect(ReportExport::query()->count())->toBe(1);
+    Queue::assertPushed(GenerateReportExportJob::class, 1);
+});
+
+it('preserves LengthException message and clears request_fingerprint while still redacting generic RuntimeException', function (): void {
+    $manager = createExportUser(RoleName::OperationsManager);
+    createExportReportsInBulk($manager, 1001);
+    $export = ReportExport::query()->create([
+        'user_id' => $manager->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'pdf',
+        'status' => ReportExportStatus::Queued,
+        'request_fingerprint' => str_repeat('a', 64),
+        'expires_at' => now()->addDay(),
+    ]);
+
+    expect(fn () => GenerateReportExportJob::dispatchSync($export->id))
+        ->toThrow(LengthException::class, 'PDF exports are limited to 1,000 rows. Use CSV for larger exports.');
+
+    $export->refresh();
+    expect($export->status)->toBe(ReportExportStatus::Failed)
+        ->and($export->request_fingerprint)->toBeNull()
+        ->and($export->error_message)->toBe('PDF exports are limited to 1,000 rows. Use CSV for larger exports.');
+});
+
+it('marks queued or processing export failed, clears fingerprint, audits, and removes part file in failed hook', function (ReportExportStatus $status): void {
+    $manager = createExportUser(RoleName::OperationsManager);
+    $export = ReportExport::query()->create([
+        'user_id' => $manager->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => $status,
+        'request_fingerprint' => hash('sha256', 'failed-hook-'.$status->value),
+        'expires_at' => now()->addDay(),
+    ]);
+    $partPath = 'exports/.'.$export->export_type->filenamePrefix().'-'.$export->id.'.csv.part';
+    Storage::disk('private')->put($partPath, 'partial');
+
+    (new GenerateReportExportJob($export->id))->failed(new RuntimeException('C:\\secret\\worker.log crash'));
+
+    $export->refresh();
+    expect($export->status)->toBe(ReportExportStatus::Failed)
+        ->and($export->request_fingerprint)->toBeNull()
+        ->and($export->error_message)->toBe('Export generation failed. Please retry or contact support.')
+        ->and(Storage::disk('private')->exists($partPath))->toBeFalse()
+        ->and(AuditEvent::query()->where('action', 'report_export.failed')->where('subject_id', $export->id)->exists())->toBeTrue();
+})->with([
+    'queued' => [ReportExportStatus::Queued],
+    'processing' => [ReportExportStatus::Processing],
+]);
+
+it('re-queues processing export on retryable attempt 1 failure and reclaims processing row on attempt 2', function (): void {
+    $manager = createExportUser(RoleName::OperationsManager);
+    $export = ReportExport::query()->create([
+        'user_id' => $manager->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => ReportExportStatus::Queued,
+        'request_fingerprint' => hash('sha256', 'retry-attempt-test'),
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $attempt1QueueJob = Mockery::mock(QueueJob::class);
+    $attempt1QueueJob->shouldReceive('attempts')->andReturn(1);
+    $attempt1Job = new FailingCsvReportExportJob($export->id);
+    $attempt1Job->setJob($attempt1QueueJob);
+
+    expect(fn () => $attempt1Job->handle(app(RecordAuditEvent::class), app(ReportExportCatalog::class)))
+        ->toThrow(RuntimeException::class);
+
+    expect($export->fresh()->status)->toBe(ReportExportStatus::Queued)
+        ->and($export->fresh()->request_fingerprint)->not->toBeNull();
+
+    // Simulate attempt 1 crashing mid-run and leaving the row stuck in Processing.
+    $export->update([
+        'status' => ReportExportStatus::Processing,
+        'started_at' => now()->subMinute(),
+    ]);
+
+    $attempt2QueueJob = Mockery::mock(QueueJob::class);
+    $attempt2QueueJob->shouldReceive('attempts')->andReturn(2);
+    $attempt2Job = new GenerateReportExportJob($export->id);
+    $attempt2Job->setJob($attempt2QueueJob);
+    $attempt2Job->handle(app(RecordAuditEvent::class), app(ReportExportCatalog::class));
+
+    $export->refresh();
+    expect($export->status)->toBe(ReportExportStatus::Completed)
+        ->and($export->generation_attempts)->toBe(2)
+        ->and($export->request_fingerprint)->toBeNull();
+});
+
+it('clears request_fingerprint when retrying a failed export', function (): void {
+    Queue::fake();
+    $manager = createExportUser(RoleName::OperationsManager);
+    $export = ReportExport::query()->create([
+        'user_id' => $manager->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => ReportExportStatus::Failed,
+        'request_fingerprint' => hash('sha256', 'failed-retry-fp'),
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $result = app(RetryReportExportAction::class)->execute($manager, $export);
+
+    expect($result['queued'])->toBeTrue()
+        ->and($result['export']->request_fingerprint)->toBeNull();
+});
+
+it('emits can_retry and retry_url accurately in ReportingWorkspaceViewModel', function (): void {
+    $owner = createExportUser(RoleName::OperationsManager);
+    $otherManager = createExportUser(RoleName::OperationsManager);
+
+    $failed = ReportExport::query()->create([
+        'user_id' => $owner->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => ReportExportStatus::Failed,
+        'expires_at' => now()->addDay(),
+    ]);
+    $expired = ReportExport::query()->create([
+        'user_id' => $owner->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => ReportExportStatus::Expired,
+        'expires_at' => now()->subDay(),
+    ]);
+
+    $ownerRows = collect(ReportingWorkspaceViewModel::reportExports(collect([$failed, $expired]), $owner))->keyBy('id');
+    $otherRows = collect(ReportingWorkspaceViewModel::reportExports(collect([$failed, $expired]), $otherManager))->keyBy('id');
+
+    expect($ownerRows[$failed->id]['can_retry'])->toBeTrue()
+        ->and($ownerRows[$failed->id]['retry_url'])->toBe("/operations/reports/exports/{$failed->id}/retry")
+        ->and($ownerRows[$expired->id]['can_retry'])->toBeFalse()
+        ->and($ownerRows[$expired->id]['retry_url'])->toBeNull()
+        ->and($otherRows[$failed->id]['can_retry'])->toBeFalse()
+        ->and($otherRows[$failed->id]['retry_url'])->toBeNull();
 });

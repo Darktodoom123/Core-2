@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * Durable custody record for an operator-to-relief equipment handover.
@@ -125,5 +126,69 @@ class EquipmentHandover extends Model
     public function isExpired(?CarbonInterface $at = null): bool
     {
         return $this->expires_at->lessThanOrEqualTo($at ?? now());
+    }
+
+    /**
+     * Cancel pending handovers for a dispatch job, optionally narrowed to a
+     * specific outgoing operator and/or asset code. Locks rows in ascending ID order.
+     */
+    public static function cancelPendingForJob(int $jobId, ?int $outgoingUserId = null, ?string $assetCode = null): int
+    {
+        $normalizedAssetCode = $assetCode !== null ? Str::upper(trim($assetCode)) : null;
+        if ($normalizedAssetCode === '') {
+            $normalizedAssetCode = null;
+        }
+
+        $query = self::query()
+            ->where('dispatch_job_id', $jobId)
+            ->pending();
+
+        if ($outgoingUserId !== null || $normalizedAssetCode !== null) {
+            $query->where(static function (Builder $match) use ($outgoingUserId, $normalizedAssetCode): void {
+                if ($outgoingUserId !== null) {
+                    $match->where('outgoing_user_id', $outgoingUserId);
+                }
+                if ($normalizedAssetCode !== null) {
+                    $outgoingUserId !== null
+                        ? $match->orWhere('asset_code', $normalizedAssetCode)
+                        : $match->where('asset_code', $normalizedAssetCode);
+                }
+            });
+        }
+
+        $pendingIds = $query->orderBy('id')->lockForUpdate()->pluck('id');
+        if ($pendingIds->isEmpty()) {
+            return 0;
+        }
+
+        return self::query()
+            ->whereIn('id', $pendingIds)
+            ->update(['cancelled_at' => now()]);
+    }
+
+    /**
+     * Cancel all pending handovers for the given asset code (e.g., on safety lockout).
+     */
+    public static function cancelPendingForAsset(string $assetCode): int
+    {
+        $normalizedAssetCode = Str::upper(trim($assetCode));
+        if ($normalizedAssetCode === '') {
+            return 0;
+        }
+
+        $pendingIds = self::query()
+            ->where('asset_code', $normalizedAssetCode)
+            ->pending()
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('id');
+
+        if ($pendingIds->isEmpty()) {
+            return 0;
+        }
+
+        return self::query()
+            ->whereIn('id', $pendingIds)
+            ->update(['cancelled_at' => now()]);
     }
 }

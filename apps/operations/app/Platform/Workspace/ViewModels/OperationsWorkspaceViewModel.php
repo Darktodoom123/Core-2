@@ -93,9 +93,9 @@ final class OperationsWorkspaceViewModel
      * @param  Collection<int, OperationalAsset>  $assets
      * @return array<int, array<string, mixed>>
      */
-    public static function assets(Collection $assets): array
+    public static function assets(Collection $assets, ?User $actor = null): array
     {
-        return WorkspaceAssetsViewModel::assets($assets);
+        return WorkspaceAssetsViewModel::assets($assets, $actor);
     }
 
     /**
@@ -323,13 +323,18 @@ final class OperationsWorkspaceViewModel
             'safety_lockdown_asset' => $user->hasRole(RoleName::SystemAdministrator->value)
                 || $user->hasRole(RoleName::OperationsManager->value)
                 || $user->can(PermissionName::SystemConfigure->value),
+            'release_unit_link' => $user->hasRole(RoleName::SystemAdministrator->value)
+                || $user->hasRole(RoleName::OperationsManager->value)
+                || $user->can(PermissionName::AssignmentsOverride->value)
+                || $user->can(PermissionName::SystemConfigure->value),
+            'cancel_rental' => $user->can(PermissionName::RentalCancel->value),
             'inspect_asset' => $user->can(PermissionName::FleetInspect->value) || $user->can(PermissionName::EquipmentInspect->value),
             'maintain_asset' => $user->can(PermissionName::FleetMaintain->value) || $user->can(PermissionName::EquipmentMaintain->value),
             'request_gpt_assistance' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value) || $user->can(PermissionName::GptUseMaintenance->value),
             'view_gpt_governance' => $user->can(PermissionName::GptConfigure->value),
             'proactive_gpt_assistance' => (bool) config('services.openai.proactive_enabled', true),
             'blocker_resolution_enabled' => (bool) config('services.openai.blocker_resolution_enabled', false),
-            'edit_project_plan' => PlanningAccess::edit($user),
+            'edit_project_plan' => PlanningAccess::edit($user) && ! $user->hasRole(RoleName::SystemAdministrator->value),
             'decide_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
             'retry_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
             'attachment_policy' => [
@@ -349,6 +354,7 @@ final class OperationsWorkspaceViewModel
             'view_sos' => $user->can('sos.view'),
             'respond_sos' => $user->can('sos.respond'),
             'configure_sos' => $user->operationalRole() === RoleName::SystemAdministrator && $user->can(PermissionName::SosConfigure->value),
+            'sos_enabled' => (bool) config('sos.enabled', false),
             'manage_users' => $user->can(PermissionName::UsersManage->value),
             'view_audit' => $user->can(PermissionName::AuditView->value),
         ];

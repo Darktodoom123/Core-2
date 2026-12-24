@@ -44,24 +44,30 @@ final class SweepProactiveGptRecommendationsJob implements ShouldBeUnique, Shoul
         }
 
         $batchSize = max(1, min(100, (int) config('services.openai.proactive_batch_size', 10)));
+        $blockerEnabled = (bool) config('services.openai.blocker_resolution_enabled', false);
         $jobs = DispatchJob::query()
-            ->whereNotIn('status', [DispatchStatus::Completed, DispatchStatus::Cancelled])
-            ->whereNotNull('scheduled_start')->whereNotNull('scheduled_end')
+            ->whereIn('status', array_filter(
+                DispatchStatus::cases(),
+                // Only blocker advice still applies to a live dispatch.
+                static fn (DispatchStatus $status): bool => $status->acceptsNewAssignments() || ($blockerEnabled && $status->isPostActivation()),
+            ))
+            ->whereNotNull('scheduled_start')->where('scheduled_end', '>', now())
             ->where('id', '>', (int) Cache::get('gpt_proactive_dispatch_cursor', 0))
             ->with('creator')->orderBy('id')->limit($batchSize)->get();
 
         foreach ($jobs as $job) {
             try {
                 $actor = $job->creator;
-                $blockerEnabled = (bool) config('services.openai.blocker_resolution_enabled', false);
+                $purpose = $blockerEnabled ? 'dispatch_blocker_resolution' : 'dispatch_assignment';
                 if (! $actor instanceof User || ! $actor->is_active || $actor->suspended_at !== null
                     || ! $actor->can(PermissionName::GptUseDispatch->value)
                     || Gate::forUser($actor)->denies('view', $job)
-                    || (! $blockerEnabled && (! $openAi->checkRateLimits($actor)['allowed'] || ! $need->exists($job)))) {
+                    || $generate->isHeldForAutomation($job, $purpose)
+                    || (! $blockerEnabled && (! $openAi->checkRateLimits($actor, automatic: true)['allowed'] || ! $need->exists($job)))) {
                     continue;
                 }
 
-                $generate->handle($actor, $job, $blockerEnabled ? 'dispatch_blocker_resolution' : 'dispatch_assignment', automatic: true);
+                $generate->handle($actor, $job, $purpose, automatic: true);
             } catch (AuthorizationException|ValidationException) {
                 // Changed permissions or exhausted quota defer to the next sweep.
             } catch (Throwable $exception) {

@@ -9,8 +9,10 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -104,4 +106,87 @@ it('rejects recording tower crane shift logs for mobile transit assets', functio
         'shift_type' => 'day',
         'pre_climb_harness_inspected' => true,
     ]))->toThrow(ValidationException::class);
+});
+
+it('audits tower crane shift logs and enforces policy and idempotency on API and web read routes', function (): void {
+    $manager = User::factory()->create(['name' => 'Ops Manager', 'is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $assignedOp = User::factory()->create(['name' => 'Assigned Tower Op', 'is_active' => true]);
+    $assignedOp->syncRoles([RoleName::CraneOperator->value]);
+    $unassignedOp = User::factory()->create(['name' => 'Unassigned Tower Op', 'is_active' => true]);
+    $unassignedOp->syncRoles([RoleName::CraneOperator->value]);
+
+    $towerCrane = OperationalAsset::query()->create([
+        'code' => 'TWR-API-01',
+        'name' => 'Potain MDT Tower Crane',
+        'kind' => 'tower_crane',
+        'status' => AssetStatus::ReadyForService->value,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $towerCrane->id,
+        'user_id' => $assignedOp->id,
+        'linked_at' => now(),
+    ]);
+
+    $payload = [
+        'operational_asset_id' => $towerCrane->id,
+        'shift_date' => now()->toDateString(),
+        'shift_type' => 'day',
+        'pre_climb_harness_inspected' => true,
+        'pre_climb_ladder_cleared' => true,
+        'anemometer_verified' => true,
+        'operating_hours' => 8.0,
+        'lift_count' => 25,
+        'free_slew_engaged' => true,
+        'notes' => 'Normal shift via API.',
+    ];
+
+    // Unassigned operator forbidden (pass header per-request so it does not leak to subsequent requests)
+    $this->withToken($unassignedOp->createToken('Mobile')->plainTextToken)
+        ->postJson('/api/v1/tower-crane-shift-logs', $payload, [
+            'X-Command-Id' => (string) Str::uuid(),
+        ])
+        ->assertForbidden();
+
+    // Reset cached Sanctum guard between different bearer tokens in the same test
+    auth()->forgetGuards();
+
+    // Missing UUID command id rejected
+    $assignedToken = $assignedOp->createToken('Mobile')->plainTextToken;
+    $this->withToken($assignedToken)
+        ->postJson('/api/v1/tower-crane-shift-logs', $payload)
+        ->assertStatus(422);
+
+    // Assigned operator creates idempotently
+    $commandId = (string) Str::uuid();
+    $first = $this->withToken($assignedToken)
+        ->postJson('/api/v1/tower-crane-shift-logs', $payload, ['X-Command-Id' => $commandId])
+        ->assertCreated()
+        ->assertJsonPath('data.pre_climb_passed', true);
+
+    $this->withToken($assignedToken)
+        ->postJson('/api/v1/tower-crane-shift-logs', $payload, ['X-Command-Id' => $commandId])
+        ->assertCreated()
+        ->assertJsonPath('data.id', $first->json('data.id'));
+
+    expect(TowerCraneShiftLog::query()->count())->toBe(1);
+    $this->assertDatabaseHas('audit_events', [
+        'action' => 'tower_crane.shift_logged',
+        'subject_id' => (string) $first->json('data.id'),
+        'actor_id' => $assignedOp->id,
+    ]);
+
+    auth()->forgetGuards();
+
+    // API list and web read route work
+    $this->withToken($manager->createToken('Web')->plainTextToken)
+        ->getJson("/api/v1/tower-crane-shift-logs?operational_asset_id={$towerCrane->id}")
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+
+    $this->actingAs($manager)
+        ->getJson("/operations/equipment/assets/{$towerCrane->id}/tower-crane-shift-logs")
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
 });

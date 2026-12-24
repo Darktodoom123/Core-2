@@ -9,6 +9,7 @@ use App\Platform\Reporting\Exports\ReportExportCatalog;
 use App\Platform\Reporting\Models\ReportExport;
 use App\Platform\Reporting\Support\CsvFormulaGuard;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,9 +44,17 @@ class GenerateReportExportJob implements ShouldQueue
 
     public function handle(RecordAuditEvent $recordAudit, ReportExportCatalog $catalog): void
     {
-        $export = DB::transaction(function (): ?ReportExport {
+        $isRetryAttempt = $this->job !== null && $this->attempts() > 1;
+        $export = DB::transaction(function () use ($isRetryAttempt): ?ReportExport {
             $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
-            if (! $lockedExport instanceof ReportExport || $lockedExport->status !== ReportExportStatus::Queued) {
+            if (! $lockedExport instanceof ReportExport) {
+                return null;
+            }
+
+            $canClaim = $lockedExport->status === ReportExportStatus::Queued
+                || ($isRetryAttempt && $lockedExport->status === ReportExportStatus::Processing);
+
+            if (! $canClaim) {
                 return null;
             }
 
@@ -100,6 +109,7 @@ class GenerateReportExportJob implements ShouldQueue
 
                 $lockedExport->update([
                     'status' => ReportExportStatus::Completed,
+                    'request_fingerprint' => null,
                     'file_path' => $relativePath,
                     'file_size_bytes' => $fileSize,
                     'mime_type' => $format === 'pdf' ? 'application/pdf' : 'text/csv; charset=UTF-8',
@@ -134,33 +144,116 @@ class GenerateReportExportJob implements ShouldQueue
                 Storage::disk($targetDisk)->delete($relativePath);
             }
 
-            $failed = DB::transaction(function (): ?ReportExport {
-                $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
-                if (! $lockedExport instanceof ReportExport || ! $lockedExport->status->canTransitionTo(ReportExportStatus::Failed)) {
-                    return null;
+            $isNonRetryable = $e instanceof \LengthException
+                || $e instanceof AuthorizationException
+                || $e instanceof \InvalidArgumentException;
+            $isFinalAttempt = $this->job === null || $this->attempts() >= $this->tries || $isNonRetryable;
+
+            if ($isFinalAttempt) {
+                $errorMessage = $this->safeErrorMessage($e);
+                $failed = DB::transaction(function () use ($errorMessage): ?ReportExport {
+                    $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
+                    if (! $lockedExport instanceof ReportExport || ! $lockedExport->status->canTransitionTo(ReportExportStatus::Failed)) {
+                        return null;
+                    }
+
+                    $lockedExport->update([
+                        'status' => ReportExportStatus::Failed,
+                        'request_fingerprint' => null,
+                        'error_message' => $errorMessage,
+                    ]);
+
+                    return $lockedExport->fresh();
+                });
+
+                if ($failed instanceof ReportExport) {
+                    $recordAudit->handle(
+                        actor: $failed->user,
+                        subject: $failed,
+                        action: 'report_export.failed',
+                        after: [
+                            'reason' => class_basename($e),
+                        ]
+                    );
                 }
 
-                $lockedExport->update([
-                    'status' => ReportExportStatus::Failed,
-                    'error_message' => 'Export generation failed. Please retry or contact support.',
-                ]);
-
-                return $lockedExport->fresh();
-            });
-
-            if ($failed instanceof ReportExport) {
-                $recordAudit->handle(
-                    actor: $failed->user,
-                    subject: $failed,
-                    action: 'report_export.failed',
-                    after: [
-                        'reason' => class_basename($e),
-                    ]
-                );
+                if ($this->job !== null && $isNonRetryable) {
+                    $this->fail($e);
+                }
+            } else {
+                DB::transaction(function (): void {
+                    $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
+                    if (
+                        $lockedExport instanceof ReportExport
+                        && $lockedExport->status === ReportExportStatus::Processing
+                        && $lockedExport->status->canTransitionTo(ReportExportStatus::Queued)
+                    ) {
+                        $lockedExport->update([
+                            'status' => ReportExportStatus::Queued,
+                        ]);
+                    }
+                });
             }
 
             throw $e;
         }
+    }
+
+    public function failed(Throwable $e): void
+    {
+        $errorMessage = $this->safeErrorMessage($e);
+        $partPath = null;
+
+        $failed = DB::transaction(function () use ($errorMessage, &$partPath): ?ReportExport {
+            $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
+            if (
+                ! $lockedExport instanceof ReportExport
+                || ! in_array($lockedExport->status, [ReportExportStatus::Queued, ReportExportStatus::Processing], true)
+                || ! $lockedExport->status->canTransitionTo(ReportExportStatus::Failed)
+            ) {
+                return null;
+            }
+
+            $filename = $lockedExport->export_type->filenamePrefix().'-'.$lockedExport->id.'.'.strtolower($lockedExport->format);
+            $partPath = 'exports/.'.$filename.'.part';
+
+            $lockedExport->update([
+                'status' => ReportExportStatus::Failed,
+                'request_fingerprint' => null,
+                'error_message' => $errorMessage,
+            ]);
+
+            return $lockedExport->fresh();
+        });
+
+        if ($partPath !== null) {
+            try {
+                $targetDisk = $this->targetDisk();
+                if (Storage::disk($targetDisk)->exists($partPath)) {
+                    Storage::disk($targetDisk)->delete($partPath);
+                }
+            } catch (Throwable) {
+                // Best-effort cleanup of orphaned partial export artifacts.
+            }
+        }
+
+        if ($failed instanceof ReportExport) {
+            app(RecordAuditEvent::class)->handle(
+                actor: $failed->user,
+                subject: $failed,
+                action: 'report_export.failed',
+                after: [
+                    'reason' => class_basename($e),
+                ]
+            );
+        }
+    }
+
+    private function safeErrorMessage(Throwable $e): string
+    {
+        return $e instanceof \LengthException
+            ? $e->getMessage()
+            : 'Export generation failed. Please retry or contact support.';
     }
 
     /** @param list<string> $headers

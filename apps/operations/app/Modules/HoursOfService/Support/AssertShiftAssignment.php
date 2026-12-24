@@ -5,6 +5,7 @@ namespace App\Modules\HoursOfService\Support;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Models\UnitLink;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,6 +29,56 @@ final class AssertShiftAssignment
                 'operational_asset_id' => 'Choose an operational asset actively assigned to you.',
             ]);
         }
+    }
+
+    /**
+     * Allow finishing or certifying a shift with the asset/job already recorded
+     * on that shift (or its duty logs) even if the assignment has since ended,
+     * while still rejecting unrelated spoofed IDs.
+     */
+    public static function assertAssignedOrOnShift(
+        User $user,
+        ?OperatorShift $shift,
+        ?int $operationalAssetId,
+        ?int $dispatchJobId,
+    ): void {
+        if ($dispatchJobId !== null && ! self::isJobOnShift($shift, $dispatchJobId) && ! self::isAssignedToJob($user, $dispatchJobId)) {
+            throw ValidationException::withMessages([
+                'dispatch_job_id' => 'Choose a dispatch job actively assigned to you.',
+            ]);
+        }
+
+        if ($operationalAssetId !== null && ! self::isAssetOnShift($shift, $operationalAssetId) && ! self::isAssignedToAsset($user, $operationalAssetId, $dispatchJobId)) {
+            throw ValidationException::withMessages([
+                'operational_asset_id' => 'Choose an operational asset actively assigned to you.',
+            ]);
+        }
+    }
+
+    private static function isJobOnShift(?OperatorShift $shift, int $dispatchJobId): bool
+    {
+        if ($shift === null) {
+            return false;
+        }
+
+        if ($shift->dispatch_job_id !== null && (int) $shift->dispatch_job_id === $dispatchJobId) {
+            return true;
+        }
+
+        return $shift->dutyLogs()->where('dispatch_job_id', $dispatchJobId)->exists();
+    }
+
+    private static function isAssetOnShift(?OperatorShift $shift, int $operationalAssetId): bool
+    {
+        if ($shift === null) {
+            return false;
+        }
+
+        if ($shift->operational_asset_id !== null && (int) $shift->operational_asset_id === $operationalAssetId) {
+            return true;
+        }
+
+        return $shift->dutyLogs()->where('operational_asset_id', $operationalAssetId)->exists();
     }
 
     private static function isAssignedToJob(User $user, int $dispatchJobId): bool

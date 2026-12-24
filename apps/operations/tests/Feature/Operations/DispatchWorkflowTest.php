@@ -1,11 +1,20 @@
 <?php
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Dispatch\Actions\TransitionDispatchJob;
+use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
+use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
+use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Gpt\Enums\GptRecommendationStatus;
+use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -14,6 +23,7 @@ use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 beforeEach(function (): void {
@@ -414,6 +424,7 @@ it('updates project site coordinates with canonical workspace flash', function (
     $this->actingAs($dispatcher)
         ->from("/operations/dispatch-jobs/{$job->id}")
         ->patch("/operations/dispatch-jobs/{$job->id}/site-coordinates", [
+            'version' => $job->fresh()->version,
             'site_latitude' => 14.5764,
             'site_longitude' => 121.0851,
         ])
@@ -424,5 +435,167 @@ it('updates project site coordinates with canonical workspace flash', function (
         ]);
 
     expect((float) $job->fresh()->site_latitude)->toEqualWithDelta(14.5764, 0.0001)
-        ->and((float) $job->fresh()->site_longitude)->toEqualWithDelta(121.0851, 0.0001);
+        ->and((float) $job->fresh()->site_longitude)->toEqualWithDelta(121.0851, 0.0001)
+        ->and($job->fresh()->version)->toBe(2)
+        ->and(AuditEvent::query()->where('action', 'dispatch.site_coordinates_updated')->where('subject_id', $job->id)->exists())->toBeTrue();
 });
+
+it('reschedules a draft dispatch via web route, syncs V2 attempt and plan snapshot, and surfaces reschedule capability', function () {
+    $dispatcher = operationsUser(RoleName::OperationsManager);
+    $job = workflowDispatchJob($dispatcher, 'CON-RESCHED-01');
+
+    $handoff = DispatchHandoff::query()->create([
+        'workspace_key' => 'operations',
+        'source_type' => 'manual',
+        'source_id' => $job->id,
+        'source_reference' => $job->reference,
+        'legacy_dispatch_job_id' => $job->id,
+        'created_by' => $dispatcher->id,
+        'compatibility_state' => 'v2_command',
+    ]);
+    $attempt = DispatchExecutionAttempt::query()->create([
+        'handoff_id' => $handoff->id,
+        'workspace_key' => 'operations',
+        'attempt_number' => 1,
+        'legacy_dispatch_job_id' => $job->id,
+        'status' => DispatchAttemptStatus::Draft,
+        'scheduled_start' => $job->scheduled_start,
+        'scheduled_end' => $job->scheduled_end,
+        'version' => 1,
+        'created_by' => $dispatcher->id,
+    ]);
+    $plan = DispatchPlanVersion::query()->create([
+        'attempt_id' => $attempt->id,
+        'workspace_key' => 'operations',
+        'version' => 1,
+        'status' => DispatchPlanVersionStatus::Draft,
+        'snapshot' => [
+            'scheduled_start' => $job->scheduled_start->toIso8601String(),
+            'scheduled_end' => $job->scheduled_end->toIso8601String(),
+        ],
+        'content_hash' => hash('sha256', 'resched-plan'),
+        'scheduled_start' => $job->scheduled_start,
+        'scheduled_end' => $job->scheduled_end,
+        'created_by' => $dispatcher->id,
+    ]);
+
+    $this->actingAs($dispatcher)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('capabilities.reschedule', true));
+
+    $newStart = now()->addDays(5)->startOfHour();
+    $newEnd = $newStart->copy()->addHours(4);
+
+    $this->actingAs($dispatcher)
+        ->patch("/operations/dispatch-jobs/{$job->id}/reschedule", [
+            'scheduled_start' => $newStart->toIso8601String(),
+            'scheduled_end' => $newEnd->toIso8601String(),
+            'reason' => 'Client site access shifted',
+            'version' => $job->fresh()->version,
+        ])
+        ->assertRedirect("/operations/dispatch-jobs/{$job->id}")
+        ->assertSessionHas('flash.tone', 'success');
+
+    expect($job->fresh()->version)->toBe(2)
+        ->and($job->fresh()->scheduled_start->equalTo($newStart))->toBeTrue()
+        ->and($job->fresh()->scheduled_end->equalTo($newEnd))->toBeTrue()
+        ->and($attempt->fresh()->version)->toBe(2)
+        ->and($attempt->fresh()->scheduled_start->equalTo($newStart))->toBeTrue()
+        ->and($plan->fresh()->scheduled_start->equalTo($newStart))->toBeTrue()
+        ->and($plan->fresh()->snapshot['scheduled_start'])->toBe($newStart->toIso8601String());
+});
+
+it('serializes full legacy GPT recommendation and exposes decide/retry capabilities on dispatch detail', function () {
+    config(['services.openai.blocker_resolution_enabled' => false]);
+    $manager = operationsUser(RoleName::OperationsManager);
+    $job = workflowDispatchJob($manager, 'CON-GPT-LEGACY');
+
+    $rec = GptRecommendation::query()->create([
+        'subject_type' => $job->getMorphClass(),
+        'subject_id' => $job->id,
+        'purpose' => 'dispatch_assignment',
+        'context_hash' => hash('sha256', 'legacy-gpt-ctx'),
+        'status' => GptRecommendationStatus::PendingReview,
+        'prompt_summary' => 'Assign crew',
+        'response_summary' => 'Suggested crew pair',
+        'input_references' => [],
+        'model' => 'gpt-5-mini',
+        'recommendation' => ['proposed_personnel' => [], 'proposed_assets' => []],
+        'requested_by' => $manager->id,
+        'expires_at' => now()->addHour(),
+    ]);
+
+    $this->actingAs($manager)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('capabilities.request_gpt_assistance', true)
+            ->where('capabilities.decide_gpt_recommendation', true)
+            ->where('capabilities.retry_gpt_recommendation', true)
+            ->where('latest_gpt_recommendation.id', $rec->id)
+            ->where('latest_gpt_recommendation.requested_by.id', $manager->id)
+            ->where('latest_gpt_recommendation.is_advisory', true)
+            ->where('latest_gpt_recommendation.retry_url', "/operations/gpt-recommendations/{$rec->id}/retry"));
+});
+
+it('blocks TransitionDispatchJob progress on EnRoute, Arrived, and Working when assigned asset is locked out', function (AssetStatus $lockedStatus) {
+    $manager = operationsUser(RoleName::OperationsManager);
+    $driver = operationsUser(RoleName::CraneOperator);
+    addWorkflowCredential($driver, 'driver_license');
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'LCK-'.uniqid(),
+        'name' => 'Lockout Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::Available,
+    ]);
+    clearDispatchAsset($asset);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'CON-LCK-'.uniqid(),
+        'client' => 'Apex',
+        'title' => 'Lockout test',
+        'site' => 'Pasig',
+        'scheduled_start' => now()->addHour(),
+        'scheduled_end' => now()->addHours(4),
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::EnRoute,
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+    $job->personnelAssignments()->create([
+        'user_id' => $driver->id,
+        'assignment_type' => 'driver',
+        'assigned_by' => $manager->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => now()->subHour(),
+    ]);
+    $job->assetAssignments()->create([
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'truck',
+        'assigned_by' => $manager->id,
+        'active_from' => now()->subHour(),
+    ]);
+
+    $asset->update(['status' => $lockedStatus]);
+
+    expect(fn () => app(TransitionDispatchJob::class)->handle(
+        $driver,
+        $job,
+        DispatchStatus::Arrived,
+        $job->version,
+    ))->toThrow(ValidationException::class);
+
+    $job->update(['status' => DispatchStatus::Working]);
+    expect(app(TransitionDispatchJob::class)->handle(
+        $driver,
+        $job->fresh(),
+        DispatchStatus::Completed,
+        $job->fresh()->version,
+    )->status)->toBe(DispatchStatus::Completed);
+})->with([
+    'under maintenance' => [AssetStatus::UnderMaintenance],
+    'unavailable' => [AssetStatus::Unavailable],
+    'awaiting parts' => [AssetStatus::AwaitingParts],
+]);

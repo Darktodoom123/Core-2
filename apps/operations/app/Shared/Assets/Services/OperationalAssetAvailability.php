@@ -2,12 +2,14 @@
 
 namespace App\Shared\Assets\Services;
 
+use App\Platform\Audit\Models\AuditEvent;
 use App\Shared\Assets\Contracts\AssetUsageConflictChecker;
 use App\Shared\Assets\Data\AssetUsageAssessment;
 use App\Shared\Assets\Data\AssetUsageConflict;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Models\Inspection;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
@@ -98,6 +100,7 @@ final class OperationalAssetAvailability
                     AssetStatus::UnderInspection,
                     AssetStatus::UnderMaintenance,
                     AssetStatus::AwaitingParts,
+                    AssetStatus::Unavailable,
                 ], true)
                 || ($request->source?->aggregateType === 'admin_override' && $asset->status === AssetStatus::Working)
             );
@@ -118,15 +121,22 @@ final class OperationalAssetAvailability
         }
 
         $inspections = $asset->inspections()->whereNotNull('completed_at')->get();
-        $latestLegacy = $inspections->sortByDesc('completed_at')->first();
         $latestDvir = $asset->dvirInspections()->whereNotNull('completed_at')->latest('completed_at')->first();
+        $latestDefectiveDvir = $asset->dvirInspections()
+            ->whereNotNull('completed_at')
+            ->where(static function ($query): void {
+                $query->where('has_defects', true)->orWhere('critical_defects_count', '>', 0);
+            })
+            ->latest('completed_at')
+            ->first();
 
         if (in_array($request->usageType, [AssetUsageType::DispatchAssign, AssetUsageType::DispatchReassign, AssetUsageType::DispatchActivate], true)) {
-            $inspectionBlocked = $request->usageType === AssetUsageType::DispatchActivate
-                ? $this->inspectionReadiness->lacksPassingClearance($inspections, $latestDvir)
-                : $this->inspectionReadiness->hasUnsafeEvidence($inspections, $latestDvir);
+            $requiresClearance = $request->usageType === AssetUsageType::DispatchActivate || $request->requireActivationClearance;
+            $inspectionBlocked = $requiresClearance
+                ? $this->inspectionReadiness->lacksPassingClearance($inspections, $latestDvir, $latestDefectiveDvir)
+                : $this->inspectionReadiness->hasUnsafeEvidence($inspections, $latestDvir, $latestDefectiveDvir);
             if ($inspectionBlocked) {
-                $message = $request->usageType === AssetUsageType::DispatchActivate
+                $message = $requiresClearance
                     ? 'A completed passing workshop inspection is required before activation; a later defect removes clearance.'
                     : 'Recorded failed inspection or DVIR defects must be cleared before assignment.';
                 $conflicts[] = new AssetUsageConflict('asset.inspection_required', $message);
@@ -135,27 +145,55 @@ final class OperationalAssetAvailability
             return $conflicts;
         }
 
-        $latestInspectionFailed = false;
-        if ($latestLegacy && $latestDvir) {
-            $latestInspectionFailed = $latestLegacy->completed_at >= $latestDvir->completed_at
-                ? $latestLegacy->result !== 'passed'
-                : ($latestDvir->has_defects || $latestDvir->critical_defects_count > 0);
-        } elseif ($latestLegacy) {
-            $latestInspectionFailed = $latestLegacy->result !== 'passed';
-        } elseif ($latestDvir) {
-            $latestInspectionFailed = $latestDvir->has_defects || $latestDvir->critical_defects_count > 0;
+        $lacksClearance = $this->inspectionReadiness->lacksPassingClearance($inspections, $latestDvir, $latestDefectiveDvir);
+        $hasUnsafeEvidence = $this->inspectionReadiness->hasUnsafeEvidence($inspections, $latestDvir, $latestDefectiveDvir);
+        $isManagerOverride = $request->source?->aggregateType === 'managerial_override'
+            || ($request->source?->aggregateType === 'admin_override' && ! $hasUnsafeEvidence);
+        $lockdownConflictAdded = false;
+
+        if ($targetRequiresReadiness && $asset->status === AssetStatus::Unavailable && $request->source?->aggregateType !== 'managerial_override') {
+            $latestLockdown = AuditEvent::query()
+                ->where('subject_type', $asset->getMorphClass())
+                ->where('subject_id', (string) $asset->id)
+                ->where('action', 'asset.safety_lockdown')
+                ->latest('occurred_at')
+                ->latest('id')
+                ->first();
+
+            if ($latestLockdown !== null && $latestLockdown->occurred_at !== null) {
+                $hasPostLockdownPassing = $inspections->contains(
+                    static fn (Inspection $inspection): bool => $inspection->result === 'passed'
+                        && $inspection->completed_at !== null
+                        && $inspection->completed_at->greaterThan($latestLockdown->occurred_at),
+                );
+
+                if (! $hasPostLockdownPassing) {
+                    $conflicts[] = new AssetUsageConflict(
+                        'asset.inspection_required',
+                        'A new passing workshop inspection completed after the safety lockdown is required before returning this asset to service.',
+                    );
+                    $lockdownConflictAdded = true;
+                }
+            }
         }
 
-        $hasLegacyPassing = $asset->inspections()->where('result', 'passed')->whereNotNull('completed_at')->exists();
-        $hasDvirPassing = $asset->dvirInspections()->where('has_defects', false)->where('critical_defects_count', 0)->whereNotNull('completed_at')->exists();
-        $hasPassingInspection = ($hasLegacyPassing || $hasDvirPassing) && ! $latestInspectionFailed;
-
-        $hasAnyInspection = $asset->inspections()->exists() || $asset->dvirInspections()->exists();
-        $isManagerOverride = $request->source?->aggregateType === 'managerial_override'
-            || ($request->source?->aggregateType === 'admin_override' && ! $latestInspectionFailed);
-
-        if (($targetRequiresReadiness || $hasAnyInspection) && ! $hasPassingInspection && ! $isManagerOverride) {
-            $conflicts[] = new AssetUsageConflict('asset.inspection_required', 'A completed passing inspection is required before using the asset.');
+        if (! $lockdownConflictAdded && ! $isManagerOverride) {
+            if ($targetRequiresReadiness) {
+                if ($lacksClearance) {
+                    $conflicts[] = new AssetUsageConflict(
+                        'asset.inspection_required',
+                        'A completed passing workshop inspection is required before returning this asset to service.',
+                    );
+                }
+            } else {
+                $hasAnyInspection = $asset->inspections()->exists() || $asset->dvirInspections()->exists();
+                if ($hasAnyInspection && $lacksClearance) {
+                    $conflicts[] = new AssetUsageConflict(
+                        'asset.inspection_required',
+                        'A completed passing workshop inspection is required before using the asset.',
+                    );
+                }
+            }
         }
 
         return $conflicts;

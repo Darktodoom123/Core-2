@@ -634,6 +634,11 @@ it('consolidates scheduled jobs with zero duplicates and overlapping protection'
     expect($sosSweep->expression)->toBe('* * * * *');
     expect($sosSweep->withoutOverlapping)->toBeTrue();
 
+    $hosCapSweep = $events->first(fn ($e) => str_contains((string) $e->description, 'hos:cap-sweep'));
+    expect($hosCapSweep)->not->toBeNull();
+    expect($hosCapSweep->expression)->toBe('* * * * *');
+    expect($hosCapSweep->withoutOverlapping)->toBeTrue();
+
     $sosPrune = $events->first(fn ($e) => str_contains((string) $e->description, 'sos:prune-coordinates'));
     expect($sosPrune)->not->toBeNull();
     expect($sosPrune->expression)->toBe('15 3 * * *');
@@ -658,6 +663,6 @@ it('consolidates scheduled jobs with zero duplicates and overlapping protection'
     expect($integrationIdempotencyPrune->expression)->toBe('30 3 * * *');
     expect($integrationIdempotencyPrune->withoutOverlapping)->toBeTrue();
 
-    // Verify exactly 10 events are registered in schedule (no duplicates)
-    expect($events->count())->toBe(10);
+    // Verify exactly 11 events are registered in schedule (no duplicates)
+    expect($events->count())->toBe(11);
 });

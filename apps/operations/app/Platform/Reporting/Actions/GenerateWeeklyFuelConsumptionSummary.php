@@ -193,6 +193,14 @@ class GenerateWeeklyFuelConsumptionSummary
         }
 
         $formattedAssetBreakdown = array_values(array_map(static function (array $item): array {
+            if ($item['burn_rate_unit'] === null || $item['burn_rate_unit'] === '') {
+                if ($item['log_burn_rate_unit'] === FuelBurnRateUnit::LitresPerKm->value) {
+                    $item['burn_rate_unit'] = FuelBurnRateUnit::KmPerLitre->value;
+                } elseif ($item['log_burn_rate_unit'] !== null) {
+                    $item['burn_rate_unit'] = $item['log_burn_rate_unit'];
+                }
+            }
+
             $rates = $item['burn_rates'];
             $avgBurnRate = count($rates) > 0 ? array_sum($rates) / count($rates) : null;
             if ($avgBurnRate !== null) {
@@ -285,9 +293,41 @@ class GenerateWeeklyFuelConsumptionSummary
      */
     private function poHygieneCounts(User $user, CarbonInterface $startOfWeek, CarbonInterface $endOfWeek, ?FuelSource $fuelSource = null): array
     {
-        $nowSql = now()->toDateTimeString();
+        $asOf = $endOfWeek->lt(now()) ? $endOfWeek : now();
+        $asOfSql = $asOf->toDateTimeString();
         $weekStartSql = $startOfWeek->toDateTimeString();
         $weekEndSql = $endOfWeek->toDateTimeString();
+
+        $openPoPredicate = '
+            fuel_requests.fuel_source = ?
+            AND fuel_requests.po_number IS NOT NULL
+            AND fuel_requests.status IN (?, ?, ?)
+            AND COALESCE(fuel_requests.po_issued_at, fuel_requests.verified_at, fuel_requests.created_at) <= ?
+            AND (
+                fuel_requests.status != ?
+                OR (fuel_requests.cancelled_at IS NOT NULL AND fuel_requests.cancelled_at > ?)
+            )
+            AND (
+                fuel_requests.status != ?
+                OR EXISTS (
+                    SELECT 1 FROM fuel_logs
+                    WHERE fuel_logs.fuel_request_id = fuel_requests.id
+                      AND fuel_logs.recorded_at > ?
+                )
+            )
+        ';
+
+        $openPoBindings = [
+            FuelSource::PetronPartner->value,
+            FuelRequestStatus::Verified->value,
+            FuelRequestStatus::Logged->value,
+            FuelRequestStatus::Cancelled->value,
+            $asOfSql,
+            FuelRequestStatus::Cancelled->value,
+            $asOfSql,
+            FuelRequestStatus::Logged->value,
+            $asOfSql,
+        ];
 
         /** @var object{
          *     active_po_count?: int|string|null,
@@ -300,41 +340,35 @@ class GenerateWeeklyFuelConsumptionSummary
             ->visibleTo($user)
             ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
             ->toBase()
-            ->selectRaw('
-                COUNT(CASE WHEN status = ?
-                    AND fuel_source = ?
-                    AND po_number IS NOT NULL
-                    AND (po_expires_at IS NULL OR po_expires_at > ?)
+            ->selectRaw("
+                COUNT(CASE WHEN {$openPoPredicate}
+                    AND (fuel_requests.po_expires_at IS NULL OR fuel_requests.po_expires_at > ?)
                 THEN 1 END) AS active_po_count,
-                COUNT(CASE WHEN status = ?
-                    AND fuel_source = ?
-                    AND po_number IS NOT NULL
-                    AND po_expires_at IS NOT NULL
-                    AND po_expires_at <= ?
+                COUNT(CASE WHEN {$openPoPredicate}
+                    AND fuel_requests.po_expires_at IS NOT NULL
+                    AND fuel_requests.po_expires_at <= ?
                 THEN 1 END) AS expired_po_count,
-                COUNT(CASE WHEN status = ?
-                    AND po_number IS NOT NULL
-                    AND cancelled_at BETWEEN ? AND ?
+                COUNT(CASE WHEN fuel_requests.status = ?
+                    AND fuel_requests.po_number IS NOT NULL
+                    AND fuel_requests.cancelled_at BETWEEN ? AND ?
                     AND EXISTS (
                         SELECT 1 FROM fuel_requests AS replacement
                         WHERE replacement.superseded_from_request_id = fuel_requests.id
                     )
                 THEN 1 END) AS superseded_po_count,
-                COUNT(CASE WHEN status = ?
-                    AND po_number IS NOT NULL
-                    AND cancelled_at BETWEEN ? AND ?
+                COUNT(CASE WHEN fuel_requests.status = ?
+                    AND fuel_requests.po_number IS NOT NULL
+                    AND fuel_requests.cancelled_at BETWEEN ? AND ?
                     AND NOT EXISTS (
                         SELECT 1 FROM fuel_requests AS replacement
                         WHERE replacement.superseded_from_request_id = fuel_requests.id
                     )
                 THEN 1 END) AS cancelled_po_count
-            ', [
-                FuelRequestStatus::Verified->value,
-                FuelSource::PetronPartner->value,
-                $nowSql,
-                FuelRequestStatus::Verified->value,
-                FuelSource::PetronPartner->value,
-                $nowSql,
+            ", [
+                ...$openPoBindings,
+                $asOfSql,
+                ...$openPoBindings,
+                $asOfSql,
                 FuelRequestStatus::Cancelled->value,
                 $weekStartSql,
                 $weekEndSql,

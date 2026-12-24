@@ -31,6 +31,7 @@ final class ReportingWorkspaceViewModel
 
         return $exports->map(static function (ReportExport $export) use ($gate): array {
             $canDownload = $export->isDownloadable() && $gate->allows('download', $export);
+            $canRetry = $gate->allows('retry', $export);
 
             return [
                 'id' => (string) $export->getKey(),
@@ -61,7 +62,8 @@ final class ReportingWorkspaceViewModel
                         absolute: false,
                     )
                     : null,
-                'retry_url' => "/operations/reports/exports/{$export->getKey()}/retry",
+                'can_retry' => $canRetry,
+                'retry_url' => $canRetry ? "/operations/reports/exports/{$export->getKey()}/retry" : null,
             ];
         })->values()->all();
     }

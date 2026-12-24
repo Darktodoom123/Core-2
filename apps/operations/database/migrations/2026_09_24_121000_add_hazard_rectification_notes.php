@@ -19,6 +19,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (! Schema::hasTable('site_hazard_tickets')) {
+            return;
+        }
+
         Schema::table('site_hazard_tickets', function (Blueprint $table): void {
             $table->dropColumn([
                 'rectification_notes',

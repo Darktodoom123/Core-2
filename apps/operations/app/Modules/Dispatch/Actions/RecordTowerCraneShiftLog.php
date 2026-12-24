@@ -3,6 +3,7 @@
 namespace App\Modules\Dispatch\Actions;
 
 use App\Modules\Dispatch\Models\TowerCraneShiftLog;
+use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -12,6 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 final class RecordTowerCraneShiftLog
 {
+    public function __construct(
+        private readonly ?RecordAuditEvent $audit = null,
+    ) {}
+
     /**
      * @param array{
      *     dispatch_job_id?: int|null,
@@ -53,7 +58,7 @@ final class RecordTowerCraneShiftLog
         ));
 
         return DB::transaction(function () use ($operator, $data, $preClimbPassed): TowerCraneShiftLog {
-            return TowerCraneShiftLog::query()->create([
+            $log = TowerCraneShiftLog::query()->create([
                 'dispatch_job_id' => $data['dispatch_job_id'] ?? null,
                 'operational_asset_id' => $data['operational_asset_id'],
                 'operator_id' => $operator->id,
@@ -68,6 +73,16 @@ final class RecordTowerCraneShiftLog
                 'free_slew_engaged' => (bool) ($data['free_slew_engaged'] ?? false),
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            ($this->audit ?? app(RecordAuditEvent::class))->handle(
+                actor: $operator,
+                subject: $log,
+                action: 'tower_crane.shift_logged',
+                before: null,
+                after: $log->toArray(),
+            );
+
+            return $log;
         });
     }
 }

@@ -132,6 +132,13 @@ final class FuelWorkspaceViewModel
                         'display_burn_rate_unit' => $log->displayBurnRateUnit(),
                         'is_anomaly' => (bool) $log->is_anomaly,
                         'anomaly_reason' => $log->anomaly_reason,
+                        'requires_anomaly_review' => $log->requiresAnomalyReview(),
+                        'anomaly_reviewed_at' => $log->anomaly_reviewed_at?->toIso8601String(),
+                        'anomaly_review_note' => $log->anomaly_review_note,
+                        'anomaly_reviewed_by' => $log->relationLoaded('anomalyReviewer') && $log->anomalyReviewer !== null ? [
+                            'id' => (int) $log->anomalyReviewer->getKey(),
+                            'name' => $log->anomalyReviewer->name,
+                        ] : null,
                         'receipt_path' => $log->receipt_path,
                         'receipt_url' => self::resolveReceiptUrl($log),
                         'receipt_mime_type' => self::resolveReceiptMimeType($log),

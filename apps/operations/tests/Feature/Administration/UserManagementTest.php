@@ -7,6 +7,10 @@ use App\Platform\Identity\Models\EmailOneTimeCode;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\TrustedDevice;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -524,4 +528,51 @@ it('allows administrator to manage and delete personnel credentials with qualifi
         ->assertOk();
 
     expect(PersonnelCredential::find($credId))->toBeNull();
+});
+
+it('releases open unit links when a user is deactivated or reassigned away from crane operator', function (): void {
+    $admin = User::factory()->create();
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+
+    $deactivated = User::factory()->create(['is_active' => true]);
+    $deactivated->syncRoles([RoleName::CraneOperator->value]);
+    $assetOne = OperationalAsset::query()->create([
+        'code' => 'UL-SUSP-1',
+        'name' => 'Suspend Crane 1',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    $linkOne = UnitLink::query()->create([
+        'operational_asset_id' => $assetOne->id,
+        'user_id' => $deactivated->id,
+        'linked_at' => now(),
+    ]);
+
+    $this->actingAs($admin)
+        ->patchJson("/operations/users/{$deactivated->id}", ['is_active' => false])
+        ->assertOk();
+
+    expect($linkOne->refresh()->released_at)->not->toBeNull()
+        ->and($linkOne->release_reason)->toBe(UnitLinkReleaseReason::AccountSuspended);
+
+    $demoted = User::factory()->create(['is_active' => true]);
+    $demoted->syncRoles([RoleName::CraneOperator->value]);
+    $assetTwo = OperationalAsset::query()->create([
+        'code' => 'UL-SUSP-2',
+        'name' => 'Suspend Crane 2',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    $linkTwo = UnitLink::query()->create([
+        'operational_asset_id' => $assetTwo->id,
+        'user_id' => $demoted->id,
+        'linked_at' => now(),
+    ]);
+
+    $this->actingAs($admin)
+        ->patchJson("/operations/users/{$demoted->id}", ['role' => RoleName::OperationsManager->value])
+        ->assertOk();
+
+    expect($linkTwo->refresh()->released_at)->not->toBeNull()
+        ->and($linkTwo->release_reason)->toBe(UnitLinkReleaseReason::AccountSuspended);
 });
