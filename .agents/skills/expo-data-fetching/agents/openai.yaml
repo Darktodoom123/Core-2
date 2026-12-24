@@ -1,0 +1,4 @@
+interface:
+  display_name: "Expo Data Fetching"
+  short_description: "Network, auth-token, and offline outbox work in the Core-2 field client (packages/field-mobile)"
+  default_prompt: "Use $expo-data-fetching for packages/field-mobile networking: the apiClient fetch wrapper, error handling, retry and cancellation, secure token storage, NetInfo connectivity, and the SQLite command outbox. React Query, SWR, and Expo Router loaders are not used in Core-2."

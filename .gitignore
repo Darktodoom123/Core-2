@@ -78,7 +78,7 @@ Homestead.yaml
 AGENTS.md
 CLAUDE.md
 /.claude/
-.agents
+.agents/ecc-install-state.json
 .impeccable
 .codex
 DESIGN.md

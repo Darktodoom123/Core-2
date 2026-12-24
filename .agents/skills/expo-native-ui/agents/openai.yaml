@@ -1,0 +1,4 @@
+interface:
+  display_name: "Expo Native UI"
+  short_description: "Native-feeling screens for the Android-only Core-2 field client (Material 3, expo-dev-client); Docs/design/mobile.md overrides"
+  default_prompt: "Use $expo-native-ui to build or style screens in packages/field-mobile, following Docs/design/mobile.md first, Android Material 3 conventions, the Icon.tsx wrapper for icons, and expo-dev-client builds."
