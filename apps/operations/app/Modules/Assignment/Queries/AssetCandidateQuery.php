@@ -357,7 +357,8 @@ final class AssetCandidateQuery
                 'equipment' => 'Equipment',
                 default => 'Asset',
             },
-            'eligible' => $reasons === [] && $conflicts === [],
+            // Every schedule conflict also adds a reason, so no reasons means no conflicts.
+            'eligible' => $reasons === [],
             'reasons' => array_values(array_unique($reasons)),
             'activation_constraints' => $activationConstraints,
             'readiness' => [

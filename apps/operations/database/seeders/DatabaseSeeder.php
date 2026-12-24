@@ -53,9 +53,10 @@ class DatabaseSeeder extends Seeder
         $administrator->syncRoles([RoleName::SystemAdministrator->value]);
         $productionAccounts?->apply();
 
-        if (app()->environment('local')) {
+        // Overrides exist only in the local environment.
+        if ($localAccountOverrides !== null) {
             $this->call(LocalDevelopmentSeeder::class);
-            $localAccountOverrides?->apply();
+            $localAccountOverrides->apply();
         }
     }
 }
