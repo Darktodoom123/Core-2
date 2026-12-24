@@ -15,6 +15,7 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
         ? firstErrorMessage(
               errors.version,
               errors.status,
+              errors.resource_requirements,
               errors.personnel,
               errors.assets,
               errors.resources,
@@ -28,6 +29,7 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
         ? (
               [
                   errors.status,
+                  errors.resource_requirements,
                   errors.personnel,
                   errors.assets,
                   errors.resources,

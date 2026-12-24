@@ -7,6 +7,7 @@ import {
     Plus,
     Search,
     Square,
+    Trash2,
     Wrench,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -26,13 +27,17 @@ import {
     PhaseForm,
     ProjectForm,
     ShiftForm,
+    SwapAssetForm,
 } from './project-planning/forms';
 import { PhasePanel, PlanStatus } from './project-planning/phase-panel';
 import {
+    Dialog,
+    Errors,
     localValue,
     shiftIssues,
     shortDate,
     updateContext,
+    usePlanningMutation,
 } from './project-planning/shared';
 import { timelinePosition, timelineWindow } from './project-planning/timeline';
 import { TimelineTable } from './project-planning/timeline-table';
@@ -49,7 +54,8 @@ export type PlanningEditor =
           moveDays?: number;
       }
     | { type: 'shifts'; plan: number; phase: number }
-    | { type: 'coverage'; plan: number; phase: number; shift: number };
+    | { type: 'coverage'; plan: number; phase: number; shift: number }
+    | { type: 'swap-asset'; plan: number; phase: number; shift: number };
 
 export function DispatchWorkspace({
     planning,
@@ -181,6 +187,9 @@ function ProjectPlans({
     );
     const [phaseTrigger, setPhaseTrigger] = useState<HTMLElement | null>(null);
     const [editor, setEditor] = useState<PlanningEditor | null>(null);
+    const [planToDelete, setPlanToDelete] =
+        useState<ProjectPlanViewModel | null>(null);
+    const deleteCommand = usePlanningMutation();
 
     useEffect(() => {
         if (!planning.can_edit) {
@@ -536,19 +545,57 @@ function ProjectPlans({
                                                     operating phases
                                                 </span>
                                                 {planning.can_edit && (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="quiet"
-                                                        onClick={() =>
-                                                            setEditor({
-                                                                type: 'phase',
-                                                                plan: plan.id,
-                                                            })
-                                                        }
-                                                    >
-                                                        <Plus className="size-4" />
-                                                        Add operating phase
-                                                    </Button>
+                                                    <>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="quiet"
+                                                            onClick={() =>
+                                                                setEditor({
+                                                                    type: 'phase',
+                                                                    plan: plan.id,
+                                                                })
+                                                            }
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            Add operating phase
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="quiet"
+                                                            aria-label={`Delete plan ${plan.name}`}
+                                                            disabled={plan.phases.some(
+                                                                (item) =>
+                                                                    item.shifts
+                                                                        .length >
+                                                                    0,
+                                                            )}
+                                                            title={
+                                                                plan.phases.some(
+                                                                    (item) =>
+                                                                        item
+                                                                            .shifts
+                                                                            .length >
+                                                                        0,
+                                                                )
+                                                                    ? 'Cannot delete a plan that has shift dispatches.'
+                                                                    : undefined
+                                                            }
+                                                            className="text-danger enabled:hover:bg-danger-soft/60"
+                                                            onClick={() =>
+                                                                setPlanToDelete(
+                                                                    plan,
+                                                                )
+                                                            }
+                                                        >
+                                                            <Trash2
+                                                                className="size-3.5"
+                                                                aria-hidden="true"
+                                                            />
+                                                            Delete plan
+                                                        </Button>
+                                                    </>
                                                 )}
                                             </div>
                                         </div>
@@ -858,6 +905,59 @@ function ProjectPlans({
                         onClose={() => setEditor(null)}
                     />
                 )}
+            {editor?.type === 'swap-asset' &&
+                editPlan &&
+                editPhase &&
+                editPhase.shifts.some((s) => s.id === editor.shift) && (
+                    <SwapAssetForm
+                        plan={editPlan}
+                        shift={editPhase.shifts.find(
+                            (s) => s.id === editor.shift,
+                        )!}
+                        assets={assets}
+                        onClose={() => setEditor(null)}
+                    />
+                )}
+            {planToDelete && planning.can_edit && (
+                <Dialog
+                    title={`Delete plan ${planToDelete.name}?`}
+                    description="Deletes this resource coverage plan and its phases without shift dispatches."
+                    onClose={() => setPlanToDelete(null)}
+                    footer={
+                        <>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={deleteCommand.busy}
+                                onClick={() => setPlanToDelete(null)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                disabled={deleteCommand.busy}
+                                onClick={() =>
+                                    deleteCommand.destroy(
+                                        `/operations/project-plans/${planToDelete.id}`,
+                                        { version: planToDelete.version },
+                                        () => setPlanToDelete(null),
+                                    )
+                                }
+                            >
+                                {deleteCommand.busy
+                                    ? 'Deleting…'
+                                    : 'Delete plan'}
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="text-sm text-ink-soft">
+                        Plans with generated shift dispatches cannot be deleted.
+                    </p>
+                    <Errors errors={deleteCommand.errors} />
+                </Dialog>
+            )}
         </div>
     );
 }

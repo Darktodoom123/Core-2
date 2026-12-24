@@ -9,7 +9,10 @@ import {
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
-import { GptRecommendationsSurface } from '@/components/workspace/gpt-workspace-section';
+import {
+    GptRecommendationsSurface,
+    RejectGptModal,
+} from '@/components/workspace/gpt-workspace-section';
 import type {
     GptRecommendationViewModel,
     WorkspaceCapabilities,
@@ -208,7 +211,11 @@ describe('GPT recommendations surface', () => {
         render(
             <GptRecommendationsSurface
                 recommendations={[]}
-                selectedRecommendation={recommendation}
+                selectedRecommendation={{
+                    ...recommendation,
+                    status: 'accepted',
+                    is_expired: false,
+                }}
                 capabilities={capabilities}
             />,
         );
@@ -276,6 +283,8 @@ describe('GPT recommendations surface', () => {
             ...recommendation,
             status: 'pending_review',
             is_expired: false,
+            expires_at: new Date(Date.now() + 900_000).toISOString(),
+            expires_in_seconds: 900,
             decided_at: null,
             decided_by: null,
         };
@@ -297,11 +306,11 @@ describe('GPT recommendations surface', () => {
                 ).toBeInTheDocument(),
             );
             expect(
-                screen.queryByRole('button', { name: 'Accept & Apply Plan' }),
+                screen.queryByRole('button', { name: /Accept & apply plan/i }),
             ).not.toBeInTheDocument();
 
             const rejectButton = screen.getByRole('button', {
-                name: 'Reject Proposal',
+                name: 'Reject proposal',
             });
             fireEvent.click(rejectButton);
 
@@ -315,7 +324,7 @@ describe('GPT recommendations surface', () => {
             await waitFor(() => expect(keepButton).toHaveFocus());
 
             fireEvent.change(
-                within(dialog).getByLabelText('Rejection Reason (Optional)'),
+                within(dialog).getByLabelText('Rejection reason (optional)'),
                 { target: { value: 'Operator reassigned manually' } },
             );
             fireEvent.click(
@@ -377,5 +386,605 @@ describe('GPT recommendations surface', () => {
         await waitFor(() =>
             expect(onConfirm).toHaveBeenCalledWith('Spend spike under review'),
         );
+    });
+
+    it('restores focus to the explicit returnFocusTo trigger when RejectGptModal closes', async () => {
+        function Harness() {
+            const [open, setOpen] = React.useState(true);
+            const [trigger, setTrigger] = React.useState<HTMLElement | null>(
+                null,
+            );
+
+            return (
+                <div>
+                    <button ref={setTrigger} type="button">
+                        Original trigger
+                    </button>
+                    <button type="button" autoFocus>
+                        Other control
+                    </button>
+                    {open && trigger && (
+                        <RejectGptModal
+                            rec={recommendation}
+                            onClose={() => setOpen(false)}
+                            returnFocusTo={trigger}
+                        />
+                    )}
+                </div>
+            );
+        }
+
+        render(<Harness />);
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Reject proposal',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Keep proposal' }),
+        );
+
+        await waitFor(() =>
+            expect(
+                screen.getByRole('button', { name: 'Original trigger' }),
+            ).toHaveFocus(),
+        );
+    });
+
+    it('announces circuit-breaker errors as alerts and provides 44px coarse targets on dismiss and history filters', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                response({ ...telemetry, circuit_breaker_active: true }),
+            )
+            .mockResolvedValueOnce({
+                ok: false,
+                json: async () => ({
+                    message: 'Could not resume AI advice.',
+                }),
+            } as Response);
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[recommendation]}
+                capabilities={capabilities}
+            />,
+        );
+
+        const resumeButton = await screen.findByRole('button', {
+            name: 'Resume AI advice',
+        });
+        fireEvent.click(resumeButton);
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Could not resume AI advice.');
+        expect(
+            within(alert).getByRole('button', { name: 'Dismiss' }),
+        ).toHaveClass('[@media(pointer:coarse)]:min-h-11');
+
+        const allFilter = screen.getByRole('button', { name: /All \(1\)/ });
+        expect(allFilter).toHaveClass('[@media(pointer:coarse)]:min-h-11');
+    });
+
+    it('never labels accepted or rejected rows older than 15 minutes as Expired in A04 history', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const acceptedOld: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 51,
+            status: 'accepted',
+            is_expired: true,
+        };
+        const rejectedOld: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 52,
+            status: 'rejected',
+            is_expired: true,
+        };
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[acceptedOld, rejectedOld]}
+                capabilities={capabilities}
+            />,
+        );
+
+        await waitFor(() =>
+            expect(screen.getByText('No decisions')).toBeInTheDocument(),
+        );
+
+        expect(
+            screen.queryByRole('button', { name: /^Expired/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Accepted (1)' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Rejected (1)' }),
+        ).toBeInTheDocument();
+
+        const table = screen.getByRole('table', {
+            name: 'AI recommendation decision history',
+        });
+        expect(within(table).getByText('Accepted')).toBeInTheDocument();
+        expect(within(table).getByText('Rejected')).toBeInTheDocument();
+        expect(within(table).queryByText('Expired')).not.toBeInTheDocument();
+    });
+
+    it('hides summary, reasons, and conflicts in A04 when expired, stale, or rejected and disables Accept at 0:00', async () => {
+        vi.useFakeTimers();
+
+        try {
+            vi.setSystemTime(new Date('2026-09-23T02:00:00.000Z'));
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(response(telemetry)),
+            );
+
+            const expiringPending: GptRecommendationViewModel = {
+                ...recommendation,
+                id: 60,
+                status: 'pending_review',
+                is_expired: false,
+                is_stale: false,
+                expires_at: new Date(Date.now() + 2_000).toISOString(),
+                expires_in_seconds: 2,
+                response_summary: 'Pending summary text',
+                recommendation: {
+                    reasons: ['Pending rationale line'],
+                    assumptions: ['Pending assumption line'],
+                },
+                conflicts: [{ reason: 'Pending conflict line' }],
+                proposed_personnel: [
+                    {
+                        user_id: 2,
+                        name: 'Sample Operator',
+                        assignment_type: 'crane_operator',
+                    },
+                ],
+                decided_at: null,
+                decided_by: null,
+            };
+
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[expiringPending]}
+                    capabilities={{
+                        ...capabilities,
+                        decide_gpt_recommendation: true,
+                    }}
+                />,
+            );
+
+            expect(
+                screen.getByText('Pending rationale line'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText('Pending conflict line'),
+            ).toBeInTheDocument();
+
+            await React.act(async () => {
+                vi.advanceTimersByTime(3_000);
+            });
+
+            expect(
+                screen.queryByText('Pending rationale line'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Pending conflict line'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Pending summary text'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: /Accept/i }),
+            ).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['expired', 'stale', 'rejected'] as const)(
+        'keeps %s proposals out of active review cards and hides their summary, reasons, and conflicts in A04 (F7-4)',
+        async (state) => {
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(response(telemetry)),
+            );
+
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[
+                        {
+                            ...recommendation,
+                            id: 65,
+                            status: state,
+                            is_expired: state === 'expired',
+                            is_stale: state === 'stale',
+                            response_summary: `Card ${state} summary`,
+                            recommendation: {
+                                reasons: [`Card ${state} reason`],
+                                assumptions: [],
+                            },
+                            conflicts: [{ reason: `Card ${state} conflict` }],
+                            proposed_personnel: [
+                                {
+                                    user_id: 2,
+                                    name: 'Sample Operator',
+                                    assignment_type: 'crane_operator',
+                                },
+                            ],
+                        },
+                    ]}
+                    capabilities={{
+                        ...capabilities,
+                        decide_gpt_recommendation: true,
+                    }}
+                />,
+            );
+
+            expect(
+                await screen.findByText(/No pending AI advisory proposals/i),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByTestId('gpt-recommendation-card-65'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText(`Card ${state} summary`),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText(`Card ${state} reason`),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText(`Card ${state} conflict`),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('link', { name: /Review & apply/i }),
+            ).not.toBeInTheDocument();
+        },
+    );
+
+    it.each(['expired', 'stale', 'rejected'] as const)(
+        'hides summary, reasons, and conflicts in the A04 details drawer when a row is %s (F7-4)',
+        async (state) => {
+            window.history.replaceState(
+                {},
+                '',
+                '/operations?view=gpt-recommendations&selected=42',
+            );
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(response(telemetry)),
+            );
+
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[]}
+                    selectedRecommendation={{
+                        ...recommendation,
+                        status: state,
+                        is_expired: state === 'expired',
+                        is_stale: state === 'stale',
+                        response_summary: `Hidden ${state} summary`,
+                        recommendation: {
+                            reasons: [`Hidden ${state} reason`],
+                            assumptions: [`Hidden ${state} assumption`],
+                        },
+                        conflicts: [{ reason: `Hidden ${state} conflict` }],
+                    }}
+                    capabilities={capabilities}
+                />,
+            );
+
+            const dialog = await screen.findByRole('dialog', {
+                name: /Recommendation #42/,
+            });
+            expect(
+                within(dialog).queryByText(`Hidden ${state} summary`),
+            ).not.toBeInTheDocument();
+            expect(
+                within(dialog).queryByText(`Hidden ${state} reason`),
+            ).not.toBeInTheDocument();
+            expect(
+                within(dialog).queryByText(`Hidden ${state} conflict`),
+            ).not.toBeInTheDocument();
+        },
+    );
+
+    it('hides details in the A04 drawer when a deep-linked selectedRecommendation expires (F7-2)', async () => {
+        vi.useFakeTimers();
+
+        try {
+            vi.setSystemTime(new Date('2026-09-23T02:00:00.000Z'));
+            window.history.replaceState(
+                {},
+                '',
+                '/operations?view=gpt-recommendations&selected=91',
+            );
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(response(telemetry)),
+            );
+
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[]}
+                    selectedRecommendation={{
+                        ...recommendation,
+                        id: 91,
+                        status: 'pending_review',
+                        is_expired: false,
+                        is_stale: false,
+                        expires_at: new Date(Date.now() + 2_000).toISOString(),
+                        expires_in_seconds: 2,
+                        response_summary: 'Deep-linked summary',
+                        recommendation: {
+                            reasons: ['Deep-linked reason'],
+                            assumptions: [],
+                        },
+                        conflicts: [{ reason: 'Deep-linked conflict' }],
+                        decided_at: null,
+                        decided_by: null,
+                    }}
+                    capabilities={capabilities}
+                />,
+            );
+
+            const dialog = screen.getByRole('dialog', {
+                name: /Recommendation #91/,
+            });
+            expect(
+                within(dialog).getByText('Deep-linked summary'),
+            ).toBeInTheDocument();
+            expect(
+                within(dialog).getByText('Deep-linked reason'),
+            ).toBeInTheDocument();
+
+            await React.act(async () => {
+                vi.advanceTimersByTime(3_000);
+            });
+
+            expect(
+                within(dialog).queryByText('Deep-linked summary'),
+            ).not.toBeInTheDocument();
+            expect(
+                within(dialog).queryByText('Deep-linked reason'),
+            ).not.toBeInTheDocument();
+            expect(
+                within(dialog).queryByText('Deep-linked conflict'),
+            ).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('guards against non-array conflicts and states conflicts are checked on save when not server-verified', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const pendingWithNoConflicts: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 71,
+            status: 'pending_review',
+            is_expired: false,
+            expires_at: new Date(Date.now() + 900_000).toISOString(),
+            expires_in_seconds: 900,
+            proposed_personnel: [
+                {
+                    user_id: 2,
+                    name: 'Sample Operator',
+                    assignment_type: 'crane_operator',
+                },
+            ],
+            conflicts: [],
+            decided_at: null,
+            decided_by: null,
+        };
+        const pendingWithStringConflicts: GptRecommendationViewModel = {
+            ...pendingWithNoConflicts,
+            id: 72,
+            conflicts:
+                'Crane needs workshop inspection' as unknown as GptRecommendationViewModel['conflicts'],
+        };
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[
+                    pendingWithNoConflicts,
+                    pendingWithStringConflicts,
+                ]}
+                capabilities={capabilities}
+            />,
+        );
+
+        await waitFor(() =>
+            expect(
+                screen.getByText('Crane needs workshop inspection'),
+            ).toBeInTheDocument(),
+        );
+        expect(
+            screen.queryByText(
+                /No schedule overlaps or credential conflicts were found/i,
+            ),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByText(/conflicts are checked on save/i),
+        ).toBeInTheDocument();
+    });
+
+    it('follows Design.md sentence case, purpose formatting without underscores, and soft monthly budget labels', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const blockerHistoryRec: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 80,
+            purpose: 'dispatch_blocker_resolution',
+            status: 'accepted',
+            is_expired: false,
+        };
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[blockerHistoryRec]}
+                capabilities={capabilities}
+            />,
+        );
+
+        expect(await screen.findByText('Monthly spend')).toBeInTheDocument();
+        expect(
+            screen.getByText(/Monthly budget: \$250\.00/),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText('Monthly Spend / Cap'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByText('Dispatch blocker resolution'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(/blocker_resolution/i),
+        ).not.toBeInTheDocument();
+    });
+
+    it('opens the assignment picker from A04 for resource proposals and shows green verified status only with eligibility_checked_at (D1/F8)', async () => {
+        inertiaState.role = 'operations_manager';
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const verifiedPending: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 81,
+            subject_id: 12,
+            status: 'pending_review',
+            is_expired: false,
+            expires_at: new Date(Date.now() + 900_000).toISOString(),
+            expires_in_seconds: 900,
+            eligibility_checked_at: '2026-09-23T06:05:00.000Z',
+            proposed_personnel: [
+                {
+                    user_id: 2,
+                    name: 'Sample Operator',
+                    assignment_type: 'crane_operator',
+                },
+            ],
+            conflicts: [],
+            decided_at: null,
+            decided_by: null,
+        };
+
+        try {
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[verifiedPending]}
+                    capabilities={{
+                        ...capabilities,
+                        decide_gpt_recommendation: true,
+                    }}
+                />,
+            );
+
+            const pickerLink = await screen.findByRole('link', {
+                name: /Review & apply in picker/i,
+            });
+            expect(pickerLink).toHaveAttribute(
+                'href',
+                '/operations/dispatch-jobs/12?advice_id=81&return_to=%2F%3Fview%3Dgpt-recommendations#assignment-summary',
+            );
+            expect(
+                screen.getByText(
+                    /Eligible when checked at .+; checked again on save/i,
+                ),
+            ).toBeInTheDocument();
+        } finally {
+            inertiaState.role = null;
+        }
+    });
+
+    it('shows the green verified message only when eligibility_checked_at is present, not from model=rules or conflicts_verified (F8-1)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const rulesWithoutTimestamp: GptRecommendationViewModel = {
+            ...recommendation,
+            id: 82,
+            subject_id: 13,
+            status: 'pending_review',
+            is_expired: false,
+            expires_at: new Date(Date.now() + 900_000).toISOString(),
+            expires_in_seconds: 900,
+            model: 'rules',
+            eligibility_checked_at: null,
+            proposed_personnel: [
+                {
+                    user_id: 2,
+                    name: 'Sample Operator',
+                    assignment_type: 'crane_operator',
+                },
+            ],
+            conflicts: [],
+            decided_at: null,
+            decided_by: null,
+        };
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[rulesWithoutTimestamp]}
+                capabilities={capabilities}
+            />,
+        );
+
+        await waitFor(() =>
+            expect(
+                screen.getByText(
+                    'Eligibility and schedule conflicts are checked on save.',
+                ),
+            ).toBeInTheDocument(),
+        );
+        expect(
+            screen.queryByText(/Eligible when checked/i),
+        ).not.toBeInTheDocument();
+    });
+
+    it('demotes per-card Review & apply links in A04 so multiple pending cards never render multiple gold CTAs (F16-1)', async () => {
+        inertiaState.role = 'operations_manager';
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        const makePending = (id: number): GptRecommendationViewModel => ({
+            ...recommendation,
+            id,
+            subject_id: id,
+            status: 'pending_review',
+            is_expired: false,
+            expires_at: new Date(Date.now() + 900_000).toISOString(),
+            expires_in_seconds: 900,
+            proposed_personnel: [
+                {
+                    user_id: 2,
+                    name: 'Sample Operator',
+                    assignment_type: 'crane_operator',
+                },
+            ],
+            conflicts: [],
+            decided_at: null,
+            decided_by: null,
+        });
+
+        try {
+            render(
+                <GptRecommendationsSurface
+                    recommendations={[makePending(95), makePending(96)]}
+                    capabilities={{
+                        ...capabilities,
+                        decide_gpt_recommendation: true,
+                    }}
+                />,
+            );
+
+            const links = await screen.findAllByRole('link', {
+                name: /Review & apply in picker/i,
+            });
+            expect(links).toHaveLength(2);
+            links.forEach((link) => {
+                expect(link.className).not.toContain('bg-brand');
+            });
+        } finally {
+            inertiaState.role = null;
+        }
     });
 });

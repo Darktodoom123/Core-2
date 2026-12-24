@@ -14,7 +14,7 @@ import {
     Upload,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Button,
     DestructiveDialog,
@@ -64,6 +64,38 @@ const fileInputClass =
 const iconButtonClass =
     'inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden';
 
+const ATTACHMENT_DOWNLOAD_PATH_PATTERN =
+    /^\/(?:operations|api\/v1)\/attachments\/\d+\/download$/;
+
+const ACCEPTED_DOCUMENT_MIMES =
+    'application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif';
+
+function resolveInlineAttachmentUrl(
+    url: string | null | undefined,
+): string | null {
+    const safeUrl = resolveSafeAttachmentUrl(url);
+
+    if (safeUrl === null) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(safeUrl, 'https://attachment.invalid');
+
+        if (!ATTACHMENT_DOWNLOAD_PATH_PATTERN.test(parsed.pathname)) {
+            return safeUrl;
+        }
+
+        parsed.searchParams.set('inline', '1');
+
+        return resolveSafeAttachmentUrl(
+            `${parsed.pathname}${parsed.search}${parsed.hash}`,
+        );
+    } catch {
+        return null;
+    }
+}
+
 function formatFileSize(bytes: number): string {
     if (bytes < 1024 * 1024) {
         return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -87,6 +119,9 @@ export function FleetDocumentsSection({
     const safePreviewUrl = resolveSafeAttachmentUrl(
         previewDoc?.attachment?.download_url,
     );
+    const safeInlinePreviewUrl = resolveInlineAttachmentUrl(
+        previewDoc?.attachment?.download_url,
+    );
     const [editingDoc, setEditingDoc] = useState<AssetDocumentViewModel | null>(
         null,
     );
@@ -99,6 +134,8 @@ export function FleetDocumentsSection({
     const [renewing, setRenewing] = useState<AssetPermitItemViewModel | null>(
         null,
     );
+    const [draftContext, setDraftContext] = useState<string | null>(null);
+    const previousAssetIdRef = useRef(asset.id);
 
     const documents = asset.documents ?? [];
     // Superseded permits are history: listed last and left out of the alerts.
@@ -181,6 +218,7 @@ export function FleetDocumentsSection({
         file: File | null;
         notes: string;
         expires_at: string;
+        status?: string;
     }>({
         file: null,
         notes: '',
@@ -196,6 +234,7 @@ export function FleetDocumentsSection({
             onSuccess: () => {
                 setShowUploadForm(false);
                 form.reset();
+                setDraftContext(null);
                 setSuccessMessage(
                     renewing
                         ? `${renewing.label} renewed. The earlier permit is kept as superseded.`
@@ -205,6 +244,17 @@ export function FleetDocumentsSection({
             },
         });
     };
+
+    useEffect(() => {
+        if (previousAssetIdRef.current !== asset.id) {
+            previousAssetIdRef.current = asset.id;
+            setShowUploadForm(false);
+            setRenewing(null);
+            setDraftContext(null);
+            form.reset();
+            form.clearErrors();
+        }
+    }, [asset.id, form]);
 
     const openEdit = (doc: AssetDocumentViewModel) => {
         editForm.clearErrors();
@@ -302,47 +352,63 @@ export function FleetDocumentsSection({
 
     const closeUploadDialog = () => {
         setShowUploadForm(false);
-        setRenewing(null);
-        form.reset();
         form.clearErrors();
     };
 
     const openBlankUpload = () => {
-        setRenewing(null);
-        form.reset();
-        form.clearErrors();
+        if (draftContext !== 'blank') {
+            setRenewing(null);
+            form.reset();
+            form.clearErrors();
+            setDraftContext('blank');
+        }
+
         openUploadDialog();
     };
 
     const openPermitUpload = (item: AssetPermitItemViewModel) => {
-        setRenewing(null);
-        form.reset();
-        form.clearErrors();
-        form.setData((current) => ({
-            ...current,
-            category: item.category,
-            title: item.label,
-            supersedes_document_id: null,
-        }));
+        const key = `permit:${item.category}`;
+
+        if (draftContext !== key) {
+            setRenewing(null);
+            form.reset();
+            form.clearErrors();
+            form.setData((current) => ({
+                ...current,
+                category: item.category,
+                title: item.label,
+                supersedes_document_id: null,
+            }));
+            setDraftContext(key);
+        }
+
         openUploadDialog();
     };
 
     // A renewal is a new permit record; the one it replaces becomes superseded.
     const openPermitRenewal = (item: AssetPermitItemViewModel) => {
-        const current = documents.find((doc) => doc.id === item.document_id);
-        setRenewing(item);
-        form.setData({
-            category: item.category,
-            title: current?.title ?? item.label,
-            document_number: '',
-            issuing_authority: current?.issuing_authority ?? '',
-            issued_at: '',
-            expires_at: '',
-            notes: '',
-            file: null,
-            supersedes_document_id:
-                current && current.status === 'active' ? current.id : null,
-        });
+        const key = `renew:${item.category}:${item.document_id ?? 'none'}`;
+
+        if (draftContext !== key) {
+            const current = documents.find(
+                (doc) => doc.id === item.document_id,
+            );
+            setRenewing(item);
+            form.setData({
+                category: item.category,
+                title: current?.title ?? item.label,
+                document_number: '',
+                issuing_authority: current?.issuing_authority ?? '',
+                issued_at: '',
+                expires_at: '',
+                notes: '',
+                file: null,
+                supersedes_document_id:
+                    current && current.status === 'active' ? current.id : null,
+            });
+            setDraftContext(key);
+        }
+
         openUploadDialog();
     };
 
@@ -473,6 +539,7 @@ export function FleetDocumentsSection({
                         </p>
                         <div className="flex flex-col-reverse gap-2 sm:flex-row">
                             <Button
+                                type="button"
                                 variant="secondary"
                                 onClick={closeUploadDialog}
                                 aria-label="Close document dialog"
@@ -769,12 +836,18 @@ export function FleetDocumentsSection({
                         <input
                             id={`document-file-${asset.id}`}
                             type="file"
-                            accept="application/pdf,image/jpeg,image/png,image/heic"
+                            accept={ACCEPTED_DOCUMENT_MIMES}
                             onChange={(e) =>
                                 form.setData(
                                     'file',
                                     e.target.files?.[0] ?? null,
                                 )
+                            }
+                            aria-invalid={form.errors.file ? true : undefined}
+                            aria-describedby={
+                                form.errors.file
+                                    ? `document-file-error-${asset.id}`
+                                    : undefined
                             }
                             className={fileInputClass}
                         />
@@ -786,7 +859,11 @@ export function FleetDocumentsSection({
                             </p>
                         )}
                         {form.errors.file && (
-                            <p className="text-xs text-danger">
+                            <p
+                                id={`document-file-error-${asset.id}`}
+                                role="alert"
+                                className="text-xs text-danger"
+                            >
                                 {form.errors.file}
                             </p>
                         )}
@@ -857,15 +934,19 @@ export function FleetDocumentsSection({
                                     </div>
                                     {canManage && (
                                         <div className="-mt-1 -mr-1 flex shrink-0 items-center">
-                                            <button
-                                                type="button"
-                                                onClick={() => openReplace(doc)}
-                                                className={iconButtonClass}
-                                                title="Replace Document File"
-                                                aria-label={`Replace file for ${doc.title}`}
-                                            >
-                                                <RefreshCw className="h-4 w-4" />
-                                            </button>
+                                            {doc.status === 'active' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        openReplace(doc)
+                                                    }
+                                                    className={iconButtonClass}
+                                                    title="Replace Document File"
+                                                    aria-label={`Replace file for ${doc.title}`}
+                                                >
+                                                    <RefreshCw className="h-4 w-4" />
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => openEdit(doc)}
@@ -1090,13 +1171,21 @@ export function FleetDocumentsSection({
                                 alt={previewDoc.title}
                                 className="max-h-[60vh] max-w-full rounded-lg object-contain"
                             />
-                        ) : (
+                        ) : safeInlinePreviewUrl ? (
                             <iframe
-                                src={safePreviewUrl}
+                                src={safeInlinePreviewUrl}
                                 title={previewDoc.title}
                                 referrerPolicy="no-referrer"
                                 className="h-[60vh] w-full rounded-lg border-0 bg-surface"
                             />
+                        ) : (
+                            <p
+                                role="alert"
+                                className="max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                            >
+                                Preview blocked: attachment URL is not from a
+                                verified same-origin source.
+                            </p>
                         )}
                     </div>
                 )}
@@ -1366,6 +1455,22 @@ export function FleetDocumentsSection({
                         className="space-y-4"
                         noValidate
                     >
+                        {Object.entries(replaceForm.errors)
+                            .filter(
+                                ([key, value]) =>
+                                    !['file', 'expires_at', 'notes'].includes(
+                                        key,
+                                    ) && Boolean(value),
+                            )
+                            .map(([key, value]) => (
+                                <p
+                                    key={key}
+                                    role="alert"
+                                    className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                                >
+                                    {value}
+                                </p>
+                            ))}
                         {replacingDoc.attachment && (
                             <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 py-2.5 text-xs text-ink-soft">
                                 <Paperclip
@@ -1398,17 +1503,29 @@ export function FleetDocumentsSection({
                                 id={`replace-document-file-${replacingDoc.id}`}
                                 type="file"
                                 data-autofocus
-                                accept="application/pdf,image/jpeg,image/png,image/heic"
+                                accept={ACCEPTED_DOCUMENT_MIMES}
                                 onChange={(e) =>
                                     replaceForm.setData(
                                         'file',
                                         e.target.files?.[0] ?? null,
                                     )
                                 }
+                                aria-invalid={
+                                    replaceForm.errors.file ? true : undefined
+                                }
+                                aria-describedby={
+                                    replaceForm.errors.file
+                                        ? `replace-document-file-error-${replacingDoc.id}`
+                                        : undefined
+                                }
                                 className={fileInputClass}
                             />
                             {replaceForm.errors.file && (
-                                <p className="mt-1 text-xs text-danger">
+                                <p
+                                    id={`replace-document-file-error-${replacingDoc.id}`}
+                                    role="alert"
+                                    className="mt-1 text-xs text-danger"
+                                >
                                     {replaceForm.errors.file}
                                 </p>
                             )}
@@ -1451,7 +1568,10 @@ export function FleetDocumentsSection({
                                 No expiration date
                             </label>
                             {replaceForm.errors.expires_at && (
-                                <p className="mt-1 text-xs text-danger">
+                                <p
+                                    role="alert"
+                                    className="mt-1 text-xs text-danger"
+                                >
                                     {replaceForm.errors.expires_at}
                                 </p>
                             )}

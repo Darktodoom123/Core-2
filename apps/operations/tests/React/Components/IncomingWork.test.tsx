@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
@@ -322,5 +323,90 @@ describe('IncomingWork', () => {
         ).toBe(true);
         // Unfiltered total stays reported to the Incoming tab badge.
         expect(onTotalChange).toHaveBeenLastCalledWith(40);
+    });
+
+    it('cancels a rental reservation with required reason when can_cancel is true', async () => {
+        vi.mocked(router.post).mockClear();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(
+                async () =>
+                    new Response(
+                        JSON.stringify({
+                            ...queuePage,
+                            rental_handoffs: [{ ...rental, can_cancel: true }],
+                        }),
+                        { status: 200 },
+                    ),
+            ),
+        );
+
+        renderIncoming();
+
+        fireEvent.click(await screen.findByText('RN-2026-0031'));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel rental…' }));
+        const dialog = screen.getByRole('dialog', {
+            name: 'Cancel rental RN-2026-0031?',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Cancel rental' }),
+        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            'Enter a reason',
+        );
+        expect(router.post).not.toHaveBeenCalled();
+
+        fireEvent.change(
+            within(dialog).getByLabelText('Cancellation reason (required)'),
+            { target: { value: 'Customer withdrew order' } },
+        );
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Cancel rental' }),
+        );
+        expect(router.post).toHaveBeenCalledWith(
+            '/operations/rental-reservations/21/cancel',
+            { reason: 'Customer withdrew order' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('sends include_dispatched=1 when toggled and shows multi-dispatch CTA', async () => {
+        const fetchMock = vi.fn(
+            async () =>
+                new Response(
+                    JSON.stringify({
+                        ...queuePage,
+                        service_requests: [
+                            { ...serviceRequest, dispatch_jobs_count: 2 },
+                        ],
+                    }),
+                    { status: 200 },
+                ),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+
+        renderIncoming();
+
+        await screen.findByText('JO-2026-0201');
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Include already dispatched',
+            }),
+        );
+
+        await vi.waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledWith(
+                expect.stringContaining('include_dispatched=1'),
+                expect.anything(),
+            );
+        });
+
+        fireEvent.click(screen.getByText('JO-2026-0201'));
+        expect(
+            screen.getByText('2 dispatches already created'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Create another dispatch' }),
+        ).toBeInTheDocument();
     });
 });

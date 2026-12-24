@@ -5,6 +5,7 @@ import type {
     AssetViewModel,
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
+    ProjectShiftViewModel,
 } from '@/types/workspace';
 import {
     datePayload,
@@ -979,6 +980,177 @@ export function ShiftForm({
                         disabled={command.busy}
                     >
                         Generate {data.days} shift dispatches
+                    </Button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+export function SwapAssetForm({
+    plan,
+    shift,
+    assets,
+    onClose,
+}: {
+    plan: ProjectPlanViewModel;
+    shift: ProjectShiftViewModel;
+    assets: AssetViewModel[];
+    onClose: () => void;
+}) {
+    const currentAssets = shift.assets ?? [];
+    const [oldAssetId, setOldAssetId] = useState<number>(
+        currentAssets[0]?.id ?? 0,
+    );
+    const [newAssetId, setNewAssetId] = useState<number>(0);
+    const [reason, setReason] = useState('');
+    const [reasonError, setReasonError] = useState<string | null>(null);
+    const oldAssetSelectId = useId();
+    const newAssetSelectId = useId();
+    const reasonInputId = useId();
+    const reasonErrorId = useId();
+    const reasonRef = useRef<HTMLTextAreaElement | null>(null);
+    const command = usePlanningMutation();
+
+    const replacementOptions = assets.filter(
+        (asset) => asset.id !== oldAssetId,
+    );
+
+    return (
+        <Dialog
+            title={`Swap unit on ${shift.reference}`}
+            description="Replace an assigned unit on this shift dispatch and record the reason in the audit trail."
+            onClose={onClose}
+        >
+            <form
+                noValidate
+                onSubmit={(event) => {
+                    event.preventDefault();
+
+                    if (command.busy || !oldAssetId || !newAssetId) {
+                        return;
+                    }
+
+                    const trimmedReason = reason.trim();
+
+                    if (trimmedReason === '') {
+                        setReasonError(
+                            'Enter a reason before swapping this unit.',
+                        );
+                        reasonRef.current?.focus();
+
+                        return;
+                    }
+
+                    setReasonError(null);
+                    command.send(
+                        `/operations/project-plans/${plan.id}/shifts/${shift.id}/swap-asset`,
+                        {
+                            version: plan.version,
+                            shift_version: shift.version,
+                            old_asset_id: oldAssetId,
+                            new_asset_id: newAssetId,
+                            reason: trimmedReason,
+                        },
+                        onClose,
+                    );
+                }}
+                className="space-y-4"
+            >
+                <div className="space-y-1.5">
+                    <Label htmlFor={oldAssetSelectId} required>
+                        Unit to replace
+                    </Label>
+                    <Select
+                        id={oldAssetSelectId}
+                        required
+                        value={oldAssetId || ''}
+                        onChange={(e) => {
+                            const nextOld = Number(e.target.value);
+                            setOldAssetId(nextOld);
+
+                            if (newAssetId === nextOld) {
+                                setNewAssetId(0);
+                            }
+                        }}
+                    >
+                        <option value="">Select current unit</option>
+                        {currentAssets.map((asset) => (
+                            <option key={asset.id} value={asset.id}>
+                                {asset.code} · {asset.name} ({asset.status})
+                            </option>
+                        ))}
+                    </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label htmlFor={newAssetSelectId} required>
+                        Replacement unit
+                    </Label>
+                    <Select
+                        id={newAssetSelectId}
+                        required
+                        value={newAssetId || ''}
+                        onChange={(e) => setNewAssetId(Number(e.target.value))}
+                    >
+                        <option value="">Select replacement unit</option>
+                        {replacementOptions.map((asset) => (
+                            <option key={asset.id} value={asset.id}>
+                                {asset.code} · {asset.name} (
+                                {asset.status.label})
+                            </option>
+                        ))}
+                    </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label htmlFor={reasonInputId} required>
+                        Swap reason
+                    </Label>
+                    <Textarea
+                        ref={reasonRef}
+                        id={reasonInputId}
+                        name="reason"
+                        rows={3}
+                        required
+                        maxLength={2000}
+                        value={reason}
+                        error={Boolean(reasonError)}
+                        aria-invalid={reasonError ? 'true' : undefined}
+                        aria-describedby={
+                            reasonError ? reasonErrorId : undefined
+                        }
+                        onChange={(e) => {
+                            setReason(e.target.value);
+
+                            if (reasonError) {
+                                setReasonError(null);
+                            }
+                        }}
+                        placeholder="State why this unit is being replaced…"
+                    />
+                    {reasonError && (
+                        <p
+                            id={reasonErrorId}
+                            role="alert"
+                            className="text-xs font-medium text-danger"
+                        >
+                            {reasonError}
+                        </p>
+                    )}
+                </div>
+
+                <Errors errors={command.errors} />
+                <div className="flex justify-end gap-2 border-t border-divider pt-4">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={command.busy || !oldAssetId || !newAssetId}
+                    >
+                        {command.busy ? 'Swapping…' : 'Swap unit'}
                     </Button>
                 </div>
             </form>

@@ -447,6 +447,43 @@ describe('ManagerToday HoS modal', () => {
             screen.queryByRole('list', { name: 'Also waiting' }),
         ).not.toBeInTheDocument();
     });
+
+    it('discloses partial fleet snapshot scope in empty state and ReadinessPanel when assetsTotal exceeds loaded assets', () => {
+        render(
+            <ManagerToday
+                assets={[
+                    {
+                        id: 99,
+                        code: 'CRN-99',
+                        name: '50T Tadano Crane',
+                        kind: 'crane',
+                        status: { value: 'available', label: 'Available' },
+                        blocking_work_orders_count: 0,
+                        is_dispatchable: true,
+                    } as AssetViewModel,
+                ]}
+                assetsTotal={75}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByText('Nothing needs you right now'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(/the first 1 of 75 fleet assets/i),
+        ).toBeInTheDocument();
+
+        const readiness = screen.getByRole('region', { name: 'Readiness' });
+        expect(readiness).toHaveTextContent(
+            'Showing 1 of 75 assets in this snapshot. Open Fleet for all units.',
+        );
+    });
 });
 
 afterEach(() => {

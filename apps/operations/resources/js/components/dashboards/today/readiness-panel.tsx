@@ -129,6 +129,12 @@ export function ReadinessPanel({
                 {readyTotal} of {fleet.loaded} ready now ·{' '}
                 {fleet.counts.available} free · {fleet.counts.on_job} on a job
             </p>
+            {fleet.partial && (
+                <p className="mt-1 text-xs text-muted tabular-nums" role="note">
+                    Showing {fleet.loaded} of {fleet.total} assets in this
+                    snapshot. Open Fleet for all units.
+                </p>
+            )}
             <div
                 role="meter"
                 aria-label="Fleet ready now"

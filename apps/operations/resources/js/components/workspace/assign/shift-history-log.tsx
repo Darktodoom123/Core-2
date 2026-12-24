@@ -1,9 +1,11 @@
 import { AlertTriangle, Clock, RefreshCw, ShieldAlert } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
-import { Button, InlineNotice } from '@/components/ui';
+import { Button, InlineNotice, Modal } from '@/components/ui';
 import { FleetEmptyState } from '@/components/workspace/fleet/fleet-detail-primitives';
 import { formatDurationMinutes } from '@/components/workspace/reports/job-report-export';
 import { useCursorFeed } from '@/hooks/use-cursor-feed';
+import { csrfHeaders } from '@/lib/csrf';
+import { localDateTimeToIso } from '@/lib/date-utils';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 
@@ -116,6 +118,103 @@ export function ShiftHistoryLog() {
         params,
         'Unable to load hours history. Try again.',
     );
+    const canForceClose = Boolean(feed.meta?.can_force_close);
+    const [forceClosingShift, setForceClosingShift] =
+        useState<ShiftHistoryRecord | null>(null);
+    const [forceCloseReason, setForceCloseReason] = useState('');
+    const [forceCloseEndedAt, setForceCloseEndedAt] = useState('');
+    const [forceCloseError, setForceCloseError] = useState<string | null>(null);
+    const [forceClosePending, setForceClosePending] = useState(false);
+
+    const closeForceCloseModal = () => {
+        if (forceClosePending) {
+            return;
+        }
+
+        setForceClosingShift(null);
+        setForceCloseReason('');
+        setForceCloseEndedAt('');
+        setForceCloseError(null);
+    };
+
+    const submitForceClose = async (
+        event: React.FormEvent<HTMLFormElement>,
+    ) => {
+        event.preventDefault();
+
+        if (!forceClosingShift || forceClosePending) {
+            return;
+        }
+
+        const trimmedReason = forceCloseReason.trim();
+
+        if (trimmedReason.length < 6) {
+            setForceCloseError('Enter a reason of at least 6 characters.');
+
+            return;
+        }
+
+        setForceClosePending(true);
+        setForceCloseError(null);
+
+        try {
+            const payload: { reason: string; ended_at?: string } = {
+                reason: trimmedReason,
+            };
+
+            if (forceCloseEndedAt.trim() !== '') {
+                payload.ended_at = localDateTimeToIso(forceCloseEndedAt);
+            }
+
+            const response = await fetch(
+                `/operations/hos-shifts/${forceClosingShift.id}/force-close`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
+                    },
+                    body: JSON.stringify(payload),
+                },
+            );
+            const body = (await response.json().catch(() => null)) as {
+                message?: string;
+                errors?: Record<string, string[] | string>;
+            } | null;
+
+            if (!response.ok) {
+                const firstFieldError = body?.errors
+                    ? Object.values(body.errors)
+                          .flatMap((entry) =>
+                              Array.isArray(entry) ? entry : [entry],
+                          )
+                          .find(Boolean)
+                    : null;
+                setForceCloseError(
+                    firstFieldError ??
+                        body?.message ??
+                        'Unable to force-close this shift. Try again.',
+                );
+
+                return;
+            }
+
+            setForceClosingShift(null);
+            setForceCloseReason('');
+            setForceCloseEndedAt('');
+            setForceCloseError(null);
+            feed.reload();
+        } catch {
+            setForceCloseError(
+                'Network error while force-closing this shift. Try again.',
+            );
+        } finally {
+            setForceClosePending(false);
+        }
+    };
 
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -275,7 +374,17 @@ export function ShiftHistoryLog() {
                         className="overflow-hidden rounded-xl border border-line"
                     >
                         {feed.records.map((shift) => (
-                            <ShiftRow key={shift.id} shift={shift} />
+                            <ShiftRow
+                                key={shift.id}
+                                shift={shift}
+                                canForceClose={canForceClose}
+                                onForceClose={() => {
+                                    setForceClosingShift(shift);
+                                    setForceCloseReason('');
+                                    setForceCloseEndedAt('');
+                                    setForceCloseError(null);
+                                }}
+                            />
                         ))}
                     </ul>
                 )
@@ -293,11 +402,122 @@ export function ShiftHistoryLog() {
                     </Button>
                 </div>
             )}
+
+            <Modal
+                open={forceClosingShift !== null}
+                onClose={closeForceCloseModal}
+                title={
+                    forceClosingShift
+                        ? `Force-close shift for ${forceClosingShift.operator.name ?? 'operator'}`
+                        : 'Force-close shift'
+                }
+                description="Closes this open shift without operator certification and records your reason in the audit trail."
+                size="sm"
+                closeOnBackdrop={!forceClosePending}
+                closeOnEscape={!forceClosePending}
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={forceClosePending}
+                            onClick={closeForceCloseModal}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={`${id}-force-close-form`}
+                            variant="danger"
+                            disabled={forceClosePending}
+                        >
+                            {forceClosePending
+                                ? 'Closing…'
+                                : 'Force close shift'}
+                        </Button>
+                    </div>
+                }
+            >
+                <form
+                    id={`${id}-force-close-form`}
+                    onSubmit={submitForceClose}
+                    noValidate
+                    className="space-y-3"
+                >
+                    {forceCloseError && (
+                        <p
+                            id={`${id}-force-close-error`}
+                            role="alert"
+                            className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                        >
+                            {forceCloseError}
+                        </p>
+                    )}
+                    <div>
+                        <label
+                            htmlFor={`${id}-force-close-reason`}
+                            className="block text-xs font-semibold text-ink"
+                        >
+                            Reason (required, min 6 characters)
+                        </label>
+                        <textarea
+                            id={`${id}-force-close-reason`}
+                            name="reason"
+                            required
+                            minLength={6}
+                            maxLength={500}
+                            rows={3}
+                            value={forceCloseReason}
+                            aria-invalid={forceCloseError ? 'true' : undefined}
+                            aria-describedby={
+                                forceCloseError
+                                    ? `${id}-force-close-error`
+                                    : undefined
+                            }
+                            onChange={(event) => {
+                                setForceCloseReason(event.target.value);
+
+                                if (forceCloseError) {
+                                    setForceCloseError(null);
+                                }
+                            }}
+                            placeholder="Explain why this shift is being closed by the office…"
+                            className="mt-1 w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        />
+                    </div>
+                    <div>
+                        <label
+                            htmlFor={`${id}-force-close-ended-at`}
+                            className="block text-xs font-semibold text-ink"
+                        >
+                            End time (optional, defaults to now)
+                        </label>
+                        <input
+                            id={`${id}-force-close-ended-at`}
+                            name="ended_at"
+                            type="datetime-local"
+                            value={forceCloseEndedAt}
+                            onChange={(event) =>
+                                setForceCloseEndedAt(event.target.value)
+                            }
+                            className="mt-1 min-h-11 w-full rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                        />
+                    </div>
+                </form>
+            </Modal>
         </section>
     );
 }
 
-function ShiftRow({ shift }: { shift: ShiftHistoryRecord }) {
+function ShiftRow({
+    shift,
+    canForceClose,
+    onForceClose,
+}: {
+    shift: ShiftHistoryRecord;
+    canForceClose: boolean;
+    onForceClose: () => void;
+}) {
     const percent = Math.min(
         100,
         Math.round((shift.counted_minutes / CAP_MINUTES) * 100),
@@ -374,7 +594,19 @@ function ShiftRow({ shift }: { shift: ShiftHistoryRecord }) {
                             Certified {formatDateTime(shift.certified_at, '')}
                         </span>
                     ) : shift.is_open ? (
-                        <span>Not yet certified</span>
+                        <span className="inline-flex flex-col items-end gap-1">
+                            <span>Not yet certified</span>
+                            {canForceClose && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={onForceClose}
+                                >
+                                    Force close…
+                                </Button>
+                            )}
+                        </span>
                     ) : (
                         <span className="font-semibold text-warning-strong">
                             Not certified

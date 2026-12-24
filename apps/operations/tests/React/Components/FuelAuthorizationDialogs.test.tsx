@@ -928,4 +928,112 @@ describe('RecordProxyFuelLogDialog', () => {
         fireEvent.change(qtyInput, { target: { value: '120' } });
         expect(qtyInput).toHaveAttribute('aria-invalid', 'false');
     });
+
+    it('submits optional dispensed_at as ISO-8601 when filled, omits it when blank, and focuses inline server dispensed_at errors', () => {
+        const onSubmit = vi.fn();
+        const { rerender } = render(
+            <RecordProxyFuelLogDialog
+                open
+                request={verifiedPetronRequest}
+                busy={false}
+                onClose={vi.fn()}
+                onSubmit={onSubmit}
+            />,
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Record refuel (office proxy)',
+        });
+        const dispensedAtInput = within(dialog).getByLabelText(/Dispensed at/i);
+        expect(dispensedAtInput).toHaveAttribute('type', 'datetime-local');
+        expect(dispensedAtInput).toHaveAttribute('name', 'dispensed_at');
+        expect(dispensedAtInput).toHaveAttribute('aria-invalid', 'false');
+
+        // Persistent hint sits above the input so native pickers do not cover it.
+        const hintId = dispensedAtInput.getAttribute('aria-describedby');
+        expect(hintId).toBeTruthy();
+        const hintEl = document.getElementById(hintId!);
+        expect(hintEl).not.toBeNull();
+        expect(hintEl).toHaveTextContent(/Petron PO expiry/i);
+        expect(
+            Boolean(
+                hintEl!.compareDocumentPosition(dispensedAtInput) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+        ).toBe(true);
+
+        const localPumpTime = '2026-12-02T10:30';
+        const expectedIso = new Date(localPumpTime).toISOString();
+
+        fireEvent.change(within(dialog).getByLabelText(/Proxy reason/i), {
+            target: { value: 'Logged after shift from charge slip' },
+        });
+        fireEvent.change(
+            within(dialog).getByLabelText(/Actual quantity \(L\)/i),
+            { target: { value: '200' } },
+        );
+        fireEvent.change(dispensedAtInput, {
+            target: { value: localPumpTime },
+        });
+        fireEvent.change(within(dialog).getByLabelText(/No receipt reason/i), {
+            target: { value: 'receipt_lost' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Record fuel log' }),
+        );
+
+        expect(onSubmit).toHaveBeenCalledWith({
+            proxy_reason: 'Logged after shift from charge slip',
+            quantity_litres: '200',
+            fuel_station: 'Petron C-5 Diego Silang / Taguig',
+            dispensed_at: expectedIso,
+            no_receipt_reason: 'receipt_lost',
+        });
+
+        // Clearing dispensed_at omits the field from payload
+        onSubmit.mockClear();
+        fireEvent.change(dispensedAtInput, { target: { value: '' } });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Record fuel log' }),
+        );
+
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('dispensed_at');
+
+        // Server 422 dispensed_at error renders inline, links via aria-describedby, receives focus, and clears on edit
+        rerender(
+            <RecordProxyFuelLogDialog
+                open
+                request={verifiedPetronRequest}
+                busy={false}
+                serverErrors={{
+                    dispensed_at:
+                        'Dispensed time is after the Petron PO expiry window.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={onSubmit}
+            />,
+        );
+
+        const updatedDialog = screen.getByRole('dialog', {
+            name: 'Record refuel (office proxy)',
+        });
+        const updatedInput =
+            within(updatedDialog).getByLabelText(/Dispensed at/i);
+        expect(updatedInput).toHaveAttribute('aria-invalid', 'true');
+        expect(updatedInput).toHaveFocus();
+        const alert = within(updatedDialog).getByRole('alert');
+        expect(alert).toHaveTextContent(
+            'Dispensed time is after the Petron PO expiry window.',
+        );
+        expect(updatedInput.getAttribute('aria-describedby')).toContain(
+            alert.id,
+        );
+
+        fireEvent.change(updatedInput, {
+            target: { value: '2026-12-01T09:15' },
+        });
+        expect(updatedInput).toHaveAttribute('aria-invalid', 'false');
+        expect(within(updatedDialog).queryByRole('alert')).toBeNull();
+    });
 });

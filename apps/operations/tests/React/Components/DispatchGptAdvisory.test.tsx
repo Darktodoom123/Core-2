@@ -122,6 +122,30 @@ beforeEach(() => {
 });
 
 describe('dispatch GPT advisory', () => {
+    it.each([
+        'dispatched',
+        'accepted',
+        'en_route',
+        'arrived',
+        'working',
+    ] as const)(
+        'offers no default suggestion once the dispatch is %s',
+        (status) => {
+            const { container } = render(
+                <DispatchGptAdvisory
+                    job={{
+                        ...job(10),
+                        status: { value: status, label: status },
+                    }}
+                    capabilities={capabilities()}
+                    recommendations={[recommendation()]}
+                />,
+            );
+
+            expect(container).toBeEmptyDOMElement();
+        },
+    );
+
     it('requires a fresh suggestion when a legacy recommendation has no job version', () => {
         render(
             <DispatchGptAdvisory
@@ -133,7 +157,7 @@ describe('dispatch GPT advisory', () => {
 
         expect(screen.getByText('Refresh before applying')).toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: 'Review details' }),
+            screen.queryByRole('button', { name: /Review & apply/i }),
         ).not.toBeInTheDocument();
     });
 
@@ -289,7 +313,15 @@ describe('dispatch GPT advisory', () => {
             screen.getByRole('link', {
                 name: 'Review Sam Cruz for crane operator',
             }),
-        ).toHaveClass('min-h-11');
+        ).toHaveClass('min-h-11', 'text-brand-link');
+        expect(
+            screen.getByRole('link', {
+                name: 'Review Sam Cruz for crane operator',
+            }),
+        ).toHaveAttribute(
+            'href',
+            expect.stringMatching(/#assignment-summary$/),
+        );
     });
 
     it('sends project shifts to Fill coverage without requesting AI', () => {
@@ -309,7 +341,13 @@ describe('dispatch GPT advisory', () => {
         );
         expect(
             screen.getByRole('link', { name: 'Fill coverage' }),
-        ).toHaveAttribute('href', expect.stringContaining('project=3'));
+        ).toHaveAttribute(
+            'href',
+            '/?view=assign&project=3&assign_tab=coverage',
+        );
+        expect(screen.getByRole('link', { name: 'Fill coverage' })).toHaveClass(
+            'min-h-11',
+        );
         expect(
             screen.queryByRole('button', { name: 'Check blockers' }),
         ).not.toBeInTheDocument();
@@ -385,8 +423,8 @@ describe('dispatch GPT advisory', () => {
                 />,
             );
 
-            act(() => vi.advanceTimersByTime(3500 * 26));
-            expect(router.reload).toHaveBeenCalledTimes(25);
+            act(() => vi.advanceTimersByTime(3500 * 18));
+            expect(router.reload).toHaveBeenCalledTimes(17);
             expect(
                 screen.getByText(/Automatic status checks paused\./),
             ).toBeInTheDocument();
@@ -394,7 +432,7 @@ describe('dispatch GPT advisory', () => {
             fireEvent.click(
                 screen.getByRole('button', { name: 'Check status' }),
             );
-            expect(router.reload).toHaveBeenCalledTimes(26);
+            expect(router.reload).toHaveBeenCalledTimes(18);
             expect(router.post).not.toHaveBeenCalled();
         } finally {
             vi.useRealTimers();
@@ -522,13 +560,8 @@ describe('dispatch GPT advisory', () => {
         const firstRecommendation = recommendation({
             id: 1,
             subject_id: 10,
-            proposed_personnel: [
-                {
-                    user_id: 2,
-                    name: 'First job operator',
-                    assignment_type: 'crane_operator',
-                },
-            ],
+            proposed_personnel: [],
+            proposed_assets: [],
         });
         const secondRecommendation = recommendation({
             id: 2,
@@ -550,7 +583,9 @@ describe('dispatch GPT advisory', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Review advisory' }),
+        );
         expect(screen.getByRole('dialog')).toBeInTheDocument();
 
         rerender(
@@ -577,27 +612,22 @@ describe('dispatch GPT advisory', () => {
                     recommendation({
                         id: 1,
                         subject_id: 10,
-                        proposed_personnel: [
-                            {
-                                user_id: 2,
-                                name: 'Qualified operator',
-                                assignment_type: 'crane_operator',
-                            },
-                        ],
+                        proposed_personnel: [],
+                        proposed_assets: [],
                     }),
                 ]}
             />,
         );
 
         const trigger = screen.getByRole('button', {
-            name: 'Review details',
+            name: 'Review advisory',
         });
         trigger.focus();
         fireEvent.click(trigger);
 
         const dialog = screen.getByRole('dialog');
         const confirm = screen.getByRole('button', {
-            name: 'Confirm & Apply 1 crew',
+            name: 'Acknowledge advisory',
         });
         await waitFor(() =>
             expect(
@@ -717,13 +747,8 @@ describe('dispatch GPT advisory', () => {
         }
     });
 
-    it('requires confirmation before applying a clean recommendation', () => {
-        vi.mocked(router.post).mockImplementationOnce(
-            (_url, _data, options) => {
-                options?.onSuccess?.({} as never);
-                options?.onFinish?.({} as never);
-            },
-        );
+    it('opens the normal picker for a clean recommendation without calling /accept directly', () => {
+        vi.mocked(router.visit).mockReset();
 
         const cleanRec = recommendation({
             id: 1,
@@ -750,31 +775,18 @@ describe('dispatch GPT advisory', () => {
             name: 'Review & apply 1 crew',
         });
         fireEvent.click(reviewButton);
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-        expect(router.post).not.toHaveBeenCalled();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Confirm & Apply 1 crew' }),
-        );
-
-        expect(router.post).toHaveBeenCalledWith(
-            '/operations/gpt-recommendations/1/accept',
-            {
-                selected_personnel_ids: [2],
-                selected_asset_ids: [],
-            },
-            expect.objectContaining({ onSuccess: expect.any(Function) }),
-        );
 
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(router.post).not.toHaveBeenCalled();
+        expect(router.visit).toHaveBeenCalledWith(
+            expect.stringMatching(
+                /^\/operations\/dispatch-jobs\/10\?advice_id=1&advice_personnel%5B%5D=2.*#assignment-summary$/,
+            ),
+        );
     });
 
-    it('supports modular resource selection on card before applying in-place', () => {
-        vi.mocked(router.post).mockImplementationOnce(
-            (_url, _data, options) => {
-                options?.onSuccess?.({} as never);
-                options?.onFinish?.({} as never);
-            },
-        );
+    it('passes modular card selections into the picker URL without posting to /accept', () => {
+        vi.mocked(router.visit).mockReset();
 
         const multiRec = recommendation({
             id: 1,
@@ -821,52 +833,36 @@ describe('dispatch GPT advisory', () => {
             }),
         ).toBeInTheDocument();
 
-        // Deselect the driver and the prime mover
-        const driverCheckbox = screen.getByRole('checkbox', {
-            name: 'Select Support Driver',
-        });
-        const primeMoverCheckbox = screen.getByRole('checkbox', {
-            name: 'Select PM-01 · Prime Mover',
-        });
-
-        fireEvent.click(driverCheckbox);
-        fireEvent.click(primeMoverCheckbox);
-
-        const applyButton = screen.getByRole('button', {
-            name: 'Review & apply 1 crew & 1 asset',
-        });
-        fireEvent.click(applyButton);
-
-        const confirmation = screen.getByRole('dialog');
-        expect(confirmation).toBeInTheDocument();
-        expect(
-            within(confirmation).getByRole('checkbox', {
-                name: 'Select Lead Operator',
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: 'Select Support Driver' }),
+        );
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Select PM-01 · Prime Mover',
             }),
-        ).toBeChecked();
-        expect(
-            within(confirmation).getByRole('checkbox', {
-                name: 'Select Support Driver',
-            }),
-        ).not.toBeChecked();
+        );
+
         fireEvent.click(
             screen.getByRole('button', {
-                name: 'Confirm & Apply 1 crew & 1 asset',
+                name: 'Review & apply 1 crew & 1 asset',
             }),
         );
 
-        expect(router.post).toHaveBeenCalledWith(
-            '/operations/gpt-recommendations/1/accept',
-            {
-                selected_personnel_ids: [2],
-                selected_asset_ids: [4],
-            },
-            expect.objectContaining({ onSuccess: expect.any(Function) }),
-        );
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(router.post).not.toHaveBeenCalled();
+
+        const visitedUrl = String(vi.mocked(router.visit).mock.calls[0]?.[0]);
+        const parsed = new URL(visitedUrl, 'http://localhost');
+        expect(parsed.searchParams.get('advice_id')).toBe('1');
+        expect(parsed.searchParams.getAll('advice_personnel[]')).toEqual(['2']);
+        expect(parsed.searchParams.getAll('advice_assets[]')).toEqual(['4']);
+        expect(parsed.searchParams.getAll('advice_none[]')).toEqual([]);
+        expect(parsed.hash).toBe('#assignment-summary');
     });
 
-    it('opens review modal with constraints when recommendation has conflicts', () => {
+    it('opens the normal assignment picker when recommendation has conflicts', () => {
+        vi.mocked(router.visit).mockReset();
+
         const conflictedRec = recommendation({
             id: 1,
             proposed_personnel: [
@@ -892,7 +888,6 @@ describe('dispatch GPT advisory', () => {
             />,
         );
 
-        // Direct in-place Smart Apply should not be shown for conflicted proposals
         expect(
             screen.queryByRole('button', { name: /Apply 1 crew/ }),
         ).not.toBeInTheDocument();
@@ -901,28 +896,23 @@ describe('dispatch GPT advisory', () => {
             name: 'Review suggested assignments',
         });
         expect(reviewConflictsButton).toBeInTheDocument();
+        expect(
+            screen.getByText('Operator shift limit exceeded on this date'),
+        ).toBeInTheDocument();
 
         fireEvent.click(reviewConflictsButton);
 
-        // Does not immediately submit
         expect(router.post).not.toHaveBeenCalled();
-
-        // Modal dialog is opened showing constraints
-        const dialog = screen.getByRole('dialog');
-        expect(dialog).toBeInTheDocument();
-        expect(
-            within(dialog).getByText(
-                'Review these constraints before confirming',
+        expect(router.visit).toHaveBeenCalledWith(
+            expect.stringMatching(
+                /^\/operations\/dispatch-jobs\/10\?advice_id=1&advice_personnel%5B%5D=2.*#assignment-summary$/,
             ),
-        ).toBeInTheDocument();
-        expect(
-            within(dialog).getByText(
-                'Operator shift limit exceeded on this date',
-            ),
-        ).toBeInTheDocument();
+        );
     });
 
-    it('names the crane still required when saving a partial AI suggestion', () => {
+    it('routes partial AI suggestions into the normal assignment picker instead of saving inline', () => {
+        vi.mocked(router.visit).mockReset();
+
         render(
             <DispatchGptAdvisory
                 job={{
@@ -947,108 +937,132 @@ describe('dispatch GPT advisory', () => {
                 name: 'Review suggested assignments',
             }),
         );
-        const dialog = screen.getByRole('dialog');
-        expect(
-            within(dialog).getByText('Review partial assignment'),
-        ).toBeInTheDocument();
-        expect(within(dialog).getByText('1 crane')).toBeInTheDocument();
-        expect(
-            within(dialog).getByText(
-                /does not make the dispatch ready to activate/i,
-            ),
-        ).toBeInTheDocument();
-        expect(
-            within(dialog).getByRole('button', {
-                name: 'Save 1 crew; 1 crane still required',
-            }),
-        ).toBeEnabled();
-        expect(
-            within(dialog).getByRole('link', {
-                name: 'Find remaining resources manually',
-            }),
-        ).toHaveAttribute(
-            'href',
-            expect.stringContaining('/operations/dispatch-jobs/10'),
-        );
+
         expect(router.post).not.toHaveBeenCalled();
+        expect(router.visit).toHaveBeenCalledWith(
+            expect.stringMatching(
+                /^\/operations\/dispatch-jobs\/10\?advice_id=1&advice_personnel%5B%5D=2.*#assignment-summary$/,
+            ),
+        );
     });
 
-    it('updates remaining requirements when the manager changes the review selection', () => {
+    it('shows Check status instead of Retry check after 25s when pending recommendation is not retryable', () => {
+        vi.useFakeTimers();
+
+        try {
+            const { rerender } = render(
+                <DispatchGptAdvisory
+                    job={job(10)}
+                    capabilities={capabilities({
+                        retry_gpt_recommendation: true,
+                    })}
+                    recommendations={[
+                        recommendation({
+                            id: 55,
+                            status: 'processing',
+                            is_retryable: false,
+                        }),
+                    ]}
+                />,
+            );
+
+            act(() => {
+                vi.advanceTimersByTime(26_000);
+            });
+
+            expect(
+                screen.getByText('Taking longer than expected'),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Retry check' }),
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Check status' }),
+            );
+            expect(router.reload).toHaveBeenCalledWith({
+                only: ['gptRecommendations'],
+            });
+
+            rerender(
+                <DispatchGptAdvisory
+                    job={job(10)}
+                    capabilities={capabilities({
+                        retry_gpt_recommendation: true,
+                    })}
+                    recommendations={[
+                        recommendation({
+                            id: 55,
+                            status: 'processing',
+                            is_retryable: true,
+                        }),
+                    ]}
+                />,
+            );
+
+            expect(
+                screen.getByRole('button', { name: 'Retry check' }),
+            ).toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('shows Retry check in DispatchBlockerAdvisory when a stuck pending recommendation is retryable', () => {
         render(
             <DispatchGptAdvisory
-                job={{
-                    ...job(10),
-                    resource_requirements: {
-                        personnel: { crane_operator: 1 },
-                        assets: { crane: 1 },
-                    },
-                }}
-                capabilities={capabilities()}
+                job={job(10)}
+                capabilities={capabilities({
+                    blocker_resolution_enabled: true,
+                    retry_gpt_recommendation: true,
+                })}
                 recommendations={[
                     recommendation({
-                        proposed_assets: [
-                            {
-                                operational_asset_id: 4,
-                                name: '220T Crane',
-                                asset_code: 'CR-220',
-                                assignment_type: 'crane',
-                            },
-                        ],
-                        conflicts: [
-                            { reason: 'Check crane capacity before dispatch.' },
-                        ],
+                        id: 77,
+                        purpose: 'dispatch_blocker_resolution',
+                        status: 'processing',
+                        is_retryable: true,
+                        retry_url: '/operations/gpt-recommendations/77/retry',
                     }),
                 ]}
             />,
         );
 
-        fireEvent.click(
-            screen.getByRole('button', {
-                name: 'Review suggested assignments',
+        const retryButton = screen.getByRole('button', { name: 'Retry check' });
+        expect(retryButton).toHaveClass('min-h-11');
+        fireEvent.click(retryButton);
+
+        expect(router.post).toHaveBeenCalledWith(
+            '/operations/gpt-recommendations/77/retry',
+            {},
+            expect.objectContaining({
+                preserveScroll: true,
+                only: ['gptRecommendations', 'errors', 'flash'],
             }),
         );
-        const dialog = screen.getByRole('dialog');
-        expect(
-            within(dialog).getByText('Review crew & equipment'),
-        ).toBeInTheDocument();
-        fireEvent.click(
-            within(dialog).getByRole('checkbox', {
-                name: 'Select CR-220 · 220T Crane',
-            }),
-        );
-        expect(
-            within(dialog).getByText('Review partial assignment'),
-        ).toBeInTheDocument();
-        expect(within(dialog).getByText('1 crane')).toBeInTheDocument();
-        expect(
-            within(dialog).getByRole('button', {
-                name: 'Save 1 crew; 1 crane still required',
-            }),
-        ).toBeEnabled();
-        expect(router.post).not.toHaveBeenCalled();
     });
 
-    it('passes card selections into modal and submits updated modular selections', async () => {
-        vi.mocked(router.post).mockImplementationOnce(
-            (_url, _data, options) => {
-                options?.onSuccess?.({} as never);
-                options?.onFinish?.({} as never);
-            },
-        );
+    it('opens the normal assignment picker prefilled with selected suggestion resources instead of an inline save modal (D1)', () => {
+        vi.mocked(router.visit).mockReset();
 
         const multiRec = recommendation({
-            id: 1,
+            id: 42,
             proposed_personnel: [
                 {
                     user_id: 2,
                     name: 'Lead Operator',
                     assignment_type: 'crane_operator',
                 },
+                {
+                    user_id: 3,
+                    name: 'Support Driver',
+                    assignment_type: 'driver',
+                },
             ],
             proposed_assets: [
                 {
                     operational_asset_id: 4,
-                    name: '220T Crane',
+                    name: '220T Mobile Crane',
                     asset_code: 'CR-220',
                     assignment_type: 'crane',
                 },
@@ -1064,35 +1078,66 @@ describe('dispatch GPT advisory', () => {
             />,
         );
 
-        // Open details modal
-        fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
-        const dialog = screen.getByRole('dialog');
-        expect(dialog).toBeInTheDocument();
-
-        // Inside modal, uncheck the asset
-        const assetCheckbox = within(dialog).getByRole('checkbox', {
-            name: 'Select CR-220 · 220T Crane',
-        });
-        expect(assetCheckbox).toBeChecked();
-        fireEvent.click(assetCheckbox);
-        expect(assetCheckbox).not.toBeChecked();
-
-        const confirmButton = within(dialog).getByRole('button', {
-            name: 'Confirm & Apply 1 crew',
-        });
-        fireEvent.click(confirmButton);
-
-        expect(router.post).toHaveBeenCalledWith(
-            '/operations/gpt-recommendations/1/accept',
-            {
-                selected_personnel_ids: [2],
-                selected_asset_ids: [],
-            },
-            expect.anything(),
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: 'Select Support Driver' }),
+        );
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Select CR-220 · 220T Mobile Crane',
+            }),
         );
 
-        await waitFor(() => {
-            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Review & apply 1 crew' }),
+        );
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(router.post).not.toHaveBeenCalled();
+        expect(router.visit).toHaveBeenCalledTimes(1);
+
+        const visitedUrl = String(vi.mocked(router.visit).mock.calls[0]?.[0]);
+        const parsed = new URL(visitedUrl, 'http://localhost');
+        expect(parsed.pathname).toBe('/operations/dispatch-jobs/10');
+        expect(parsed.hash).toBe('#assignment-summary');
+        expect(parsed.searchParams.get('advice_id')).toBe('42');
+        expect(parsed.searchParams.get('option_id')).toBeNull();
+        expect(parsed.searchParams.getAll('advice_personnel[]')).toEqual(['2']);
+        expect(parsed.searchParams.getAll('advice_assets[]')).toEqual([]);
+        expect(parsed.searchParams.getAll('advice_none[]')).toEqual(['assets']);
+    });
+
+    it('sends expected_version only when acknowledging an advisory with no proposed resources (D1)', () => {
+        const emptyRec = recommendation({
+            id: 43,
+            recommendation: { job_version: 5 },
+            proposed_personnel: [],
+            proposed_assets: [],
+            conflicts: [],
         });
+
+        render(
+            <DispatchGptAdvisory
+                job={{ ...job(10), version: 5 }}
+                capabilities={capabilities()}
+                recommendations={[emptyRec]}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Review advisory' }),
+        );
+
+        const dialog = screen.getByRole('dialog');
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: /Acknowledge advisory|Confirm/i,
+            }),
+        );
+
+        expect(router.post).toHaveBeenCalledWith(
+            '/operations/gpt-recommendations/43/accept',
+            { expected_version: 5 },
+            expect.objectContaining({ onSuccess: expect.any(Function) }),
+        );
     });
 });

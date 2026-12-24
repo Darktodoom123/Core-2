@@ -102,6 +102,10 @@ export function ExportsSurface({
 }) {
     const [showExportModal, setShowExportModal] = useState(false);
     const [retryingId, setRetryingId] = useState<string | null>(null);
+    const [requestingAgainId, setRequestingAgainId] = useState<string | null>(
+        null,
+    );
+    const [actionError, setActionError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
 
     const stats = useMemo(() => {
@@ -137,13 +141,52 @@ export function ExportsSurface({
     }
 
     const handleRetry = (exp: ReportExportViewModel) => {
+        if (!exp.can_retry || !exp.retry_url) {
+            return;
+        }
+
         setRetryingId(exp.id);
+        setActionError(null);
         router.post(
             exp.retry_url,
             {},
             {
                 preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors).find(Boolean);
+                    setActionError(
+                        typeof first === 'string'
+                            ? first
+                            : 'Could not retry this export.',
+                    );
+                },
                 onFinish: () => setRetryingId(null),
+            },
+        );
+    };
+
+    const handleRequestAgain = (exp: ReportExportViewModel) => {
+        setRequestingAgainId(exp.id);
+        setActionError(null);
+        const filters = exp.filters ?? {};
+        router.post(
+            '/operations/reports/exports',
+            {
+                export_type: exp.export_type.value,
+                format: exp.format.toLowerCase(),
+                ...filters,
+            },
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors).find(Boolean);
+                    setActionError(
+                        typeof first === 'string'
+                            ? first
+                            : 'Could not queue a fresh export.',
+                    );
+                },
+                onFinish: () => setRequestingAgainId(null),
             },
         );
     };
@@ -217,6 +260,15 @@ export function ExportsSurface({
                         </div>
                     </div>
 
+                    {actionError && (
+                        <p
+                            role="alert"
+                            className="border-b border-danger/30 bg-danger-soft px-5 py-2.5 text-xs font-medium text-danger-strong"
+                        >
+                            {actionError}
+                        </p>
+                    )}
+
                     {exports.length === 0 ? (
                         <EmptyState
                             compact
@@ -235,6 +287,12 @@ export function ExportsSurface({
                                     'processing',
                                 ].includes(exp.status.value);
                                 const isRetrying = retryingId === exp.id;
+                                const isRequestingAgain =
+                                    requestingAgainId === exp.id;
+                                const canRetry = Boolean(
+                                    exp.can_retry && exp.retry_url,
+                                );
+                                const rowLabel = `${exp.export_type.label} ${exp.format}`;
 
                                 return (
                                     <li
@@ -336,6 +394,7 @@ export function ExportsSurface({
                                                 <a
                                                     href={exp.download_url}
                                                     download
+                                                    aria-label={`Download ${rowLabel}`}
                                                     className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-control bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                 >
                                                     <Download
@@ -353,12 +412,12 @@ export function ExportsSurface({
                                                 </span>
                                             ) : null}
 
-                                            {(exp.status.value === 'failed' ||
-                                                exp.is_expired) && (
+                                            {canRetry && (
                                                 <Button
                                                     type="button"
                                                     size="sm"
                                                     variant="secondary"
+                                                    aria-label={`Retry ${rowLabel}`}
                                                     onClick={() =>
                                                         handleRetry(exp)
                                                     }
@@ -375,6 +434,27 @@ export function ExportsSurface({
                                                     {isRetrying
                                                         ? 'Retrying…'
                                                         : 'Retry'}
+                                                </Button>
+                                            )}
+
+                                            {exp.is_expired && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    aria-label={`Request again ${rowLabel}`}
+                                                    onClick={() =>
+                                                        handleRequestAgain(exp)
+                                                    }
+                                                    disabled={isRequestingAgain}
+                                                >
+                                                    <DownloadCloud
+                                                        className="h-3.5 w-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    {isRequestingAgain
+                                                        ? 'Queuing…'
+                                                        : 'Request again'}
                                                 </Button>
                                             )}
                                         </div>
@@ -436,7 +516,19 @@ export function ExportsSurface({
             )}
 
             {showExportModal && (
-                <RequestExportForm onDone={() => setShowExportModal(false)} />
+                <RequestExportForm
+                    showSystemAudit={Boolean(capabilities.view_audit)}
+                    onDone={() => setShowExportModal(false)}
+                />
+            )}
+
+            {actionError && (
+                <p
+                    role="alert"
+                    className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs font-medium text-danger-strong"
+                >
+                    {actionError}
+                </p>
             )}
 
             {exports.length === 0 ? (
@@ -486,6 +578,12 @@ export function ExportsSurface({
                                     'processing',
                                 ].includes(exp.status.value);
                                 const isRetrying = retryingId === exp.id;
+                                const isRequestingAgain =
+                                    requestingAgainId === exp.id;
+                                const canRetry = Boolean(
+                                    exp.can_retry && exp.retry_url,
+                                );
+                                const rowLabel = `${exp.export_type.label} ${exp.format}`;
 
                                 return (
                                     <TableRow key={exp.id}>
@@ -557,7 +655,8 @@ export function ExportsSurface({
                                                     <a
                                                         href={exp.download_url}
                                                         download
-                                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border-control bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-subtle"
+                                                        aria-label={`Download ${rowLabel}`}
+                                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border-control bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                     >
                                                         <Download className="h-3.5 w-3.5" />
                                                         Download
@@ -572,16 +671,15 @@ export function ExportsSurface({
                                                     </span>
                                                 ) : null}
 
-                                                {(exp.status.value ===
-                                                    'failed' ||
-                                                    exp.is_expired) && (
+                                                {canRetry && (
                                                     <button
                                                         type="button"
+                                                        aria-label={`Retry ${rowLabel}`}
                                                         onClick={() =>
                                                             handleRetry(exp)
                                                         }
                                                         disabled={isRetrying}
-                                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border-control px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-subtle disabled:opacity-60"
+                                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border-control px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-60"
                                                     >
                                                         <RefreshCw
                                                             className={cn(
@@ -593,6 +691,27 @@ export function ExportsSurface({
                                                         {isRetrying
                                                             ? 'Retrying…'
                                                             : 'Retry'}
+                                                    </button>
+                                                )}
+
+                                                {exp.is_expired && (
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Request again ${rowLabel}`}
+                                                        onClick={() =>
+                                                            handleRequestAgain(
+                                                                exp,
+                                                            )
+                                                        }
+                                                        disabled={
+                                                            isRequestingAgain
+                                                        }
+                                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border-control px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-60"
+                                                    >
+                                                        <DownloadCloud className="h-3.5 w-3.5" />
+                                                        {isRequestingAgain
+                                                            ? 'Queuing…'
+                                                            : 'Request again'}
                                                     </button>
                                                 )}
                                             </div>
@@ -914,7 +1033,13 @@ function GenerateExportCard({ showSystemAudit }: { showSystemAudit: boolean }) {
     );
 }
 
-function RequestExportForm({ onDone }: { onDone: () => void }) {
+function RequestExportForm({
+    showSystemAudit,
+    onDone,
+}: {
+    showSystemAudit: boolean;
+    onDone: () => void;
+}) {
     const form = useForm({
         export_type: 'job_reports',
         format: 'csv',
@@ -986,7 +1111,11 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                             <option value="location_audit">
                                 Location Audit
                             </option>
-                            <option value="system_audit">System audit</option>
+                            {showSystemAudit && (
+                                <option value="system_audit">
+                                    System audit
+                                </option>
+                            )}
                             <option value="daily_accomplishment">
                                 Daily Accomplishment Report (DAR)
                             </option>

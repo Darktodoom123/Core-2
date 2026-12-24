@@ -429,7 +429,7 @@ describe('iframe attachment preview guards', () => {
         expect(iframe).not.toBeNull();
         expect(iframe).toHaveAttribute(
             'src',
-            '/operations/attachments/901/download',
+            '/operations/attachments/901/download?inline=1',
         );
         expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
     });
@@ -489,7 +489,7 @@ describe('iframe attachment preview guards', () => {
         expect(iframe).not.toBeNull();
         expect(iframe).toHaveAttribute(
             'src',
-            '/operations/attachments/55/download',
+            '/operations/attachments/55/download?inline=1',
         );
         expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
 

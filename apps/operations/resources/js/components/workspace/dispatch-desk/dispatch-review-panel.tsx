@@ -6,6 +6,10 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { formatWorkWindow } from '@/lib/formatters';
+import {
+    acceptsNewAssignments,
+    isAdviceExpiredOrStale,
+} from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
 import type {
     DispatchJobViewModel,
@@ -21,6 +25,7 @@ import {
 
 function adviceHint(
     advice: GptRecommendationViewModel | undefined,
+    jobVersion: number,
     now: number,
     blockerResolution: boolean,
 ): string | null {
@@ -36,17 +41,19 @@ function adviceHint(
         return 'Check unavailable';
     }
 
+    if (advice.status === 'rejected') {
+        return 'Suggestion declined';
+    }
+
+    if (advice.status === 'expired' || advice.status === 'stale') {
+        return 'Refresh needed';
+    }
+
     if (advice.status !== 'pending_review') {
         return null;
     }
 
-    const expired =
-        advice.is_expired ||
-        (advice.expires_at !== null &&
-            advice.expires_at !== undefined &&
-            Date.parse(advice.expires_at) <= now);
-
-    if (expired || advice.is_stale) {
+    if (isAdviceExpiredOrStale(advice, jobVersion, now)) {
         return 'Refresh needed';
     }
 
@@ -66,17 +73,18 @@ function useAdviceClock(advice: GptRecommendationViewModel | undefined) {
 
         const expiresAt = Date.parse(advice.expires_at);
 
-        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        if (!Number.isFinite(expiresAt)) {
             return;
         }
 
-        const timer = window.setTimeout(
-            () => setNow(Date.now()),
-            expiresAt - Date.now() + 1,
-        );
+        const remainingMs = expiresAt - Date.now();
+        const delayMs =
+            remainingMs <= 0 ? 0 : Math.min(remainingMs + 1, 2_147_483_647);
+
+        const timer = window.setTimeout(() => setNow(Date.now()), delayMs);
 
         return () => window.clearTimeout(timer);
-    }, [advice?.expires_at, advice?.status]);
+    }, [advice?.id, advice?.expires_at, advice?.status]);
 
     return now;
 }
@@ -179,12 +187,24 @@ export function DispatchReviewPanel({
 
     const group = jobGroup(job);
     const terminal = group === 'history';
+    // Default suggestions stop at activation; blocker advice can still replace a resource (FR-AI-001/003).
+    const showAdvice = capabilities.blocker_resolution_enabled
+        ? !terminal
+        : acceptsNewAssignments(job);
     const href = dispatchDetailUrl(job, returnTo);
     const pageHref = href.replace(/#.*$/, '');
     const step = deskNextStep(job, conflicts);
     const adviceOpen = adviceOpenFor === job.id;
+    const adviceStaleOrExpired = isAdviceExpiredOrStale(
+        latestAdvice,
+        job.version,
+        now,
+    );
+    const adviceReady =
+        latestAdvice?.status === 'pending_review' && !adviceStaleOrExpired;
     const hint = adviceHint(
         latestAdvice,
+        job.version,
         now,
         Boolean(capabilities.blocker_resolution_enabled),
     );
@@ -194,9 +214,42 @@ export function DispatchReviewPanel({
     const checks = group === 'preparation' ? deskReadiness(job, conflicts) : [];
     const ready =
         group === 'preparation' &&
-        checks.every(
-            (check) => check.state === 'done' || check.id === 'before',
+        checks.every((check) =>
+            check.id === 'before'
+                ? check.state !== 'blocked'
+                : check.state === 'done',
         );
+    const adviceBadge =
+        latestAdvice?.status === 'failed'
+            ? {
+                  label: 'Unavailable',
+                  className: 'bg-warning-soft text-warning-strong',
+              }
+            : latestAdvice?.status === 'draft' ||
+                latestAdvice?.status === 'processing'
+              ? {
+                    label: 'Checking',
+                    className: 'bg-pill-neutral text-ink-soft',
+                }
+              : latestAdvice?.status === 'rejected'
+                ? {
+                      label: 'Declined',
+                      className: 'bg-pill-neutral text-ink-soft',
+                  }
+                : adviceStaleOrExpired
+                  ? {
+                        label: 'Refresh needed',
+                        className: 'bg-warning-soft text-warning-strong',
+                    }
+                  : adviceReady
+                    ? {
+                          label: 'Suggested',
+                          className: 'bg-info-soft text-info',
+                      }
+                    : {
+                          label: 'AI assist',
+                          className: 'bg-pill-neutral text-ink-soft',
+                      };
     const missingPeopleOrKit =
         job.personnel_assignments.length === 0 ||
         job.asset_assignments.length === 0;
@@ -269,7 +322,7 @@ export function DispatchReviewPanel({
                     )}
                     {job.latest_delay && (
                         <Link
-                            href={`/operations/dispatch-jobs/${job.id}#reported-delays`}
+                            href={`/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: returnTo })}#reported-delays`}
                             aria-label={`View reported delay for ${job.reference}: ${job.latest_delay.reason_label}${job.latest_delay.estimated_minutes ? `, estimated impact ${job.latest_delay.estimated_minutes} minutes` : ''}`}
                             className="inline-flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning-strong hover:bg-warning-soft/80 focus-visible:ring-2 focus-visible:ring-warning-strong focus-visible:outline-none"
                         >
@@ -428,7 +481,7 @@ export function DispatchReviewPanel({
                     </details>
                 )}
 
-                {!terminal && (
+                {showAdvice && (
                     <div className="space-y-3">
                         {/* v3 M02 AI suggestion card: suggestion only, opened with Review →. */}
                         <section
@@ -436,11 +489,18 @@ export function DispatchReviewPanel({
                             className="rounded-xl bg-surface px-3.5 py-3"
                         >
                             <div className="flex items-start gap-2.5">
-                                <span className="inline-flex h-[22px] shrink-0 items-center rounded-full bg-info-soft px-2 text-xs font-semibold text-info">
-                                    Suggested
+                                <span
+                                    className={cn(
+                                        'inline-flex h-[22px] shrink-0 items-center rounded-full px-2 text-xs font-semibold',
+                                        adviceBadge.className,
+                                    )}
+                                >
+                                    {adviceBadge.label}
                                 </span>
                                 <p className="min-w-0 pt-0.5 text-[13px] leading-4 font-bold text-ink">
-                                    {latestAdvice?.response_summary ??
+                                    {(adviceReady
+                                        ? latestAdvice?.response_summary
+                                        : null) ??
                                         hint ??
                                         'Crew and crane suggestion'}
                                 </p>

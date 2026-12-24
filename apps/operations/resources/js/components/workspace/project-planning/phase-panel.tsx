@@ -1,11 +1,13 @@
 import { Link } from '@inertiajs/react';
 import {
     AlertTriangle,
+    ArrowLeftRight,
     CalendarRange,
     ChevronLeft,
     ChevronRight,
     Plus,
     ShieldCheck,
+    Trash2,
     Users,
     Wrench,
     X,
@@ -115,6 +117,11 @@ export function PhasePanel({
         );
     const command = usePlanningMutation();
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [deletePhaseOpen, setDeletePhaseOpen] = useState(false);
+    const [allocationToRemove, setAllocationToRemove] = useState<
+        ProjectPhaseViewModel['allocations'][number] | null
+    >(null);
+    const phaseHasShifts = phase.shifts.length > 0;
     const phaseCount = plan.phases.length;
     const reservationCount = plan.phases.reduce(
         (sum, item) =>
@@ -169,22 +176,45 @@ export function PhasePanel({
                 </div>
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
                     <section>
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <h3 className="text-sm font-semibold">Baseline</h3>
                             {canEdit && (
-                                <Button
-                                    size="sm"
-                                    variant="quiet"
-                                    onClick={() =>
-                                        edit({
-                                            type: 'phase',
-                                            plan: plan.id,
-                                            phase: phase.id,
-                                        })
-                                    }
-                                >
-                                    Edit operating phase
-                                </Button>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="quiet"
+                                        onClick={() =>
+                                            edit({
+                                                type: 'phase',
+                                                plan: plan.id,
+                                                phase: phase.id,
+                                            })
+                                        }
+                                    >
+                                        Edit operating phase
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="quiet"
+                                        disabled={phaseHasShifts}
+                                        title={
+                                            phaseHasShifts
+                                                ? 'Cannot delete a phase that already has shift dispatches.'
+                                                : undefined
+                                        }
+                                        aria-label={`Delete phase ${phase.name}`}
+                                        className="text-danger enabled:hover:bg-danger-soft/60"
+                                        onClick={() => setDeletePhaseOpen(true)}
+                                    >
+                                        <Trash2
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        Delete phase
+                                    </Button>
+                                </div>
                             )}
                         </div>
                         <div className="mt-2 rounded-lg border border-line bg-surface-subtle p-3">
@@ -248,52 +278,80 @@ export function PhasePanel({
                         )}
                         <div className="space-y-2">
                             {phase.allocations.map((allocation) => (
-                                <button
+                                <div
                                     key={allocation.id}
-                                    type="button"
-                                    disabled={!canEdit}
-                                    className="flex w-full items-start gap-3 rounded-lg border border-line p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring enabled:hover:bg-surface-subtle"
-                                    onClick={() =>
-                                        edit({
-                                            type: 'allocation',
-                                            plan: plan.id,
-                                            phase: phase.id,
-                                            allocation: allocation.id,
-                                        })
-                                    }
+                                    className="flex items-start gap-2 rounded-lg border border-line p-3"
                                 >
-                                    {allocation.kind === 'maintenance' ? (
-                                        <Wrench
-                                            className="mt-1 size-4 shrink-0 text-warning-strong"
-                                            aria-hidden="true"
-                                        />
-                                    ) : (
-                                        <CalendarRange
-                                            className="mt-1 size-4 shrink-0 text-success-strong"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                    <span>
-                                        <span className="block text-sm font-medium">
-                                            {allocation.code} ·{' '}
-                                            {allocation.name}
-                                        </span>
-                                        <span className="block text-xs text-ink-soft">
-                                            {allocation.kind === 'maintenance'
-                                                ? 'Maintenance / unavailable'
-                                                : 'Reserved on site'}
-                                        </span>
-                                        <span className="block text-xs text-ink-soft">
-                                            {shortDate(allocation.starts_at)} –{' '}
-                                            {shortDate(allocation.ends_at)}
-                                        </span>
-                                        {allocation.notes && (
-                                            <span className="mt-1 block text-xs">
-                                                {allocation.notes}
-                                            </span>
+                                    <button
+                                        type="button"
+                                        disabled={!canEdit}
+                                        className="flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring enabled:hover:opacity-90"
+                                        onClick={() =>
+                                            edit({
+                                                type: 'allocation',
+                                                plan: plan.id,
+                                                phase: phase.id,
+                                                allocation: allocation.id,
+                                            })
+                                        }
+                                    >
+                                        {allocation.kind === 'maintenance' ? (
+                                            <Wrench
+                                                className="mt-1 size-4 shrink-0 text-warning-strong"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <CalendarRange
+                                                className="mt-1 size-4 shrink-0 text-success-strong"
+                                                aria-hidden="true"
+                                            />
                                         )}
-                                    </span>
-                                </button>
+                                        <span className="min-w-0">
+                                            <span className="block text-sm font-medium">
+                                                {allocation.code} ·{' '}
+                                                {allocation.name}
+                                            </span>
+                                            <span className="block text-xs text-ink-soft">
+                                                {allocation.kind ===
+                                                'maintenance'
+                                                    ? 'Maintenance / unavailable'
+                                                    : 'Reserved on site'}
+                                            </span>
+                                            <span className="block text-xs text-ink-soft">
+                                                {shortDate(
+                                                    allocation.starts_at,
+                                                )}{' '}
+                                                –{' '}
+                                                {shortDate(allocation.ends_at)}
+                                            </span>
+                                            {allocation.notes && (
+                                                <span className="mt-1 block text-xs">
+                                                    {allocation.notes}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </button>
+                                    {canEdit && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="quiet"
+                                            aria-label={`Remove reservation ${allocation.code}`}
+                                            className="shrink-0 text-danger hover:bg-danger-soft/60"
+                                            onClick={() =>
+                                                setAllocationToRemove(
+                                                    allocation,
+                                                )
+                                            }
+                                        >
+                                            <Trash2
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                            Remove reservation
+                                        </Button>
+                                    )}
+                                </div>
                             ))}
                         </div>
                     </section>
@@ -453,6 +511,89 @@ export function PhasePanel({
                     </div>
                 </Dialog>
             )}
+            {allocationToRemove && canEdit && (
+                <Dialog
+                    title={`Remove reservation ${allocationToRemove.code}?`}
+                    description={`Removes the ${allocationToRemove.kind} allocation for ${allocationToRemove.code} · ${allocationToRemove.name} from ${phase.name}.`}
+                    onClose={() => setAllocationToRemove(null)}
+                    footer={
+                        <>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={command.busy}
+                                onClick={() => setAllocationToRemove(null)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                disabled={command.busy}
+                                onClick={() =>
+                                    command.destroy(
+                                        `/operations/project-plans/${plan.id}/phases/${phase.id}/allocations/${allocationToRemove.id}`,
+                                        { version: plan.version },
+                                        () => setAllocationToRemove(null),
+                                    )
+                                }
+                            >
+                                {command.busy
+                                    ? 'Removing…'
+                                    : 'Remove reservation'}
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="text-sm text-ink-soft">
+                        Removing this reservation updates the plan baseline and
+                        is recorded in the audit trail.
+                    </p>
+                    <Errors errors={command.errors} />
+                </Dialog>
+            )}
+            {deletePhaseOpen && canEdit && !phaseHasShifts && (
+                <Dialog
+                    title={`Delete phase ${phase.name}?`}
+                    description="Deletes this operating phase and its reservations from the coverage plan."
+                    onClose={() => setDeletePhaseOpen(false)}
+                    footer={
+                        <>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={command.busy}
+                                onClick={() => setDeletePhaseOpen(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                disabled={command.busy}
+                                onClick={() =>
+                                    command.destroy(
+                                        `/operations/project-plans/${plan.id}/phases/${phase.id}`,
+                                        { version: plan.version },
+                                        () => {
+                                            setDeletePhaseOpen(false);
+                                            onClose();
+                                        },
+                                    )
+                                }
+                            >
+                                {command.busy ? 'Deleting…' : 'Delete phase'}
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="text-sm text-ink-soft">
+                        Only phases without generated shift dispatches can be
+                        deleted.
+                    </p>
+                    <Errors errors={command.errors} />
+                </Dialog>
+            )}
         </>
     );
 }
@@ -535,6 +676,7 @@ function ShiftCard({
             <div className="mt-3 flex flex-wrap gap-2">
                 {canChangeCrew && (
                     <Button
+                        type="button"
                         size="sm"
                         variant="primary"
                         onClick={() =>
@@ -546,8 +688,30 @@ function ShiftCard({
                             })
                         }
                     >
-                        <Users className="size-4" />
+                        <Users className="size-4" aria-hidden="true" />
                         Fill crew coverage
+                    </Button>
+                )}
+                {canEdit && !terminal && (shift.assets?.length ?? 0) > 0 && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Swap unit on ${shift.reference}`}
+                        onClick={() =>
+                            edit({
+                                type: 'swap-asset',
+                                plan: plan.id,
+                                phase: phase.id,
+                                shift: shift.id,
+                            })
+                        }
+                    >
+                        <ArrowLeftRight
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
+                        Swap unit
                     </Button>
                 )}
                 {!shift.archived && (

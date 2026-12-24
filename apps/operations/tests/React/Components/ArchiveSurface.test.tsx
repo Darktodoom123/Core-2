@@ -85,8 +85,8 @@ describe('ArchiveSurface (A06, AF03)', () => {
         ).not.toBeInTheDocument();
         expect(within(row).getByText(archivedJob.title)).toBeInTheDocument();
         expect(
-            screen.getByText('Searches the loaded 100 only.'),
-        ).toBeInTheDocument();
+            screen.queryByText('Searches the loaded 100 only.'),
+        ).not.toBeInTheDocument();
 
         const rowTrigger = within(row).getByRole('button', {
             name: 'DSP-2026-0891',
@@ -143,5 +143,73 @@ describe('ArchiveSurface (A06, AF03)', () => {
         await waitFor(() => {
             expect(rowTrigger).toHaveFocus();
         });
+    });
+
+    it('performs server-backed search, pagination, and submits Restore via form.post', async () => {
+        vi.mocked(router.get).mockReset();
+        window.history.replaceState({}, '', '/?view=archive');
+        render(
+            <ArchiveSurface
+                jobs={[archivedJob]}
+                total={30}
+                pagination={{
+                    current_page: 1,
+                    last_page: 2,
+                    per_page: 25,
+                    total: 30,
+                    from: 1,
+                    to: 25,
+                }}
+                capabilities={baseCapabilities}
+            />,
+        );
+
+        const searchInput = screen.getByLabelText('Search archived dispatches');
+        fireEvent.change(searchInput, { target: { value: 'north' } });
+
+        await waitFor(() => {
+            expect(router.get).toHaveBeenCalledWith(
+                '/?view=archive&archive_search=north',
+                {},
+                expect.objectContaining({
+                    only: [
+                        'archivedJobs',
+                        'archivedJobs_total',
+                        'archivedJobs_pagination',
+                    ],
+                }),
+            );
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        expect(router.get).toHaveBeenCalledWith(
+            '/?view=archive&archive_search=north&archive_page=2',
+            {},
+            expect.objectContaining({
+                only: [
+                    'archivedJobs',
+                    'archivedJobs_total',
+                    'archivedJobs_pagination',
+                ],
+            }),
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: archivedJob.reference }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Restore dispatch' }),
+        );
+
+        const reasonInput = screen.getByLabelText(
+            'Reason for restoration (optional)',
+        );
+        fireEvent.change(reasonInput, {
+            target: { value: 'Client confirmed revised schedule' },
+        });
+        fireEvent.submit(reasonInput.closest('form')!);
+
+        // RestoreJobModal now submits via useForm().post instead of raw router.post.
+        expect(router.post).not.toHaveBeenCalled();
     });
 });

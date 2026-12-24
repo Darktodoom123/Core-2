@@ -1,7 +1,93 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import AccountSettings, { LocationBadge } from '@/pages/account';
+
+const formPostSpy = vi.fn();
+
+vi.mock('@inertiajs/react', () => ({
+    usePage: () => ({
+        props: {
+            auth: { user: null },
+            flash: {},
+            errors: {},
+        },
+        url: `${window.location.pathname}${window.location.search}${window.location.hash}`,
+        component: 'Account',
+        version: null,
+    }),
+    router: {
+        visit: vi.fn(),
+        get: vi.fn(),
+        post: vi.fn(),
+        put: vi.fn(),
+        patch: vi.fn(),
+        delete: vi.fn(),
+        reload: vi.fn(),
+        replace: vi.fn(({ url }: { url: string }) => {
+            window.history.replaceState(window.history.state, '', url);
+        }),
+    },
+    Link: ({
+        children,
+        href,
+        ...props
+    }: {
+        children: React.ReactNode;
+        href?: string;
+        [key: string]: unknown;
+    }) => React.createElement('a', { href, ...props }, children),
+    Head: ({ children }: { children: React.ReactNode }) =>
+        React.createElement(React.Fragment, null, children),
+    useForm: (initialValues: Record<string, unknown> = {}) => {
+        const [data, setDataState] = React.useState(initialValues);
+        const [errors, setErrors] = React.useState<Record<string, string>>({});
+        const [processing] = React.useState(false);
+
+        const setData = React.useCallback((keyOrFn: unknown, val?: unknown) => {
+            if (typeof keyOrFn === 'function') {
+                setDataState(
+                    keyOrFn as (
+                        prev: Record<string, unknown>,
+                    ) => Record<string, unknown>,
+                );
+            } else if (typeof keyOrFn === 'string') {
+                setDataState((prev) => ({ ...prev, [keyOrFn]: val }));
+            } else {
+                setDataState(keyOrFn as Record<string, unknown>);
+            }
+        }, []);
+
+        return {
+            data,
+            setData,
+            errors,
+            setError: (key: string, message: string) =>
+                setErrors((prev) => ({ ...prev, [key]: message })),
+            clearErrors: () => setErrors({}),
+            reset: () => setDataState(initialValues),
+            defaults: () => {},
+            isDirty: JSON.stringify(data) !== JSON.stringify(initialValues),
+            processing,
+            recentlySuccessful: false,
+            transform: vi.fn(),
+            post: (url: string, options?: Record<string, unknown>) =>
+                formPostSpy(url, data, options, setErrors),
+            patch: vi.fn(),
+            put: vi.fn(),
+            delete: vi.fn(),
+            get: vi.fn(),
+        };
+    },
+}));
 
 const mockProps = {
     profile: {
@@ -699,6 +785,149 @@ describe('AccountSettings Page Component', () => {
             await waitFor(() => {
                 expect(cancelBtn).toHaveFocus();
             });
+        });
+
+        it('falls back to Profile when current_tab is invalid and forwards allowTracking to the shell', () => {
+            render(
+                <AccountSettings
+                    {...mockProps}
+                    current_tab={'invalid-tab' as never}
+                    can_view_tracking
+                    navigation={[
+                        {
+                            id: 'overview',
+                            key: 'overview',
+                            label: 'Today',
+                            group: null,
+                        },
+                    ]}
+                />,
+            );
+
+            expect(
+                screen.getByRole('tab', { name: /Profile/i }),
+            ).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByText('Managed account:')).toBeInTheDocument();
+
+            fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+            expect(screen.getByText('Live tracking')).toBeInTheDocument();
+        });
+
+        it('surfaces resend errors and disables resend while in flight during 2FA setup', () => {
+            vi.useFakeTimers();
+
+            try {
+                formPostSpy.mockReset();
+                const routerPostSpy = vi.mocked(router.post);
+                routerPostSpy.mockReset();
+
+                formPostSpy.mockImplementationOnce(
+                    (_url, _data, options: { onSuccess?: (p: unknown) => void }) => {
+                        options?.onSuccess?.({
+                            props: { otp_challenge_id: 'ch-1' },
+                        });
+                    },
+                );
+
+                let finishResend: (() => void) | undefined;
+                routerPostSpy.mockImplementationOnce((_url, _data, options) => {
+                    const opts = options as {
+                        onStart?: () => void;
+                        onError?: (errors: Record<string, string>) => void;
+                        onFinish?: () => void;
+                    };
+                    opts.onStart?.();
+                    finishResend = () => {
+                        opts.onError?.({
+                            email: 'SMTP delivery temporarily unavailable.',
+                        });
+                        opts.onFinish?.();
+                    };
+                });
+
+                render(
+                    <AccountSettings {...mockProps} current_tab="security" />,
+                );
+
+                fireEvent.click(
+                    screen.getByRole('button', { name: /Enable 2FA/i }),
+                );
+                const dialog = screen.getByRole('dialog');
+                fireEvent.change(
+                    within(dialog).getByLabelText(/Current Password/i),
+                    { target: { value: 'Secret123!' } },
+                );
+                fireEvent.click(
+                    within(dialog).getByRole('button', { name: 'Send code' }),
+                );
+
+                expect(
+                    within(dialog).getByLabelText(/6-Digit Verification Code/i),
+                ).toBeInTheDocument();
+
+                act(() => {
+                    vi.advanceTimersByTime(46_000);
+                });
+
+                const resendBtn = within(dialog).getByRole('button', {
+                    name: 'Resend code',
+                });
+                fireEvent.click(resendBtn);
+                expect(
+                    within(dialog).getByRole('button', { name: 'Sending…' }),
+                ).toBeDisabled();
+
+                act(() => {
+                    finishResend?.();
+                });
+
+                expect(within(dialog).getByRole('alert')).toHaveTextContent(
+                    'SMTP delivery temporarily unavailable.',
+                );
+                expect(
+                    within(dialog).getByRole('button', { name: 'Resend code' }),
+                ).toBeEnabled();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('renders non-current_password errors on 2FA Step 1 inside an alert banner', () => {
+            formPostSpy.mockReset();
+            formPostSpy.mockImplementationOnce(
+                (
+                    _url,
+                    _data,
+                    options: {
+                        onError?: (errors: Record<string, string>) => void;
+                    },
+                    setErrors: (errors: Record<string, string>) => void,
+                ) => {
+                    const nextErrors = {
+                        email: 'Your account email is not verified.',
+                    };
+                    setErrors(nextErrors);
+                    options?.onError?.(nextErrors);
+                },
+            );
+
+            render(<AccountSettings {...mockProps} current_tab="security" />);
+
+            fireEvent.click(
+                screen.getByRole('button', { name: /Enable 2FA/i }),
+            );
+            const dialog = screen.getByRole('dialog');
+            fireEvent.change(
+                within(dialog).getByLabelText(/Current Password/i),
+                { target: { value: 'Secret123!' } },
+            );
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Send code' }),
+            );
+
+            expect(within(dialog).getByRole('alert')).toHaveTextContent(
+                'Your account email is not verified.',
+            );
         });
     });
 });

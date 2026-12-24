@@ -299,10 +299,21 @@ export function LiveWorkspaceShell({
             : typeof window !== 'undefined'
               ? window.location.pathname
               : '';
+    const currentPath = currentUrl.split(/[?#]/, 1)[0] ?? '';
     const isAccountActive =
-        currentUrl === '/account' ||
-        currentUrl.startsWith('/account/') ||
-        currentUrl.startsWith('/account?');
+        currentPath === '/account' ||
+        currentPath.startsWith('/account/') ||
+        currentPath === '/settings' ||
+        currentPath.startsWith('/settings/');
+    const notificationAvailableSections = useMemo<WorkspaceSection[]>(() => {
+        const sections = navigation.map((item) => item.id);
+
+        if (sosIncidents.length > 0 && !sections.includes('sos')) {
+            sections.push('sos');
+        }
+
+        return sections;
+    }, [navigation, sosIncidents.length]);
 
     return (
         <MotionConfig reducedMotion="user">
@@ -564,6 +575,9 @@ export function LiveWorkspaceShell({
                                         notifications={notifications}
                                         unreadCount={unreadNotificationCount}
                                         loading={notificationsLoading}
+                                        availableSections={
+                                            notificationAvailableSections
+                                        }
                                         onOpen={onRefreshNotifications}
                                         onViewAll={() =>
                                             onSectionChange('notifications')

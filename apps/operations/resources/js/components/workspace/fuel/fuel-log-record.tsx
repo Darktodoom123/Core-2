@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, ExternalLink, Info } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { formatWhen } from '@/lib/formatters';
@@ -15,9 +15,37 @@ import {
     formatLitres,
     formatPeso,
     isStationMismatch,
+    isUnreviewedAnomaly,
     meterReading,
 } from './fuel-helpers';
 import { FuelVarianceBadge } from './fuel-variance-badge';
+
+const ATTACHMENT_DOWNLOAD_PATH_PATTERN =
+    /^\/(?:operations|api\/v1)\/attachments\/\d+\/download$/;
+
+function resolveInlinePdfUrl(url: string): string | null {
+    const safeUrl = resolveSafeAttachmentUrl(url);
+
+    if (safeUrl === null) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(safeUrl, 'https://attachment.invalid');
+
+        if (!ATTACHMENT_DOWNLOAD_PATH_PATTERN.test(parsed.pathname)) {
+            return safeUrl;
+        }
+
+        parsed.searchParams.set('inline', '1');
+
+        return resolveSafeAttachmentUrl(
+            `${parsed.pathname}${parsed.search}${parsed.hash}`,
+        );
+    } catch {
+        return null;
+    }
+}
 
 function ReceiptViewer({
     url,
@@ -32,7 +60,7 @@ function ReceiptViewer({
     isPdf: boolean;
     onClose: () => void;
 }) {
-    const safeFrameUrl = isPdf ? resolveSafeAttachmentUrl(url) : null;
+    const safeFrameUrl = isPdf ? resolveInlinePdfUrl(url) : null;
     const safeMediaUrl = isPdf ? null : resolveSafePreviewMediaUrl(url);
     const safeOpenUrl = isPdf ? safeFrameUrl : safeMediaUrl;
 
@@ -127,8 +155,12 @@ export interface FuelLogRecordProps {
     authorizedLitres?: string | number | null;
     canReviewReceipt: boolean;
     reviewPending: boolean;
+    canReviewAnomaly?: boolean;
+    anomalyReviewPending?: boolean;
+    blockedBySelfReview?: boolean;
     busy: boolean;
     onReviewReceipt?: (logId: number) => void;
+    onReviewAnomaly?: (logId: number, note?: string) => void;
 }
 
 /** What was actually dispensed, its cost and meter, and the receipt evidence. */
@@ -142,16 +174,24 @@ export function FuelLogRecord({
     authorizedLitres = null,
     canReviewReceipt,
     reviewPending,
+    canReviewAnomaly = false,
+    anomalyReviewPending = false,
+    blockedBySelfReview = false,
     busy,
     onReviewReceipt,
+    onReviewAnomaly,
 }: FuelLogRecordProps) {
     const [viewing, setViewing] = useState(false);
+    const [anomalyFormOpen, setAnomalyFormOpen] = useState(false);
+    const [anomalyNote, setAnomalyNote] = useState('');
+    const anomalyNoteId = useId();
     const viewButton = useRef<HTMLButtonElement>(null);
     const closeViewer = () => {
         setViewing(false);
         viewButton.current?.focus();
     };
     const burnRateText = formatDisplayBurnRate(log);
+    const unreviewedAnomaly = isUnreviewedAnomaly(log);
     const hasQuantityOrAnomaly =
         (log.variance_percentage !== null &&
             log.variance_percentage !== undefined) ||
@@ -270,7 +310,7 @@ export function FuelLogRecord({
             )}
 
             {hasQuantityOrAnomaly && (
-                <div>
+                <div className="space-y-1.5">
                     <FuelVarianceBadge
                         variancePercentage={log.variance_percentage ?? null}
                         varianceLitres={log.variance_litres ?? null}
@@ -282,6 +322,114 @@ export function FuelLogRecord({
                         <p className="mt-1 text-xs font-medium text-danger">
                             {log.anomaly_reason}
                         </p>
+                    )}
+                    {unreviewedAnomaly ? (
+                        <div
+                            data-testid="anomaly-review-box"
+                            className="space-y-1.5 rounded-md border border-danger/35 bg-danger-soft/25 p-2.5 text-xs"
+                        >
+                            {canReviewAnomaly && onReviewAnomaly ? (
+                                anomalyFormOpen ? (
+                                    <form
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            onReviewAnomaly(
+                                                log.id,
+                                                anomalyNote.trim() || undefined,
+                                            );
+                                            setAnomalyFormOpen(false);
+                                            setAnomalyNote('');
+                                        }}
+                                        className="space-y-2"
+                                    >
+                                        <label
+                                            htmlFor={anomalyNoteId}
+                                            className="block font-semibold text-ink"
+                                        >
+                                            Anomaly review note (optional)
+                                        </label>
+                                        <textarea
+                                            id={anomalyNoteId}
+                                            rows={2}
+                                            maxLength={2000}
+                                            value={anomalyNote}
+                                            onChange={(event) =>
+                                                setAnomalyNote(
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="Explain why this variance is accepted or resolved…"
+                                            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
+                                        />
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                variant="primary"
+                                                disabled={busy}
+                                            >
+                                                {anomalyReviewPending
+                                                    ? 'Saving…'
+                                                    : 'Confirm review'}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="secondary"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                    setAnomalyFormOpen(false);
+                                                    setAnomalyNote('');
+                                                }}
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </div>
+                                    </form>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={busy}
+                                        onClick={() => setAnomalyFormOpen(true)}
+                                    >
+                                        {anomalyReviewPending
+                                            ? 'Saving…'
+                                            : 'Mark anomaly reviewed'}
+                                    </Button>
+                                )
+                            ) : blockedBySelfReview ? (
+                                <p
+                                    data-testid="self-anomaly-review-guard"
+                                    className="text-warning-strong"
+                                >
+                                    You requested or logged this fuel, so
+                                    another manager with verification rights
+                                    must review it (segregation of duties).
+                                </p>
+                            ) : (
+                                <p className="text-warning-strong">
+                                    Waiting for the office to review it.
+                                </p>
+                            )}
+                        </div>
+                    ) : (
+                        log.anomaly_reviewed_at && (
+                            <p
+                                data-testid="anomaly-reviewed-meta"
+                                className="rounded-md border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-ink-soft"
+                            >
+                                Anomaly reviewed{' '}
+                                {formatWhen(log.anomaly_reviewed_at)}
+                                {log.anomaly_reviewed_by
+                                    ? ` by ${log.anomaly_reviewed_by.name}`
+                                    : ''}
+                                {log.anomaly_review_note
+                                    ? `: ${log.anomaly_review_note}`
+                                    : ''}
+                            </p>
+                        )
                     )}
                 </div>
             )}
@@ -372,6 +520,7 @@ export function FuelLogRecord({
                         {log.requires_receipt_review ? (
                             canReviewReceipt && onReviewReceipt ? (
                                 <Button
+                                    type="button"
                                     size="sm"
                                     variant="secondary"
                                     disabled={busy}
@@ -381,6 +530,15 @@ export function FuelLogRecord({
                                         ? 'Saving…'
                                         : 'Mark exception reviewed'}
                                 </Button>
+                            ) : blockedBySelfReview ? (
+                                <p
+                                    data-testid="self-receipt-review-guard"
+                                    className="text-warning-strong"
+                                >
+                                    You requested or logged this fuel, so
+                                    another manager with verification rights
+                                    must review it (segregation of duties).
+                                </p>
                             ) : (
                                 <p className="text-warning-strong">
                                     Waiting for the office to review it.

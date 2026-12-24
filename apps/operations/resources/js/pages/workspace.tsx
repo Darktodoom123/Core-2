@@ -97,6 +97,7 @@ const AuditSurface = lazy(() =>
 import { cn } from '@/lib/utils';
 import {
     clearOtherSectionParams,
+    clearSectionFilterParams,
     navigationUrl,
 } from '@/lib/workspace-navigation';
 import { resolveRequestedSection } from '@/lib/workspace-section';
@@ -152,8 +153,20 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'assets_total',
         'dispatchResourceUsers',
     ],
-    assets: ['assets', 'assets_total', 'assets_pagination', 'locations'],
-    tracking: ['assets', 'assets_total', 'locations'],
+    assets: [
+        'assets',
+        'assets_total',
+        'assets_pagination',
+        'selectedAsset',
+        'locations',
+    ],
+    tracking: [
+        'assets',
+        'assets_total',
+        'assets_pagination',
+        'selectedAsset',
+        'locations',
+    ],
     fuel: [
         'fuelRequests',
         'fuelRequests_total',
@@ -162,6 +175,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'fuel_config',
         'assets',
         'assets_total',
+        'reportExports',
     ],
     approvals: ['approvals'],
     reports: [
@@ -170,13 +184,14 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'jobReports_pagination',
         'reportExports',
         'jobs',
+        'sosHistory',
     ],
     notifications: [
         'notifications',
         'notifications_total',
         'notifications_has_more',
     ],
-    archive: ['archivedJobs'],
+    archive: ['archivedJobs', 'archivedJobs_total', 'archivedJobs_pagination'],
     'gpt-recommendations': [
         'gptRecommendations',
         'gptRecommendationHistory_pagination',
@@ -185,7 +200,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     ],
     users: ['users'],
     audit: ['reportExports'],
-    sos: ['sosHistory'],
+    sos: ['sosHistory', 'sosEmergencyContacts'],
 };
 
 function urlSearchOf(url: string): string {
@@ -357,17 +372,51 @@ export default function Workspace(props: WorkspacePageProps) {
     const [todayNeedCount, setTodayNeedCount] = useState(0);
     const [fleetDetailOwnsPrimaryCta, setFleetDetailOwnsPrimaryCta] =
         useState(false);
-    const availableSection =
-        section === 'sos' &&
-        (props.capabilities.view_sos ||
-            props.capabilities.respond_sos ||
-            props.activeSosIncidents.length > 0)
-            ? 'sos'
-            : section === 'notifications'
-              ? 'notifications'
-              : props.navigation.some((item) => item.id === section)
-                ? section
-                : (props.navigation[0]?.id ?? null);
+    const [pendingVisit, setPendingVisit] = useState<{
+        section: WorkspaceSection;
+        url: string;
+        previousSection: WorkspaceSection | null;
+        serviceRequestId: number | null;
+        error: string | null;
+    } | null>(null);
+    const canViewSos =
+        props.capabilities.view_sos ||
+        props.capabilities.respond_sos ||
+        props.activeSosIncidents.length > 0;
+    const canViewTracking =
+        props.capabilities.view_tracking ||
+        props.initial_section === 'tracking';
+    const canViewApprovals =
+        props.capabilities.decide_approval ||
+        props.initial_section === 'approvals' ||
+        (props.approvals?.length ?? 0) > 0;
+    const canViewNotifications =
+        props.navigation.length > 0 ||
+        props.initial_section === 'notifications';
+    const availableSection = resolveRequestedSection(
+        section,
+        props.navigation,
+        {
+            canViewSos,
+            canViewTracking,
+            canViewApprovals,
+            canViewNotifications,
+        },
+    ) as WorkspaceSection | null;
+    const availableSections: WorkspaceSection[] = [
+        ...props.navigation.map((item) => item.id),
+        ...(canViewApprovals &&
+        !props.navigation.some((item) => item.id === 'approvals')
+            ? (['approvals'] as const)
+            : []),
+        ...(canViewTracking &&
+        !props.navigation.some((item) => item.id === 'tracking')
+            ? (['tracking'] as const)
+            : []),
+        ...(canViewSos && !props.navigation.some((item) => item.id === 'sos')
+            ? (['sos'] as const)
+            : []),
+    ];
 
     const beginRefresh = useCallback(
         (scope: RefreshScope, mode: RefreshMode) => {
@@ -456,8 +505,35 @@ export default function Workspace(props: WorkspacePageProps) {
             scope: RefreshScope = 'workspace',
             mode: RefreshMode = 'manual',
             includeNotifications = false,
+            gptOnly = false,
         ) => {
             if (navigationPending.current) {
+                return;
+            }
+
+            if (gptOnly) {
+                const gptProps =
+                    availableSection === 'gpt-recommendations'
+                        ? [
+                              'gptRecommendations',
+                              'gptSelectedRecommendation',
+                              'gptRecommendationHistory_pagination',
+                          ]
+                        : availableSection === 'dispatch' ||
+                            availableSection === 'overview'
+                          ? ['gptRecommendations']
+                          : [];
+
+                if (gptProps.length === 0) {
+                    return;
+                }
+
+                router.reload({
+                    preserveUrl: true,
+                    only: gptProps,
+                    preserveErrors: true,
+                });
+
                 return;
             }
 
@@ -685,6 +761,7 @@ export default function Workspace(props: WorkspacePageProps) {
                         'workspace',
                         'realtime',
                         event.resource_type === 'notification',
+                        event.resource_type === 'gpt',
                     );
                 },
             );
@@ -767,8 +844,16 @@ export default function Workspace(props: WorkspacePageProps) {
             params?: Record<string, string>;
         },
     ) => {
-        const url = new URL(window.location.href);
+        const url = new URL(
+            page.url || window.location.href,
+            window.location.origin,
+        );
         clearOtherSectionParams(props.navigation, nextSection, url);
+
+        if (options?.params && Object.keys(options.params).length > 0) {
+            clearSectionFilterParams(nextSection, url);
+        }
+
         url.searchParams.set('view', nextSection);
 
         // A tab only applies to the section it was opened with.
@@ -787,10 +872,11 @@ export default function Workspace(props: WorkspacePageProps) {
 
     /** Opens a sidebar item: its section plus the params that pick its view. */
     const openNavigationItem = (item: WorkspaceNavigationItem) => {
-        visitSection(
-            item.id,
-            navigationUrl(props.navigation, item, window.location.href),
-        );
+        const baseHref = new URL(
+            page.url || window.location.href,
+            window.location.origin,
+        ).toString();
+        visitSection(item.id, navigationUrl(props.navigation, item, baseHref));
     };
 
     const visitSection = (
@@ -798,6 +884,17 @@ export default function Workspace(props: WorkspacePageProps) {
         url: URL,
         serviceRequestId: number | null = null,
     ) => {
+        const previousSection =
+            pendingVisit?.previousSection ?? availableSection;
+        const targetUrl = url.toString();
+
+        setPendingVisit({
+            section: nextSection,
+            url: targetUrl,
+            previousSection,
+            serviceRequestId,
+            error: null,
+        });
         setSection(nextSection);
         setSelectedServiceRequestId(serviceRequestId);
         setPendingDispatchView(null);
@@ -806,8 +903,8 @@ export default function Workspace(props: WorkspacePageProps) {
         const navigationId = ++navigationSequence.current;
         navigationPending.current = true;
         fallbackPollControls.current.stop();
-        router.cancelAll({ async: true, prefetch: false, sync: false });
-        router.visit(url.toString(), {
+        router.cancelAll?.({ async: true, prefetch: false, sync: false });
+        router.visit(targetUrl, {
             only: [
                 'workspace',
                 'badges',
@@ -817,6 +914,69 @@ export default function Workspace(props: WorkspacePageProps) {
             preserveState: true,
             preserveScroll: true,
             preserveErrors: true,
+            onSuccess: () => {
+                if (navigationId !== navigationSequence.current) {
+                    return;
+                }
+
+                setPendingVisit(null);
+            },
+            onError: () => {
+                if (navigationId !== navigationSequence.current) {
+                    return;
+                }
+
+                setPendingVisit((current) =>
+                    current
+                        ? {
+                              ...current,
+                              error: 'This section could not be loaded. Try again or return to the previous section.',
+                          }
+                        : null,
+                );
+            },
+            onHttpException: () => {
+                if (navigationId !== navigationSequence.current) {
+                    return;
+                }
+
+                setPendingVisit((current) =>
+                    current
+                        ? {
+                              ...current,
+                              error: 'The server could not load this section right now. Try again or return to the previous section.',
+                          }
+                        : null,
+                );
+            },
+            onNetworkError: () => {
+                if (navigationId !== navigationSequence.current) {
+                    return;
+                }
+
+                setPendingVisit((current) =>
+                    current
+                        ? {
+                              ...current,
+                              error: 'Network connection lost while loading this section. Check your connection and try again.',
+                          }
+                        : null,
+                );
+            },
+            onCancel: () => {
+                if (navigationId !== navigationSequence.current) {
+                    return;
+                }
+
+                setPendingVisit((current) =>
+                    current
+                        ? {
+                              ...current,
+                              error: 'Navigation was interrupted before this section finished loading.',
+                          }
+                        : null,
+                );
+            },
             onFinish: () => {
                 if (navigationId !== navigationSequence.current) {
                     return;
@@ -831,17 +991,101 @@ export default function Workspace(props: WorkspacePageProps) {
         });
     };
 
+    const retrySectionVisit = () => {
+        if (!pendingVisit) {
+            return;
+        }
+
+        visitSection(
+            pendingVisit.section,
+            new URL(pendingVisit.url, window.location.origin),
+            pendingVisit.serviceRequestId,
+        );
+    };
+
+    const goBackFromSectionError = () => {
+        const fallbackSection =
+            (pendingVisit?.previousSection &&
+            pendingVisit.previousSection !== pendingVisit.section
+                ? pendingVisit.previousSection
+                : null) ??
+            props.navigation[0]?.id ??
+            null;
+
+        if (fallbackSection === null) {
+            setPendingVisit(null);
+            setSection(null);
+
+            return;
+        }
+
+        if (!hasSectionProps(props, fallbackSection)) {
+            changeSection(fallbackSection);
+
+            return;
+        }
+
+        setPendingVisit(null);
+        setSection(fallbackSection);
+
+        const currentSearch =
+            typeof window !== 'undefined' && window.location.search
+                ? window.location.search
+                : urlSearchOf(page.url);
+        const currentParams = new URLSearchParams(currentSearch);
+        const resolvedCurrent = resolveRequestedSection(
+            currentParams.get('view') || currentParams.get('section'),
+            props.navigation,
+            {
+                canViewSos,
+                canViewTracking,
+                canViewApprovals,
+                canViewNotifications,
+            },
+        );
+
+        if (resolvedCurrent !== fallbackSection) {
+            router.replace({
+                url: `/?view=${fallbackSection}`,
+                preserveState: true,
+                preserveScroll: true,
+            });
+        }
+    };
+
     useEffect(() => {
         const handlePopState = () => {
             const url = new URL(window.location.href);
             const nextSection = resolveRequestedSection(
                 url.searchParams.get('view') || url.searchParams.get('section'),
                 props.navigation,
+                {
+                    canViewSos,
+                    canViewTracking,
+                    canViewApprovals,
+                    canViewNotifications,
+                },
             ) as WorkspaceSection | null;
 
             setSection(nextSection);
 
             if (nextSection) {
+                const navigationId = ++navigationSequence.current;
+                navigationPending.current = true;
+                fallbackPollControls.current.stop();
+                router.cancelAll?.({
+                    async: true,
+                    prefetch: false,
+                    sync: false,
+                });
+                setPendingVisit({
+                    section: nextSection,
+                    url: url.toString(),
+                    previousSection: availableSection,
+                    serviceRequestId: null,
+                    error: null,
+                });
+
                 router.reload({
                     preserveUrl: true,
                     only: [
@@ -851,14 +1095,97 @@ export default function Workspace(props: WorkspacePageProps) {
                         ...SECTION_PROPS[nextSection],
                     ],
                     preserveErrors: true,
+                    onSuccess: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        setPendingVisit(null);
+                    },
+                    onError: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        setPendingVisit((current) =>
+                            current
+                                ? {
+                                      ...current,
+                                      error: 'This section could not be loaded. Try again or return to the previous section.',
+                                  }
+                                : null,
+                        );
+                    },
+                    onHttpException: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        setPendingVisit((current) =>
+                            current
+                                ? {
+                                      ...current,
+                                      error: 'The server could not load this section right now. Try again or return to the previous section.',
+                                  }
+                                : null,
+                        );
+                    },
+                    onNetworkError: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        setPendingVisit((current) =>
+                            current
+                                ? {
+                                      ...current,
+                                      error: 'Network connection lost while loading this section. Check your connection and try again.',
+                                  }
+                                : null,
+                        );
+                    },
+                    onCancel: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        setPendingVisit((current) =>
+                            current
+                                ? {
+                                      ...current,
+                                      error: 'Navigation was interrupted before this section finished loading.',
+                                  }
+                                : null,
+                        );
+                    },
+                    onFinish: () => {
+                        if (navigationId !== navigationSequence.current) {
+                            return;
+                        }
+
+                        navigationPending.current = false;
+
+                        if (wsStateRef.current !== 'connected') {
+                            fallbackPollControls.current.start();
+                        }
+                    },
                 });
+            } else {
+                setPendingVisit(null);
             }
         };
 
         window.addEventListener('popstate', handlePopState);
 
         return () => window.removeEventListener('popstate', handlePopState);
-    }, [props.navigation]);
+    }, [
+        availableSection,
+        canViewApprovals,
+        canViewNotifications,
+        canViewSos,
+        canViewTracking,
+        props.navigation,
+    ]);
 
     const reconnectAndRefresh = () => {
         reconnectEcho(wsStateRef.current === 'failed');
@@ -882,7 +1209,11 @@ export default function Workspace(props: WorkspacePageProps) {
                 r.status.value === 'forwarded' ||
                 r.status.value === 'submitted',
         ).length;
-    const pageParams = new URLSearchParams(urlSearchOf(page.url));
+    const activeUrl =
+        pendingVisit && pendingVisit.error === null
+            ? pendingVisit.url
+            : page.url;
+    const pageParams = new URLSearchParams(urlSearchOf(activeUrl));
     const sectionViewKey = availableSection ?? 'none';
     const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
     const dispatchIncoming =
@@ -896,15 +1227,23 @@ export default function Workspace(props: WorkspacePageProps) {
         pageParams.get('dispatch_intake_mode') === 'manual';
     const requestDirectExit = () =>
         window.dispatchEvent(new CustomEvent('core2:direct-dispatch-exit'));
+    const sectionVisitInFlight =
+        pendingVisit !== null && pendingVisit.error === null;
+    const sectionVisitError = pendingVisit?.error ?? null;
     const sectionReady =
         availableSection !== null &&
+        sectionVisitError === null &&
         (availableSection === 'sos' && props.activeSosIncidents.length > 0
             ? true
-            : hasSectionProps(props, availableSection));
+            : !sectionVisitInFlight &&
+              hasSectionProps(props, availableSection));
+    const fleetView = pageParams.get('asset_view');
+    const isFleetListView =
+        availableSection === 'assets' &&
+        (fleetView === null || fleetView === 'list');
     const isLiveTrackingView =
         availableSection === 'tracking' ||
-        (availableSection === 'assets' &&
-            pageParams.get('asset_view') === 'map');
+        (availableSection === 'assets' && fleetView === 'map');
     const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
     // Header action per v3 boards: Today's "+ New dispatch" is white because the
     // Next-decision hero owns the one gold action (M01).
@@ -969,8 +1308,7 @@ export default function Workspace(props: WorkspacePageProps) {
                           }
                       },
                   }
-                : availableSection === 'assets' &&
-                    !isLiveTrackingView &&
+                : isFleetListView &&
                     sectionReady &&
                     props.capabilities.inspect_asset
                   ? {
@@ -1247,6 +1585,35 @@ export default function Workspace(props: WorkspacePageProps) {
                             />
                         </Panel>
                     </div>
+                ) : sectionVisitError !== null ? (
+                    <div className="p-4 md:p-6">
+                        <Panel>
+                            <StateNotice
+                                tone="error"
+                                message={sectionVisitError}
+                                action={
+                                    <div className="flex shrink-0 items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="secondary"
+                                            onClick={retrySectionVisit}
+                                        >
+                                            Retry
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="quiet"
+                                            onClick={goBackFromSectionError}
+                                        >
+                                            Go back
+                                        </Button>
+                                    </div>
+                                }
+                            />
+                        </Panel>
+                    </div>
                 ) : !sectionReady ? (
                     <WorkspaceSectionLoading section={availableSection} />
                 ) : (
@@ -1296,9 +1663,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 }
                                 handledToday={props.handledToday}
                                 capabilities={props.capabilities}
-                                availableSections={props.navigation.map(
-                                    (item) => item.id,
-                                )}
+                                availableSections={availableSections}
                                 refresh={refreshState.tracking}
                                 workspaceRefresh={refreshState.workspace}
                                 realtimeConnected={wsState === 'connected'}
@@ -1357,17 +1722,24 @@ export default function Workspace(props: WorkspacePageProps) {
                                         ? 'map'
                                         : undefined
                                 }
-                                pagination={props.assets_pagination}
+                                pagination={
+                                    props.assets_pagination ?? undefined
+                                }
+                                selectedAsset={props.selectedAsset ?? null}
                             />
                         ) : availableSection === 'fuel' ? (
                             <FuelSurface
                                 key={sectionViewKey}
                                 requests={props.fuelRequests ?? []}
+                                exports={props.reportExports ?? []}
                                 capabilities={props.capabilities}
                                 total={props.fuelRequests_total}
                                 stats={props.fuelRequests_stats}
                                 pagination={props.fuelRequests_pagination}
                                 fuelConfig={props.fuel_config}
+                                hasReportsNav={props.navigation.some(
+                                    (item) => item.id === 'reports',
+                                )}
                             />
                         ) : availableSection === 'approvals' ? (
                             <ApprovalsSurface
@@ -1393,12 +1765,17 @@ export default function Workspace(props: WorkspacePageProps) {
                                 total={props.notifications_total}
                                 hasMore={props.notifications_has_more ?? false}
                                 unreadCount={unreadNotificationCount}
+                                availableSections={availableSections}
                                 onNavigate={changeSection}
                             />
                         ) : availableSection === 'archive' ? (
                             <ArchiveSurface
                                 key={sectionViewKey}
                                 jobs={props.archivedJobs ?? []}
+                                total={props.archivedJobs_total}
+                                pagination={
+                                    props.archivedJobs_pagination ?? undefined
+                                }
                                 capabilities={props.capabilities}
                             />
                         ) : availableSection === 'gpt-recommendations' ? (

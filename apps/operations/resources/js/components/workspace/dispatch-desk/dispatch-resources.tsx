@@ -96,11 +96,25 @@ function credentialStatusLabel(
     }
 }
 
+function isStaleHosShift(
+    hos: DispatchResourceHosSummaryViewModel | null | undefined,
+): boolean {
+    return Boolean(hos && (hos.is_stale || hos.hours_elapsed >= 24));
+}
+
 function hosTone(hos: DispatchResourceHosSummaryViewModel): {
     pill: string;
     bar: string;
     label: string;
 } {
+    if (isStaleHosShift(hos)) {
+        return {
+            pill: 'bg-danger-soft text-danger-strong',
+            bar: 'bg-danger',
+            label: 'Unclosed shift (>24 h)',
+        };
+    }
+
     if (hos.dole_limit_reached || hos.fatigue_status === 'violation') {
         return {
             pill: 'bg-danger-soft text-danger-strong',
@@ -308,6 +322,7 @@ export function DispatchResources({
     assets,
     jobs,
     initialDate,
+    initialQuery = '',
     returnTo,
     refreshing,
     selectedJob,
@@ -319,6 +334,7 @@ export function DispatchResources({
     assets: AssetViewModel[];
     jobs: DispatchJobViewModel[];
     initialDate: string;
+    initialQuery?: string;
     returnTo: string;
     refreshing: boolean;
     selectedJob?: DispatchJobViewModel | null;
@@ -332,7 +348,14 @@ export function DispatchResources({
         'people',
     );
     const kind = controlledKind ?? internalKind;
-    const [query, setQuery] = useState('');
+    const [query, setQuery] = useState(initialQuery);
+    const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
+
+    if (initialQuery !== prevInitialQuery) {
+        setPrevInitialQuery(initialQuery);
+        setQuery(initialQuery);
+    }
+
     const [quickFilter, setQuickFilter] = useState<
         'all' | 'attention' | 'free'
     >('all');
@@ -768,36 +791,42 @@ export function DispatchResources({
                                                                 text: `${row.status} · ${formatDeskDate(date)}`,
                                                                 tone: 'ink' as const,
                                                             }
-                                                          : hos?.dole_limit_reached
+                                                          : isStaleHosShift(hos)
                                                             ? {
-                                                                  text: '10 h cap · Next shift',
+                                                                  text: 'Unclosed shift (>24 h)',
                                                                   tone: 'danger' as const,
                                                               }
-                                                            : hos?.dole_warning
+                                                            : hos?.dole_limit_reached
                                                               ? {
-                                                                    text: `${hos.hours_elapsed} h today · Near cap`,
-                                                                    tone: 'warning' as const,
+                                                                    text: '10 h cap · Next shift',
+                                                                    tone: 'danger' as const,
                                                                 }
-                                                              : row.commitments
-                                                                      .length >
-                                                                  0
+                                                              : hos?.dole_warning
                                                                 ? {
-                                                                      text: row.commitments
-                                                                          .map(
-                                                                              (
-                                                                                  j,
-                                                                              ) =>
-                                                                                  j.reference,
-                                                                          )
-                                                                          .join(
-                                                                              ', ',
-                                                                          ),
-                                                                      tone: 'ink' as const,
+                                                                      text: `${hos.hours_elapsed} h today · Near cap`,
+                                                                      tone: 'warning' as const,
                                                                   }
-                                                                : {
-                                                                      text: `Free ${formatDeskDate(date)}`,
-                                                                      tone: 'muted' as const,
-                                                                  };
+                                                                : row
+                                                                        .commitments
+                                                                        .length >
+                                                                    0
+                                                                  ? {
+                                                                        text: row.commitments
+                                                                            .map(
+                                                                                (
+                                                                                    j,
+                                                                                ) =>
+                                                                                    j.reference,
+                                                                            )
+                                                                            .join(
+                                                                                ', ',
+                                                                            ),
+                                                                        tone: 'ink' as const,
+                                                                    }
+                                                                  : {
+                                                                        text: `Free ${formatDeskDate(date)}`,
+                                                                        tone: 'muted' as const,
+                                                                    };
 
                                                 return (
                                                     <tr
@@ -1255,7 +1284,11 @@ export function DispatchResources({
                                                     </p>
                                                     <p className="text-ink-soft tabular-nums">
                                                         {selectedHos
-                                                            ? `${selectedHos.hours_elapsed} h / ${selectedHos.limit_cap_hours} h today · `
+                                                            ? isStaleHosShift(
+                                                                  selectedHos,
+                                                              )
+                                                                ? 'Unclosed shift (>24 h) · '
+                                                                : `${selectedHos.hours_elapsed} h / ${selectedHos.limit_cap_hours} h today · `
                                                             : 'Off shift · '}
                                                         {
                                                             selectedRow
@@ -1294,12 +1327,11 @@ export function DispatchResources({
                                                               : 'text-ink',
                                                     )}
                                                 >
-                                                    {selectedHos.hours_elapsed}{' '}
-                                                    /{' '}
-                                                    {
-                                                        selectedHos.limit_cap_hours
-                                                    }{' '}
-                                                    h
+                                                    {isStaleHosShift(
+                                                        selectedHos,
+                                                    )
+                                                        ? '>24 h (unclosed)'
+                                                        : `${selectedHos.hours_elapsed} / ${selectedHos.limit_cap_hours} h`}
                                                 </span>
                                             )}
                                         </div>
@@ -1321,7 +1353,13 @@ export function DispatchResources({
                                                         selectedHos.hours_elapsed,
                                                         selectedHos.limit_cap_hours,
                                                     )}
-                                                    aria-label={`${selectedHos.hours_elapsed} of ${selectedHos.limit_cap_hours} hours`}
+                                                    aria-label={
+                                                        isStaleHosShift(
+                                                            selectedHos,
+                                                        )
+                                                            ? `Unclosed shift exceeding 24 hours (${selectedHos.limit_cap_hours} hour daily cap)`
+                                                            : `${selectedHos.hours_elapsed} of ${selectedHos.limit_cap_hours} hours`
+                                                    }
                                                     className="sr-only"
                                                 />
                                                 <div
@@ -1540,6 +1578,7 @@ export function DispatchResources({
                     <OperatorDetailModal
                         row={selectedRow}
                         date={date}
+                        returnTo={returnTo}
                         open={openFullOperator && Boolean(selectedRow)}
                         onClose={() => setOpenFullOperator(false)}
                     />

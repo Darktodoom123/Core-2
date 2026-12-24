@@ -51,6 +51,7 @@ export function DispatchContext({
             {
                 site_latitude: coords.latitude,
                 site_longitude: coords.longitude,
+                version: job.version,
             },
             {
                 preserveScroll: true,
@@ -80,6 +81,7 @@ export function DispatchContext({
             {
                 site_latitude: coords.latitude,
                 site_longitude: coords.longitude,
+                version: job.version,
             },
             {
                 preserveScroll: true,
@@ -108,6 +110,7 @@ export function DispatchContext({
             `/operations/dispatch-jobs/${job.id}/crane-slots`,
             {
                 planned_crane_slots: slots,
+                version: job.version,
             },
             {
                 preserveScroll: true,

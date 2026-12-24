@@ -57,7 +57,7 @@ export function SafetyLockdownDialog({
             open
             onClose={onClose}
             title={`Lock down ${asset.code}?`}
-            consequence={`${asset.name}. To bring it back, change its status once the fault is cleared.`}
+            consequence={`${asset.name}. To lift this lockdown, complete a new passing workshop inspection after the lockdown and then change the asset status.`}
             impactItems={[
                 `${asset.code} is taken off every dispatch it is on now.`,
                 'Its status becomes Unavailable, so it cannot be assigned.',

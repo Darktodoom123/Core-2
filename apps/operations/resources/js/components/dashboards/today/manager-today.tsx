@@ -41,6 +41,8 @@ import {
 
 const CLOCK_INTERVAL_MS = 15_000;
 const DAY_MS = 86_400_000;
+const MANAGER_FUEL_SNAPSHOT_LIMIT = 100;
+const MANAGER_APPROVAL_SNAPSHOT_LIMIT = 100;
 const EMPTY_INCIDENTS: SosIncidentViewModel[] = [];
 const EMPTY_RECOMMENDATIONS: GptRecommendationViewModel[] = [];
 const EMPTY_HANDLED_TODAY: HandledTodayItemViewModel[] = [];
@@ -173,6 +175,37 @@ export function ManagerToday({
               ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
               : null;
 
+    const partialScopeNotes = useMemo(() => {
+        const notes: string[] = [];
+
+        if (fleet.partial) {
+            notes.push(
+                `the first ${fleet.loaded} of ${fleet.total} fleet assets`,
+            );
+        }
+
+        if (fuelRequests.length >= MANAGER_FUEL_SNAPSHOT_LIMIT) {
+            notes.push(`the latest ${fuelRequests.length} fuel requests`);
+        }
+
+        if (approvals.length >= MANAGER_APPROVAL_SNAPSHOT_LIMIT) {
+            notes.push(`the latest ${approvals.length} pending approvals`);
+        }
+
+        return notes;
+    }, [
+        approvals.length,
+        fleet.loaded,
+        fleet.partial,
+        fleet.total,
+        fuelRequests.length,
+    ]);
+
+    const snapshotScopeNote =
+        partialScopeNotes.length > 0
+            ? `Today checks ${partialScopeNotes.join(', ')}. Open Fleet, Fuel, or Dispatch to review older records.`
+            : null;
+
     // v3: the SOS strip carries emergencies, so Today lists decisions only.
     const decisions = useMemo(
         () => doNow.filter((item) => item.icon !== 'sos'),
@@ -244,6 +277,14 @@ export function ManagerToday({
                                 New blockers, conflicts and requests will appear
                                 here as they arrive.
                             </p>
+                            {snapshotScopeNote && (
+                                <p
+                                    className="mt-3 text-xs text-muted"
+                                    role="note"
+                                >
+                                    {snapshotScopeNote}
+                                </p>
+                            )}
                         </section>
                     )}
                     <AlsoWaiting
@@ -251,6 +292,11 @@ export function ManagerToday({
                         onNavigate={onNavigate}
                         onOpenHos={setHosAssetId}
                     />
+                    {hero && snapshotScopeNote && (
+                        <p className="text-xs text-muted" role="note">
+                            {snapshotScopeNote}
+                        </p>
+                    )}
                     {loadingNote && (
                         <p className="text-xs text-muted" role="status">
                             {loadingNote}

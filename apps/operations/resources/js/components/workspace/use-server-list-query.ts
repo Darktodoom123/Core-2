@@ -1,5 +1,5 @@
-import { router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const SEARCH_DELAY_MS = 350;
 
@@ -26,6 +26,33 @@ function currentHref(): string {
         : window.location.href;
 }
 
+function resolvePageHref(pageUrl: string | undefined): string {
+    if (!pageUrl || pageUrl.trim() === '') {
+        return currentHref();
+    }
+
+    const origin =
+        typeof window === 'undefined'
+            ? 'http://localhost'
+            : window.location.origin;
+
+    return new URL(pageUrl, origin).toString();
+}
+
+function shallowEqualState<S extends ServerListState>(
+    left: S,
+    right: S,
+): boolean {
+    const leftKeys = Object.keys(left) as Array<keyof S>;
+    const rightKeys = Object.keys(right) as Array<keyof S>;
+
+    if (leftKeys.length !== rightKeys.length) {
+        return false;
+    }
+
+    return leftKeys.every((key) => Object.is(left[key], right[key]));
+}
+
 /**
  * A list whose filters, search and page live in the URL and are applied by
  * the server, so counts and ranges cover every record and a reload or shared
@@ -36,11 +63,54 @@ export function useServerListQuery<S extends ServerListState>({
     write,
     props,
 }: ServerListOptions<S>) {
-    const [state, setState] = useState<S>(() => read(currentHref()));
+    const pageUrl = usePage().url;
+    const [state, setState] = useState<S>(() => read(resolvePageHref(pageUrl)));
     const [searchDraft, setSearchDraft] = useState(state.search);
     const [pending, setPending] = useState(false);
     const stateRef = useRef(state);
+    const readRef = useRef(read);
+    const lastPageUrlRef = useRef(pageUrl);
     const searchTimer = useRef<number | undefined>(undefined);
+
+    useEffect(() => {
+        readRef.current = read;
+    }, [read]);
+
+    const syncFromHref = useCallback((href: string) => {
+        const next = readRef.current(href);
+
+        if (shallowEqualState(stateRef.current, next)) {
+            return;
+        }
+
+        window.clearTimeout(searchTimer.current);
+        stateRef.current = next;
+        setState(next);
+        setSearchDraft(next.search);
+    }, []);
+
+    useEffect(() => {
+        if (pageUrl === lastPageUrlRef.current) {
+            return;
+        }
+
+        lastPageUrlRef.current = pageUrl;
+        syncFromHref(resolvePageHref(pageUrl));
+    }, [pageUrl, syncFromHref]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const handlePopState = () => {
+            syncFromHref(window.location.href);
+        };
+
+        window.addEventListener('popstate', handlePopState);
+
+        return () => window.removeEventListener('popstate', handlePopState);
+    }, [syncFromHref]);
 
     const load = (next: S) => {
         window.clearTimeout(searchTimer.current);

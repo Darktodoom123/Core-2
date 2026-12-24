@@ -10,19 +10,26 @@ interface SafetyLockoutBannerProps {
     lockout: AssetViewModel['lockout'];
     assetId?: number;
     assetCode: string;
+    canMaintain?: boolean;
     maintenanceWorkOrders?: AssetViewModel['maintenance_work_orders'];
     onClearSuccess?: () => void;
     className?: string;
 }
 
+const DEFAULT_WORK_PERFORMED = 'Defect inspected and safety clearance verified';
+
 export function SafetyLockoutBanner({
     lockout,
     assetCode,
+    canMaintain = true,
     maintenanceWorkOrders = [],
     onClearSuccess,
     className,
 }: SafetyLockoutBannerProps) {
     const [showClearModal, setShowClearModal] = useState(false);
+    const [workPerformedText, setWorkPerformedText] = useState(
+        DEFAULT_WORK_PERFORMED,
+    );
 
     // Find the active blocking work order if present, or fallback to lockout payload
     const activeBlockingOrder = maintenanceWorkOrders.find(
@@ -32,7 +39,7 @@ export function SafetyLockoutBanner({
         activeBlockingOrder?.id ?? lockout?.blocking_work_order_id ?? null;
 
     const form = useForm({
-        work_performed: ['Defect inspected and safety clearance verified'],
+        work_performed: [DEFAULT_WORK_PERFORMED],
         parts: [] as string[],
         remarks: '',
         managerial_override: true,
@@ -43,15 +50,31 @@ export function SafetyLockoutBanner({
         return null;
     }
 
+    const canOverrideLockout = Boolean(
+        canMaintain && lockout.can_override && workOrderId,
+    );
+
+    const formErrors = form.errors as Record<string, string | undefined>;
+    const bannerErrors = [
+        formErrors.inspection,
+        formErrors.completed_at,
+        formErrors.status,
+        formErrors.error,
+    ].filter((message): message is string => Boolean(message));
+
     const handleSubmitRelease = (e: FormEvent) => {
         e.preventDefault();
 
-        if (!workOrderId) {
-            // If no explicit work order id, close modal
+        if (!workOrderId || !canOverrideLockout) {
             setShowClearModal(false);
 
             return;
         }
+
+        const workPerformedLines = workPerformedText
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean);
 
         if (
             form.data.managerial_override &&
@@ -65,7 +88,7 @@ export function SafetyLockoutBanner({
             return;
         }
 
-        if (form.data.work_performed.length === 0) {
+        if (workPerformedLines.length === 0) {
             form.setError(
                 'work_performed',
                 'At least one remediation action or inspection detail is required.',
@@ -74,11 +97,18 @@ export function SafetyLockoutBanner({
             return;
         }
 
+        form.setData('work_performed', workPerformedLines);
+        form.transform((data) => ({
+            ...data,
+            work_performed: workPerformedLines,
+        }));
+
         form.post(`/operations/maintenance/${workOrderId}/release`, {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
                 setShowClearModal(false);
+                setWorkPerformedText(DEFAULT_WORK_PERFORMED);
                 form.reset();
                 onClearSuccess?.();
             },
@@ -121,8 +151,9 @@ export function SafetyLockoutBanner({
                         </div>
                     </div>
 
-                    {lockout.can_override && workOrderId && (
+                    {canOverrideLockout && (
                         <Button
+                            type="button"
                             variant="danger"
                             size="sm"
                             onClick={() => setShowClearModal(true)}
@@ -137,7 +168,7 @@ export function SafetyLockoutBanner({
 
             {/* Resolve Lockout Modal */}
             <Modal
-                open={Boolean(showClearModal && workOrderId)}
+                open={Boolean(showClearModal && canOverrideLockout)}
                 onClose={() => setShowClearModal(false)}
                 showCloseButton={false}
                 size="md"
@@ -181,21 +212,14 @@ export function SafetyLockoutBanner({
                     className="mt-4 space-y-4"
                     noValidate
                 >
-                    {(form.errors as Record<string, string>).inspection && (
+                    {bannerErrors.length > 0 && (
                         <div
-                            className="rounded-lg border border-danger/30 bg-danger-soft p-2.5 text-xs font-semibold text-danger-strong"
+                            className="space-y-1 rounded-lg border border-danger/30 bg-danger-soft p-2.5 text-xs font-semibold text-danger-strong"
                             role="alert"
                         >
-                            {(form.errors as Record<string, string>).inspection}
-                        </div>
-                    )}
-
-                    {(form.errors as Record<string, string>).error && (
-                        <div
-                            className="rounded-lg border border-danger/30 bg-danger-soft p-2.5 text-xs font-semibold text-danger-strong"
-                            role="alert"
-                        >
-                            {(form.errors as Record<string, string>).error}
+                            {bannerErrors.map((message, index) => (
+                                <p key={`${index}-${message}`}>{message}</p>
+                            ))}
                         </div>
                     )}
 
@@ -221,18 +245,35 @@ export function SafetyLockoutBanner({
                             id="work-performed-input"
                             required
                             rows={3}
-                            value={form.data.work_performed.join('\n')}
-                            onChange={(e) =>
+                            value={workPerformedText}
+                            aria-invalid={
+                                form.errors.work_performed ? true : undefined
+                            }
+                            aria-describedby={
+                                form.errors.work_performed
+                                    ? 'work-performed-error'
+                                    : undefined
+                            }
+                            onChange={(e) => {
+                                const nextText = e.target.value;
+                                setWorkPerformedText(nextText);
                                 form.setData(
                                     'work_performed',
-                                    e.target.value.split('\n').filter(Boolean),
-                                )
-                            }
+                                    nextText
+                                        .split('\n')
+                                        .map((line) => line.trim())
+                                        .filter(Boolean),
+                                );
+                            }}
                             placeholder="List mechanical repairs, component replacements, hydraulic adjustments, or safety tests conducted…"
                             className="mt-1 w-full rounded-lg border border-line bg-surface p-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                         {form.errors.work_performed && (
-                            <p className="mt-1 text-xs text-danger">
+                            <p
+                                id="work-performed-error"
+                                role="alert"
+                                className="mt-1 text-xs text-danger"
+                            >
                                 {form.errors.work_performed}
                             </p>
                         )}
@@ -257,9 +298,9 @@ export function SafetyLockoutBanner({
                                 </span>
                                 <p className="text-[11px] leading-relaxed text-ink-soft">
                                     Authorize return to service without awaiting
-                                    secondary DVIR walkaround submission. Audit
-                                    trail will log your user ID as certifying
-                                    verifier.
+                                    a passing post-repair workshop inspection.
+                                    Audit trail will log your user ID as
+                                    certifying verifier.
                                 </p>
                             </div>
                         </label>
@@ -278,6 +319,16 @@ export function SafetyLockoutBanner({
                                     type="text"
                                     required
                                     value={form.data.override_reason}
+                                    aria-invalid={
+                                        form.errors.override_reason
+                                            ? true
+                                            : undefined
+                                    }
+                                    aria-describedby={
+                                        form.errors.override_reason
+                                            ? 'override-reason-error'
+                                            : undefined
+                                    }
                                     onChange={(e) =>
                                         form.setData(
                                             'override_reason',
@@ -288,7 +339,11 @@ export function SafetyLockoutBanner({
                                     className="mt-1 w-full rounded-lg border border-line bg-surface p-2 text-xs text-ink focus:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 {form.errors.override_reason && (
-                                    <p className="mt-1 text-xs text-danger">
+                                    <p
+                                        id="override-reason-error"
+                                        role="alert"
+                                        className="mt-1 text-xs text-danger"
+                                    >
                                         {form.errors.override_reason}
                                     </p>
                                 )}

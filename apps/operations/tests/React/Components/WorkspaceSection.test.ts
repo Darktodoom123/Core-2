@@ -25,4 +25,34 @@ describe('resolveRequestedSection', () => {
     it('returns null when there is no navigation', () => {
         expect(resolveRequestedSection('fuel', [])).toBeNull();
     });
+
+    it('permits notifications, sos, approvals, and tracking when authorized', () => {
+        expect(resolveRequestedSection('notifications', managerNav)).toBe(
+            'notifications',
+        );
+        expect(
+            resolveRequestedSection('sos', managerNav, { canViewSos: true }),
+        ).toBe('sos');
+        expect(
+            resolveRequestedSection('approvals', managerNav, {
+                canViewApprovals: true,
+            }),
+        ).toBe('approvals');
+        expect(
+            resolveRequestedSection('tracking', managerNav, {
+                canViewTracking: true,
+            }),
+        ).toBe('tracking');
+
+        expect(
+            resolveRequestedSection('approvals', adminNav, {
+                canViewApprovals: false,
+            }),
+        ).toBe('overview');
+        expect(
+            resolveRequestedSection('tracking', adminNav, {
+                canViewTracking: false,
+            }),
+        ).toBe('overview');
+    });
 });

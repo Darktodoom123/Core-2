@@ -109,6 +109,7 @@ export interface AccountPageProps {
         total: number;
     };
     current_tab?: 'profile' | 'security' | 'activity';
+    can_view_tracking?: boolean;
     status?: string;
     /** The v2 sidebar items, from the same source as the workspace. */
     navigation?: WorkspaceNavigationItem[];
@@ -249,6 +250,15 @@ function ActivityEventIcon({
     }
 }
 
+const VALID_ACCOUNT_TABS = ['profile', 'security', 'activity'] as const;
+type AccountTab = (typeof VALID_ACCOUNT_TABS)[number];
+
+function normalizeAccountTab(tab: string | undefined): AccountTab {
+    return VALID_ACCOUNT_TABS.includes(tab as AccountTab)
+        ? (tab as AccountTab)
+        : 'profile';
+}
+
 export default function AccountSettings({
     profile,
     security,
@@ -256,13 +266,17 @@ export default function AccountSettings({
     sessions,
     recent_activity,
     current_tab = 'profile',
+    can_view_tracking,
     status,
     navigation = [],
     badges,
 }: AccountPageProps) {
-    const [activeTab, setActiveTab] = useState<
-        'profile' | 'security' | 'activity'
-    >(current_tab);
+    const [activeTab, setActiveTab] = useState<AccountTab>(() =>
+        normalizeAccountTab(current_tab),
+    );
+    const allowTracking =
+        can_view_tracking ??
+        Boolean(profile.permissions?.includes('tracking.view_all'));
 
     // Trusted Devices Management
     const [deviceToRevoke, setDeviceToRevoke] =
@@ -308,6 +322,7 @@ export default function AccountSettings({
     const [emailStep, setEmailStep] = useState<'request' | 'verify'>('request');
     const [emailChallengeId, setEmailChallengeId] = useState('');
     const [emailCooldown, setEmailCooldown] = useState(0);
+    const [emailResending, setEmailResending] = useState(false);
     const emailRequestForm = useForm({
         current_password: '',
         email: '',
@@ -323,6 +338,7 @@ export default function AccountSettings({
     const [otpStep, setOtpStep] = useState<'password' | 'code'>('password');
     const [otpChallengeId, setOtpChallengeId] = useState('');
     const [otpCooldown, setOtpCooldown] = useState(0);
+    const [otpResending, setOtpResending] = useState(false);
     const otpPasswordForm = useForm({
         current_password: '',
     });
@@ -518,7 +534,7 @@ export default function AccountSettings({
 
     // Handle Resend Email Code
     const handleResendEmailOtp = () => {
-        if (emailCooldown > 0 || !emailChallengeId) {
+        if (emailCooldown > 0 || !emailChallengeId || emailResending) {
             return;
         }
 
@@ -530,6 +546,10 @@ export default function AccountSettings({
             },
             {
                 preserveScroll: true,
+                onStart: () => {
+                    emailVerifyForm.clearErrors();
+                    setEmailResending(true);
+                },
                 onSuccess: (page) => {
                     const challenge = (page.props as any).challenge_id;
 
@@ -540,6 +560,17 @@ export default function AccountSettings({
 
                     setEmailCooldown(45);
                 },
+                onError: (errors) => {
+                    const message =
+                        errors.code ||
+                        errors.email ||
+                        Object.values(errors).find(Boolean);
+
+                    if (typeof message === 'string' && message.trim() !== '') {
+                        emailVerifyForm.setError('code', message);
+                    }
+                },
+                onFinish: () => setEmailResending(false),
             },
         );
     };
@@ -619,7 +650,7 @@ export default function AccountSettings({
 
     // Handle Resend OTP Code
     const handleResendOtp = () => {
-        if (otpCooldown > 0) {
+        if (otpCooldown > 0 || otpResending) {
             return;
         }
 
@@ -634,6 +665,10 @@ export default function AccountSettings({
             },
             {
                 preserveScroll: true,
+                onStart: () => {
+                    otpCodeForm.clearErrors();
+                    setOtpResending(true);
+                },
                 onSuccess: (page) => {
                     const challenge = (page.props as any).otp_challenge_id;
 
@@ -644,6 +679,17 @@ export default function AccountSettings({
 
                     setOtpCooldown(45);
                 },
+                onError: (errors) => {
+                    const message =
+                        errors.code ||
+                        errors.email ||
+                        Object.values(errors).find(Boolean);
+
+                    if (typeof message === 'string' && message.trim() !== '') {
+                        otpCodeForm.setError('code', message);
+                    }
+                },
+                onFinish: () => setOtpResending(false),
             },
         );
     };
@@ -794,6 +840,7 @@ export default function AccountSettings({
                 blockingAssetCount={badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={badges?.blocking_assets_by_scope}
                 showNotifications={false}
+                allowTracking={allowTracking}
                 onNavigate={(item) =>
                     router.visit(
                         navigationUrl(
@@ -2462,12 +2509,26 @@ export default function AccountSettings({
                                     className="text-center font-mono text-2xl tracking-[0.3em]"
                                     error={emailVerifyForm.errors.code}
                                 />
-                                {emailVerifyForm.errors.code && (
+                                {(emailVerifyForm.errors.code ||
+                                    (
+                                        emailVerifyForm.errors as Record<
+                                            string,
+                                            string | undefined
+                                        >
+                                    ).email ||
+                                    emailVerifyForm.errors.challenge_id) && (
                                     <p
                                         className="text-xs font-medium text-danger"
                                         role="alert"
                                     >
-                                        {emailVerifyForm.errors.code}
+                                        {emailVerifyForm.errors.code ||
+                                            (
+                                                emailVerifyForm.errors as Record<
+                                                    string,
+                                                    string | undefined
+                                                >
+                                            ).email ||
+                                            emailVerifyForm.errors.challenge_id}
                                     </p>
                                 )}
                             </div>
@@ -2484,12 +2545,16 @@ export default function AccountSettings({
                                     <button
                                         type="button"
                                         onClick={handleResendEmailOtp}
-                                        disabled={emailCooldown > 0}
+                                        disabled={
+                                            emailCooldown > 0 || emailResending
+                                        }
                                         className="rounded-sm text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:text-ink-soft/50"
                                     >
                                         {emailCooldown > 0
                                             ? `Resend in ${emailCooldown}s`
-                                            : 'Resend code'}
+                                            : emailResending
+                                              ? 'Sending…'
+                                              : 'Resend code'}
                                     </button>
                                 </div>
 
@@ -2546,6 +2611,27 @@ export default function AccountSettings({
                             onSubmit={handleOtpPasswordSubmit}
                             className="space-y-4"
                         >
+                            {(() => {
+                                const nonPasswordError = Object.entries(
+                                    otpPasswordForm.errors as Record<
+                                        string,
+                                        string | undefined
+                                    >,
+                                ).find(
+                                    ([key, value]) =>
+                                        key !== 'current_password' &&
+                                        Boolean(value),
+                                )?.[1];
+
+                                return nonPasswordError ? (
+                                    <div
+                                        role="alert"
+                                        className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                                    >
+                                        {nonPasswordError}
+                                    </div>
+                                ) : null;
+                            })()}
                             <div className="space-y-1.5">
                                 <Label htmlFor="otp_modal_password" required>
                                     Current Password
@@ -2649,12 +2735,14 @@ export default function AccountSettings({
                                 <button
                                     type="button"
                                     onClick={handleResendOtp}
-                                    disabled={otpCooldown > 0}
+                                    disabled={otpCooldown > 0 || otpResending}
                                     className="rounded-sm text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:text-ink-soft/50"
                                 >
                                     {otpCooldown > 0
                                         ? `Resend in ${otpCooldown}s`
-                                        : 'Resend code'}
+                                        : otpResending
+                                          ? 'Sending…'
+                                          : 'Resend code'}
                                 </button>
 
                                 <div className="flex gap-2">

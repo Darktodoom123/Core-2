@@ -62,5 +62,6 @@ describe('No hardcoded coordinates', () => {
         });
 
         expect(offenders).toEqual([]);
-    });
+        // Walks every source file, so it needs more than the 5s default when the machine is busy.
+    }, 30_000);
 });

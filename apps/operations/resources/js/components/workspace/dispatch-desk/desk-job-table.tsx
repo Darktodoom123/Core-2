@@ -101,6 +101,8 @@ export interface DeskJobTableProps {
     onSelectUpcoming?: (job: DispatchJobViewModel) => void;
     /** Dispatches with an unresolved SOS; their row is tinted and tagged. */
     sosJobIds?: ReadonlySet<number>;
+    /** Current desk URL so detail links can return to the same view/filters. */
+    returnTo?: string;
     /** v3 column set: Schedule (M02), In progress (T03) or History (T04). */
     variant?: 'schedule' | 'in-progress' | 'history';
 }
@@ -256,6 +258,7 @@ export function DeskJobTable({
     upcoming = [],
     onSelectUpcoming,
     sosJobIds,
+    returnTo,
     variant = 'schedule',
 }: DeskJobTableProps) {
     const columns = COLUMNS[variant];
@@ -341,7 +344,11 @@ export function DeskJobTable({
                         )}
                         {variant === 'schedule' && job.latest_delay && (
                             <Link
-                                href={`/operations/dispatch-jobs/${job.id}#reported-delays`}
+                                href={
+                                    returnTo
+                                        ? `/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: returnTo })}#reported-delays`
+                                        : `/operations/dispatch-jobs/${job.id}#reported-delays`
+                                }
                                 aria-label={delayLabel(job)}
                                 onClick={(event) => event.stopPropagation()}
                                 className="text-xs font-semibold text-warning hover:underline"

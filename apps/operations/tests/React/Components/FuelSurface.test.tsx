@@ -10,9 +10,11 @@ import {
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+    burnRateVariancePercent,
     isStationMismatch,
     readFuelUrl,
 } from '@/components/workspace/fuel/fuel-helpers';
+import { WeeklyFuelSummaryPanel } from '@/components/workspace/fuel/fuel-records-panel';
 import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import type {
@@ -36,7 +38,10 @@ vi.mock('@inertiajs/react', () => {
                 flash: {},
                 errors: {},
             },
-            url: '/operations?section=fuel',
+            url:
+                typeof window !== 'undefined'
+                    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+                    : '/operations?section=fuel',
             component: 'Operations',
             version: null,
         }),
@@ -1201,7 +1206,7 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
                             asset_name: 'Hino Prime Mover',
                             total_litres: 545,
                             total_cost: 35425,
-                            average_burn_rate: 3.9,
+                            average_burn_rate: 2.0,
                             burn_rate_unit: 'km/L',
                             baseline_burn_rate: 3.0,
                             anomaly_count: 1,
@@ -1247,10 +1252,10 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
             ).toBeInTheDocument();
             expect(within(summary).getByText('Anomalies')).toBeInTheDocument();
             expect(within(summary).getByText('TRK-505')).toBeInTheDocument();
-            expect(within(summary).getByText('3.9 km/L')).toBeInTheDocument();
+            expect(within(summary).getByText('2 km/L')).toBeInTheDocument();
             expect(within(summary).getByText('3 km/L')).toBeInTheDocument();
             expect(
-                within(summary).getByText('+30% · 1 flagged'),
+                within(summary).getByText('+50% · 1 flagged'),
             ).toBeInTheDocument();
         } finally {
             vi.unstubAllGlobals();
@@ -1887,6 +1892,7 @@ describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web
                 preserveScroll: true,
             }),
         );
+        expect(mockPost.mock.calls[0][1]).not.toHaveProperty('dispensed_at');
 
         const proxyOptions = mockPost.mock.calls[0][2] as {
             onSuccess?: () => void;
@@ -2104,6 +2110,23 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             screen.queryByRole('button', { name: 'Mark exception reviewed' }),
         ).toBeNull();
         expect(
+            screen.getByTestId('self-receipt-review-guard'),
+        ).toHaveTextContent(
+            'You requested or logged this fuel, so another manager with verification rights must review it (segregation of duties).',
+        );
+
+        // Non-verifier sees the neutral office review message
+        rerender(
+            <FuelRequestDetail
+                request={selfLogged}
+                capabilities={createCapabilities({ verify_fuel: false })}
+                currentUserId={2}
+                onTransition={vi.fn()}
+                onReviewReceipt={vi.fn()}
+            />,
+        );
+        expect(screen.queryByTestId('self-receipt-review-guard')).toBeNull();
+        expect(
             screen.getByText('Waiting for the office to review it.'),
         ).toBeInTheDocument();
 
@@ -2302,9 +2325,15 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(iframe.tagName).toBe('IFRAME');
         expect(iframe).toHaveAttribute(
             'src',
-            '/operations/attachments/55/download',
+            '/operations/attachments/55/download?inline=1',
         );
         expect(iframe).not.toHaveAttribute('scrolling', 'no');
+        expect(
+            within(dialog).getByRole('link', { name: /Open full size/i }),
+        ).toHaveAttribute(
+            'href',
+            '/operations/attachments/55/download?inline=1',
+        );
 
         // Punctuation parity with TransitionFuelRequest::normalizeStation
         expect(
@@ -2364,5 +2393,576 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(parsed.searchParams.get('fuel_status')).toBeNull();
         expect(parsed.searchParams.get('fuel_request')).toBe('902');
         expect(parsed.searchParams.get('fuel_search')).toBe('FPO-2026-0902');
+    });
+
+    it('computes burnRateVariancePercent via consumption for km/L and renders consistent variance signs in WeeklyFuelSummaryPanel', () => {
+        expect(burnRateVariancePercent(5.0, 10.0, 'km/L')).toBe(100);
+        expect(burnRateVariancePercent(12.5, 10.0, 'km/L')).toBe(-20);
+        expect(burnRateVariancePercent(10.0, 10.0, ' km/l ')).toBe(0);
+        expect(burnRateVariancePercent(0, 10.0, 'km/L')).toBeNull();
+        expect(burnRateVariancePercent(-2, 10.0, 'km/L')).toBeNull();
+        expect(burnRateVariancePercent(15.0, 10.0, 'L/hr')).toBe(50);
+        expect(burnRateVariancePercent(8.0, 10.0, 'L/hr')).toBe(-20);
+        expect(burnRateVariancePercent(0.3, 0.2, 'L/km')).toBe(50);
+        expect(burnRateVariancePercent(15.0, 10.0)).toBe(50);
+
+        render(
+            <WeeklyFuelSummaryPanel
+                loading={false}
+                error={null}
+                summary={{
+                    week_starting: '2026-12-01',
+                    week_ending: '2026-12-07',
+                    summary: {
+                        total_litres_requested: 900,
+                        total_litres_consumed: 950,
+                        net_variance_litres: 50,
+                        net_variance_percentage: 5.6,
+                        total_spend: 61750,
+                        average_price_per_litre: 65,
+                        logs_count: 3,
+                        anomalies_count: 2,
+                    },
+                    by_asset: [
+                        {
+                            asset_id: 11,
+                            asset_code: 'TRK-HIGH',
+                            asset_name: 'High-Burn Truck',
+                            total_litres: 400,
+                            total_cost: 26000,
+                            average_burn_rate: 5.0,
+                            burn_rate_unit: 'km/L',
+                            baseline_burn_rate: 10.0,
+                            anomaly_count: 1,
+                        },
+                        {
+                            asset_id: 12,
+                            asset_code: 'TRK-ECON',
+                            asset_name: 'Efficient Truck',
+                            total_litres: 200,
+                            total_cost: 13000,
+                            average_burn_rate: 12.5,
+                            burn_rate_unit: 'km/L',
+                            baseline_burn_rate: 10.0,
+                            anomaly_count: 0,
+                        },
+                        {
+                            asset_id: 13,
+                            asset_code: 'CRN-501',
+                            asset_name: 'Tadano 50T Mobile Crane',
+                            total_litres: 350,
+                            total_cost: 22750,
+                            average_burn_rate: 15.0,
+                            burn_rate_unit: 'L/hr',
+                            baseline_burn_rate: 10.0,
+                            anomaly_count: 1,
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        const summary = screen.getByTestId('weekly-fuel-summary');
+        const rows = within(summary).getAllByRole('row').slice(1);
+        expect(rows).toHaveLength(3);
+        expect(rows[0]).toHaveTextContent('TRK-HIGH');
+        expect(rows[0]).toHaveTextContent('+100% · 1 flagged');
+        expect(rows[1]).toHaveTextContent('TRK-ECON');
+        expect(rows[1]).toHaveTextContent('-20%');
+        expect(rows[2]).toHaveTextContent('CRN-501');
+        expect(rows[2]).toHaveTextContent('+50% · 1 flagged');
+    });
+
+    it('keeps FuelExportModal truthful when status and search filters are active and only applies fuel_source', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_tab=consumption&fuel_status=anomalies&fuel_source=petron_partner&fuel_search=CRN-01',
+        );
+
+        const { unmount } = render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities({
+                    export_reports: true,
+                    view_fuel_summary: false,
+                })}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Export fuel records',
+        });
+        expect(dialog).toHaveTextContent('Petron PO');
+        expect(dialog).toHaveTextContent(
+            'Include weekly consumption & burn-rate variance (Petron PO)',
+        );
+        expect(dialog).toHaveTextContent(
+            'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
+        );
+        expect(dialog).not.toHaveTextContent('search: "CRN-01"');
+        expect(dialog).not.toHaveTextContent('(Anomalies');
+        expect(lastUseFormInitial?.fuel_source).toBe('petron_partner');
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Start export' }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/reports/exports',
+            expect.objectContaining({
+                preserveScroll: true,
+                preserveState: true,
+            }),
+        );
+        unmount();
+
+        // When only status + search are active (fuel_source=all), no Active filters chip is claimed
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_search=TRK-202',
+        );
+
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities({ export_reports: true })}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        const noSourceDialog = screen.getByRole('dialog', {
+            name: 'Export fuel records',
+        });
+        expect(within(noSourceDialog).queryByText('Active filters')).toBeNull();
+        expect(noSourceDialog).not.toHaveTextContent('Pending review');
+        expect(noSourceDialog).not.toHaveTextContent('search: "TRK-202"');
+        expect(noSourceDialog).toHaveTextContent(
+            'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
+        );
+        expect(lastUseFormInitial?.fuel_source).toBeNull();
+    });
+
+    it('appends inline=1 to API attachment PDF URLs while preserving query and hash and leaving image URLs untouched', () => {
+        const apiPdfRequest: FuelRequestViewModel = {
+            ...createSampleRequests()[4],
+            logs: [
+                {
+                    ...createSampleRequests()[4].logs![0],
+                    receipt_path: 'receipts/slip.pdf',
+                    receipt_url: '/api/v1/attachments/77/download?v=2#page=3',
+                    receipt_mime_type: 'application/pdf',
+                },
+            ],
+        };
+
+        const { unmount } = render(
+            <FuelRequestDetail
+                request={apiPdfRequest}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'View receipt' }));
+        const pdfDialog = screen.getByRole('dialog', {
+            name: 'Receipt for FUEL-REQ-105',
+        });
+        const iframe = within(pdfDialog).getByTitle('Receipt for FUEL-REQ-105');
+        expect(iframe).toHaveAttribute(
+            'src',
+            '/api/v1/attachments/77/download?v=2&inline=1#page=3',
+        );
+        expect(
+            within(pdfDialog).getByRole('link', { name: /Open full size/i }),
+        ).toHaveAttribute(
+            'href',
+            '/api/v1/attachments/77/download?v=2&inline=1#page=3',
+        );
+        unmount();
+
+        // Non-PDF attachment image URL stays untouched
+        const imageRequest: FuelRequestViewModel = {
+            ...createSampleRequests()[4],
+            logs: [
+                {
+                    ...createSampleRequests()[4].logs![0],
+                    receipt_path: 'receipts/slip.jpg',
+                    receipt_url: '/operations/attachments/88/download',
+                    receipt_mime_type: 'image/jpeg',
+                },
+            ],
+        };
+
+        render(
+            <FuelRequestDetail
+                request={imageRequest}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'View receipt' }));
+        const imgDialog = screen.getByRole('dialog', {
+            name: 'Receipt for FUEL-REQ-105',
+        });
+        expect(
+            within(imgDialog).getByRole('img', {
+                name: 'Receipt for FUEL-REQ-105',
+            }),
+        ).toHaveAttribute('src', '/operations/attachments/88/download');
+        expect(
+            within(imgDialog).getByRole('link', { name: /Open full size/i }),
+        ).toHaveAttribute('href', '/operations/attachments/88/download');
+    });
+
+    it('forwards optional dispensed_at as ISO-8601 in FuelSurface proxy-log multipart submission', () => {
+        const verifiedPo: FuelRequestViewModel = {
+            ...createSampleRequests()[3],
+            id: 210,
+            reference: 'FUEL-REQ-210',
+            status: { value: 'verified', label: 'Verified' },
+            fuel_source: {
+                value: 'petron_partner',
+                label: 'Petron partner (PO)',
+                short_label: 'Petron PO',
+            },
+            authorized_station_code: 'PET-BLG',
+            authorized_station_name: 'Petron Balagtas - MacArthur Hwy',
+            po_number: 'FPO-2026-0210',
+            is_po_expired: false,
+        };
+
+        window.history.replaceState({}, '', '/?view=fuel&fuel_request=210');
+
+        render(
+            <FuelSurface
+                requests={[verifiedPo]}
+                capabilities={createCapabilities({ record_proxy_fuel: true })}
+                currentUserId={1}
+            />,
+        );
+
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(
+            screen.getByRole('menuitem', {
+                name: 'Record refuel (office proxy)…',
+            }),
+        );
+
+        const proxyDialog = screen.getByRole('dialog', {
+            name: 'Record refuel (office proxy)',
+        });
+        const localPumpTime = '2026-12-02T10:30';
+        const expectedIso = new Date(localPumpTime).toISOString();
+
+        fireEvent.change(within(proxyDialog).getByLabelText(/Proxy reason/i), {
+            target: { value: 'Recorded from Petron charge slip after shift' },
+        });
+        fireEvent.change(
+            within(proxyDialog).getByLabelText(/Actual quantity \(L\)/i),
+            { target: { value: '245' } },
+        );
+        fireEvent.change(within(proxyDialog).getByLabelText(/Dispensed at/i), {
+            target: { value: localPumpTime },
+        });
+        fireEvent.change(
+            within(proxyDialog).getByLabelText(/No receipt reason/i),
+            { target: { value: 'vendor_no_receipt' } },
+        );
+        fireEvent.click(
+            within(proxyDialog).getByRole('button', {
+                name: 'Record fuel log',
+            }),
+        );
+
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/fuel-requests/210/proxy-log',
+            expect.objectContaining({
+                proxy_reason: 'Recorded from Petron charge slip after shift',
+                quantity_litres: '245',
+                dispensed_at: expectedIso,
+                no_receipt_reason: 'vendor_no_receipt',
+            }),
+            expect.objectContaining({
+                forceFormData: true,
+                preserveScroll: true,
+            }),
+        );
+    });
+
+    it('renders Recent fuel exports filtered to fuel datasets with retry, download, auto-polling, and admin copy', () => {
+        vi.useFakeTimers();
+
+        try {
+            render(
+                <FuelSurface
+                    requests={createSampleRequests()}
+                    hasReportsNav={false}
+                    capabilities={createCapabilities({ export_reports: true })}
+                    exports={[
+                        {
+                            id: 'f-ready',
+                            export_type: {
+                                value: 'fuel_logs',
+                                label: 'Fuel receipts & logs',
+                            },
+                            format: 'CSV',
+                            status: { value: 'completed', label: 'Completed' },
+                            filters: null,
+                            file_size_bytes: 1024,
+                            row_count: 10,
+                            error_message: null,
+                            expires_at: null,
+                            created_at: '2026-12-20T08:00:00Z',
+                            completed_at: '2026-12-20T08:01:00Z',
+                            is_downloadable: true,
+                            can_download: true,
+                            is_expired: false,
+                            download_url:
+                                '/operations/reports/exports/f-ready/download?sig=1',
+                            can_retry: false,
+                            retry_url: null,
+                        },
+                        {
+                            id: 'f-failed',
+                            export_type: {
+                                value: 'weekly_fuel_consumption',
+                                label: 'Weekly fuel consumption summary',
+                            },
+                            format: 'PDF',
+                            status: { value: 'failed', label: 'Failed' },
+                            filters: null,
+                            file_size_bytes: null,
+                            row_count: null,
+                            error_message: 'Timed out.',
+                            expires_at: null,
+                            created_at: '2026-12-20T08:02:00Z',
+                            completed_at: null,
+                            is_downloadable: false,
+                            can_download: false,
+                            is_expired: false,
+                            download_url: null,
+                            can_retry: true,
+                            retry_url:
+                                '/operations/reports/exports/f-failed/retry',
+                        },
+                        {
+                            id: 'f-proc',
+                            export_type: {
+                                value: 'fuel_logs',
+                                label: 'Fuel receipts & logs',
+                            },
+                            format: 'PDF',
+                            status: {
+                                value: 'processing',
+                                label: 'Processing',
+                            },
+                            filters: null,
+                            file_size_bytes: null,
+                            row_count: null,
+                            error_message: null,
+                            expires_at: null,
+                            created_at: null,
+                            completed_at: null,
+                            is_downloadable: false,
+                            can_download: false,
+                            is_expired: false,
+                            download_url: null,
+                            can_retry: false,
+                            retry_url: null,
+                        },
+                        {
+                            id: 'other-ds',
+                            export_type: {
+                                value: 'dispatches',
+                                label: 'Dispatch lifecycle',
+                            },
+                            format: 'CSV',
+                            status: { value: 'completed', label: 'Completed' },
+                            filters: null,
+                            file_size_bytes: 512,
+                            row_count: 5,
+                            error_message: null,
+                            expires_at: null,
+                            created_at: null,
+                            completed_at: null,
+                            is_downloadable: true,
+                            can_download: true,
+                            is_expired: false,
+                            download_url: '/other',
+                            can_retry: false,
+                            retry_url: null,
+                        },
+                    ]}
+                />,
+            );
+
+            const panel = screen.getByRole('region', {
+                name: 'Recent fuel exports',
+            });
+            expect(
+                within(panel).getByRole('link', {
+                    name: 'Download Fuel receipts & logs CSV',
+                }),
+            ).toHaveAttribute(
+                'href',
+                '/operations/reports/exports/f-ready/download?sig=1',
+            );
+            expect(
+                within(panel).queryByText(/Dispatch lifecycle/i),
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(
+                within(panel).getByRole('button', {
+                    name: 'Retry Weekly fuel consumption summary PDF',
+                }),
+            );
+            expect(mockPost).toHaveBeenCalledWith(
+                '/operations/reports/exports/f-failed/retry',
+                {},
+                expect.objectContaining({ preserveScroll: true }),
+            );
+
+            act(() => {
+                vi.advanceTimersByTime(4000);
+            });
+            expect(router.reload).toHaveBeenCalledWith({
+                only: ['reportExports'],
+            });
+
+            fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+            const dialog = screen.getByRole('dialog', {
+                name: 'Export fuel records',
+            });
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Start export' }),
+            );
+            const postOpts = mockPost.mock.calls.at(-1)?.[1] as {
+                onSuccess?: () => void;
+            };
+            act(() => {
+                postOpts.onSuccess?.();
+            });
+            expect(
+                screen.getByText(/Recent fuel exports below/i),
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/Reports → Exports/i)).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('supports anomaly review and enforces single-manager SoD notice for unreviewed anomalies', () => {
+        const onReviewAnomaly = vi.fn();
+        const baseRequest = createSampleRequests()[4];
+        const anomalyRequest: FuelRequestViewModel = {
+            ...baseRequest,
+            id: 501,
+            requester: { id: 10, name: 'Operator Bob' },
+            logs: [
+                {
+                    ...baseRequest.logs![0],
+                    id: 9501,
+                    is_anomaly: true,
+                    requires_anomaly_review: true,
+                    anomaly_reason:
+                        'Fuel consumption exceeded baseline by 35%.',
+                    anomaly_reviewed_at: null,
+                    anomaly_review_note: null,
+                    anomaly_reviewed_by: null,
+                    recorded_by: { id: 10, name: 'Operator Bob' },
+                },
+            ],
+        };
+
+        const { rerender } = render(
+            <FuelRequestDetail
+                request={anomalyRequest}
+                capabilities={createCapabilities({ verify_fuel: true })}
+                currentUserId={1}
+                onTransition={vi.fn()}
+                onReviewAnomaly={onReviewAnomaly}
+            />,
+        );
+
+        expect(
+            screen.getByText('Fuel consumption exceeded baseline by 35%.'),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Mark anomaly reviewed' }),
+        );
+        fireEvent.change(
+            screen.getByLabelText('Anomaly review note (optional)'),
+            { target: { value: 'Verified generator transfer' } },
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm review' }));
+        expect(onReviewAnomaly).toHaveBeenCalledWith(
+            9501,
+            'Verified generator transfer',
+        );
+
+        // Self-logged anomaly shows explicit SoD notice to a verifier
+        rerender(
+            <FuelRequestDetail
+                request={{
+                    ...anomalyRequest,
+                    requester: { id: 1, name: 'Manager Alice' },
+                }}
+                capabilities={createCapabilities({ verify_fuel: true })}
+                currentUserId={1}
+                onTransition={vi.fn()}
+                onReviewAnomaly={onReviewAnomaly}
+            />,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Mark anomaly reviewed' }),
+        ).toBeNull();
+        expect(
+            screen.getByTestId('self-anomaly-review-guard'),
+        ).toHaveTextContent(/segregation of duties/i);
+
+        // Reviewed anomaly keeps historical reason and displays reviewer metadata
+        rerender(
+            <FuelRequestDetail
+                request={{
+                    ...anomalyRequest,
+                    logs: [
+                        {
+                            ...anomalyRequest.logs![0],
+                            requires_anomaly_review: false,
+                            anomaly_reviewed_at: '2026-12-05T10:00:00Z',
+                            anomaly_reviewed_by: {
+                                id: 2,
+                                name: 'Manager Carlos',
+                            },
+                            anomaly_review_note: 'Verified generator transfer',
+                        },
+                    ],
+                }}
+                capabilities={createCapabilities({ verify_fuel: true })}
+                currentUserId={1}
+                onTransition={vi.fn()}
+                onReviewAnomaly={onReviewAnomaly}
+            />,
+        );
+        expect(
+            screen.getByText('Fuel consumption exceeded baseline by 35%.'),
+        ).toBeInTheDocument();
+        expect(screen.getByTestId('anomaly-reviewed-meta')).toHaveTextContent(
+            /Anomaly reviewed/i,
+        );
+        expect(screen.getByTestId('anomaly-reviewed-meta')).toHaveTextContent(
+            /Manager Carlos/i,
+        );
     });
 });

@@ -734,14 +734,27 @@ function AccountStatus({ account }: { account: AccountUser }) {
     );
 }
 
+function userSearchFromHref(href: string): string {
+    const query = href.includes('?') ? href.slice(href.indexOf('?')) : '';
+
+    return new URLSearchParams(query).get('user_search') ?? '';
+}
+
 function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
-    const [search, setSearch] = useState('');
+    const inertiaPage = usePage<{
+        auth?: { user?: { id?: number } | null };
+    }>();
+    const pageUrl = inertiaPage.url;
+    const initialHref =
+        typeof window !== 'undefined' ? window.location.href : pageUrl;
+    const [search, setSearch] = useState(() => userSearchFromHref(initialHref));
     const [roleFilter, setRoleFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [showMobileDetail, setShowMobileDetail] = useState(false);
     const directoryHeadingRef = useRef<HTMLHeadingElement>(null);
     const detailBackButtonRef = useRef<HTMLButtonElement>(null);
     const previousMobileDetail = useRef(false);
+    const lastPageUrlRef = useRef(pageUrl);
     const {
         result,
         activeSystemAdministrators,
@@ -751,6 +764,33 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         setPage,
         refresh,
     } = useAccountList(search, roleFilter, statusFilter);
+
+    useEffect(() => {
+        if (pageUrl === lastPageUrlRef.current) {
+            return;
+        }
+
+        lastPageUrlRef.current = pageUrl;
+        const nextSearch = userSearchFromHref(pageUrl);
+        setSearch(nextSearch);
+        setPage(1);
+    }, [pageUrl, setPage]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const handlePopState = () => {
+            const nextSearch = userSearchFromHref(window.location.href);
+            setSearch(nextSearch);
+            setPage(1);
+        };
+
+        window.addEventListener('popstate', handlePopState);
+
+        return () => window.removeEventListener('popstate', handlePopState);
+    }, [setPage]);
     const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
     const [showCreate, setShowCreate] = useState(false);
     const [createFocusReturnTarget, setCreateFocusReturnTarget] =
@@ -778,9 +818,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         mode: 'create' | 'reset';
     } | null>(null);
     const [createDraftRestored, setCreateDraftRestored] = useState(false);
-    const currentUserId = usePage<{
-        auth?: { user?: { id?: number } | null };
-    }>().props.auth?.user?.id;
+    const currentUserId = inertiaPage.props.auth?.user?.id;
 
     const accounts = result?.data ?? EMPTY_ACCOUNT_LIST;
     const selectedAccount =
@@ -1989,12 +2027,12 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
 type UserAdminView = 'accounts' | 'credentials' | 'sos-contacts';
 
 /** The dashboard links straight to credentials or SOS contacts via `?tab=`. */
-function initialUsersView(canConfigureSos: boolean): UserAdminView {
-    if (typeof window === 'undefined') {
-        return 'accounts';
-    }
-
-    const tab = new URLSearchParams(window.location.search).get('tab');
+function usersViewFromHref(
+    href: string,
+    canConfigureSos: boolean,
+): UserAdminView {
+    const query = href.includes('?') ? href.slice(href.indexOf('?')) : '';
+    const tab = new URLSearchParams(query).get('tab');
 
     if (tab === 'credentials') {
         return 'credentials';
@@ -2014,12 +2052,39 @@ export function UserManagementWorkspaceSection({
     users: WorkspaceUserViewModel[];
     capabilities: WorkspaceCapabilities;
 }) {
+    const pageUrl = usePage().url;
     const canManage = capabilities.manage_users ?? false;
     const canConfigureSos = capabilities.configure_sos ?? false;
     const canViewAudit = capabilities.view_audit ?? false;
+    const initialHref =
+        typeof window !== 'undefined' ? window.location.href : pageUrl;
     const [activeView, setView] = useState<UserAdminView>(() =>
-        initialUsersView(canConfigureSos),
+        usersViewFromHref(initialHref, canConfigureSos),
     );
+    const lastPageUrlRef = useRef(pageUrl);
+
+    useEffect(() => {
+        if (pageUrl === lastPageUrlRef.current) {
+            return;
+        }
+
+        lastPageUrlRef.current = pageUrl;
+        setView(usersViewFromHref(pageUrl, canConfigureSos));
+    }, [canConfigureSos, pageUrl]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const handlePopState = () => {
+            setView(usersViewFromHref(window.location.href, canConfigureSos));
+        };
+
+        window.addEventListener('popstate', handlePopState);
+
+        return () => window.removeEventListener('popstate', handlePopState);
+    }, [canConfigureSos]);
 
     // Keep the address in step so a reload or shared link opens the same tab.
     const setActiveView = (view: UserAdminView) => {

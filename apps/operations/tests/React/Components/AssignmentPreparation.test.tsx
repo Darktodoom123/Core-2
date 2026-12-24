@@ -694,4 +694,40 @@ describe('candidate type filtering', () => {
             document.querySelector('[data-empty-categories]'),
         ).not.toHaveTextContent(/trucks/i);
     });
+
+    it('links Fleet and Equipment catalog shortcuts to web workspace views instead of raw JSON endpoints', () => {
+        render(
+            <AssetCandidates
+                candidates={[
+                    asset({
+                        id: 91,
+                        code: 'TRK-91',
+                        name: 'Prime mover',
+                        assignment_type: 'truck',
+                        assignment_label: 'Truck',
+                        subtype: 'prime_mover',
+                    }),
+                    asset({
+                        id: 92,
+                        code: 'CRN-92',
+                        name: '50T Mobile Crane',
+                        assignment_type: 'crane',
+                        assignment_label: 'Crane',
+                    }),
+                ]}
+                selectedIds={[]}
+                canAssign
+                onCandidatesSeen={vi.fn()}
+                onToggle={vi.fn()}
+                assetCatalogAccess={{ fleet: true, equipment: true }}
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'Open fleet asset catalog' }),
+        ).toHaveAttribute('href', '/?view=assets&asset_scope=fleet');
+        expect(
+            screen.getByRole('link', { name: 'Open equipment catalog' }),
+        ).toHaveAttribute('href', '/?view=assets&asset_scope=equipment');
+    });
 });

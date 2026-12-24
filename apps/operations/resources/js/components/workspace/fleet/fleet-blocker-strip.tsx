@@ -58,6 +58,7 @@ function fixFor(
                       onClick: () => onOpenTab('inspections'),
                   };
         case 'maintenance':
+        case 'preventive_maintenance':
             return {
                 label: 'View work orders',
                 onClick: () => onOpenTab('maintenance'),
@@ -86,9 +87,9 @@ export interface FleetIssue {
 }
 
 /**
- * Recorded issues that do not stop dispatch but need attention: a permit
- * that expires soon, or a defect flagged on the latest DVIR. Both come from
- * the asset's own data; the server's dispatchability decides what blocks.
+ * Recorded issues surfaced alongside dispatch blockers: a permit that expires
+ * soon, or a defect flagged on the latest DVIR (BR-DVR-002 requires lockout
+ * and workshop clearance review for any reported DVIR defect).
  */
 export function warningsFor(
     asset: AssetViewModel,
@@ -119,7 +120,7 @@ export function warningsFor(
             key: 'dvir-defect',
             tone: 'warns',
             label: 'The last DVIR flagged a defect',
-            detail: 'Not critical, so dispatch is allowed. Review it with the crew.',
+            detail: 'Any DVIR defect triggers safety lockout and requires workshop clearance before dispatch.',
             fix: {
                 label: 'View DVIR',
                 onClick: () => onOpenTab('dvir'),

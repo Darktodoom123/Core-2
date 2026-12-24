@@ -391,6 +391,17 @@ describe('State machine fixes', () => {
             }),
         ).toBe(false);
         expect(confirmSpy).not.toHaveBeenCalled();
+
+        // Leaving for another page with unsaved selections asks first and stays when declined
+        expect(
+            inertiaMocks.emitBefore({
+                method: 'get',
+                preserveUrl: false,
+                only: [],
+                url: new URL('/operations/fleet', window.location.origin),
+            }),
+        ).toBe(true);
+        expect(confirmSpy).toHaveBeenCalledOnce();
     });
 
     it('keeps CoverageForm expected reactive to plan reloads before local edits', async () => {

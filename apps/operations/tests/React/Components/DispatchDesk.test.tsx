@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DispatchDesk } from '@/components/workspace/dispatch-desk';
 import {
     deriveDispatchDeskConflicts,
@@ -12,10 +12,12 @@ import {
     hasResourceOverlap,
     resourceCommitments,
 } from '@/components/workspace/dispatch-desk/dispatch-resources';
+import { DispatchReviewPanel } from '@/components/workspace/dispatch-desk/dispatch-review-panel';
 import { readDispatchDeskState } from '@/components/workspace/dispatch-desk/use-dispatch-desk-state';
 import type {
     ApprovalViewModel,
     DispatchJobViewModel,
+    GptRecommendationViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
@@ -481,12 +483,12 @@ describe('DispatchDesk', () => {
             name: 'View reported delay for DSP-17: Traffic Congestion, estimated impact 45 minutes',
         });
         expect(delayLinks.length).toBeGreaterThan(0);
-        delayLinks.forEach((link) =>
-            expect(link).toHaveAttribute(
-                'href',
-                '/operations/dispatch-jobs/17#reported-delays',
-            ),
-        );
+        delayLinks.forEach((link) => {
+            const href = link.getAttribute('href') ?? '';
+            expect(href).toMatch(
+                /^\/operations\/dispatch-jobs\/17\?return_to=.*#reported-delays$/,
+            );
+        });
         expect(
             screen.getByRole('button', { name: /DSP-17/ }).querySelector('a'),
         ).toBeNull();
@@ -1032,5 +1034,469 @@ describe('DispatchDesk', () => {
         expect(rows[3]).toHaveTextContent('On leave / vacation');
         expect(rows[4]).toHaveTextContent('Leave Operator');
         expect(rows[4]).toHaveTextContent('On leave');
+    });
+
+    it('wires In progress Delayed only to dispatch_delayed=1 and shows All history on History tab', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=dispatch&dispatch_view=in-progress',
+        );
+
+        render(
+            <DispatchDesk
+                jobs={[
+                    {
+                        ...job(11, 'en_route'),
+                        status: { value: 'en_route', label: 'En route' },
+                    },
+                ]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Delayed only/i }));
+        expect(window.location.search).toContain('dispatch_delayed=1');
+        expect(window.location.search).not.toContain('dispatch_attention=1');
+
+        fireEvent.click(screen.getByRole('button', { name: /History/i }));
+        expect(screen.getByText('All history')).toBeInTheDocument();
+        expect(screen.queryByText('Last 30 days')).not.toBeInTheDocument();
+    });
+
+    it('keeps Activate locked in the review panel when an overlap blocks readiness and avoids Suggested on failed AI advice', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=dispatch&dispatch_view=schedule&dispatch_job=31',
+        );
+
+        const jobA = {
+            ...job(31, 'draft'),
+            reference: 'DSP-31',
+            personnel_assignments: [
+                {
+                    id: 1,
+                    user_id: 50,
+                    name: 'Rico Mendoza',
+                    type: 'crane_operator',
+                    response_status: {
+                        value: 'accepted' as const,
+                        label: 'Accepted',
+                    },
+                    responded_at: null,
+                    response_reason: null,
+                },
+            ],
+            asset_assignments: [
+                {
+                    id: 2,
+                    operational_asset_id: 90,
+                    code: 'CRN-90',
+                    name: '25T Mobile Crane',
+                    type: 'crane',
+                    kind: 'crane',
+                },
+            ],
+        };
+        const overlappingJob = {
+            ...job(32, 'scheduled'),
+            reference: 'DSP-32',
+            personnel_assignments: [
+                {
+                    id: 3,
+                    user_id: 50,
+                    name: 'Rico Mendoza',
+                    type: 'crane_operator',
+                    response_status: {
+                        value: 'accepted' as const,
+                        label: 'Accepted',
+                    },
+                    responded_at: null,
+                    response_reason: null,
+                },
+            ],
+        };
+
+        render(
+            <DispatchDesk
+                jobs={[jobA, overlappingJob]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                gptRecommendations={[
+                    {
+                        id: 401,
+                        purpose: 'dispatch_blocker_resolution',
+                        context_hash: 'hash-401',
+                        status: 'failed',
+                        subject_type: 'dispatch_job',
+                        subject_id: 31,
+                        prompt_summary: null,
+                        response_summary: 'Upstream model timed out.',
+                        recommendation: { job_version: 1 },
+                        blocker_options: [],
+                        created_at: '2026-09-05T07:00:00Z',
+                        applied_at: null,
+                        rejected_at: null,
+                    } as unknown as GptRecommendationViewModel,
+                ]}
+                capabilities={capabilities({
+                    blocker_resolution_enabled: true,
+                    request_gpt_assistance: true,
+                })}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        expect(
+            within(panel).getByRole('button', { name: 'Activate' }),
+        ).toHaveAttribute('aria-disabled', 'true');
+        expect(within(panel).getByText('Unavailable')).toBeInTheDocument();
+        expect(within(panel).queryByText('Suggested')).not.toBeInTheDocument();
+    });
+
+    it('renders stale HoS shifts as Unclosed shift (>24 h) in DispatchResources', () => {
+        render(
+            <DispatchResources
+                users={[
+                    {
+                        id: 77,
+                        name: 'Stale Shift Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: 'available',
+                        has_credentials: true,
+                        hos_summary: {
+                            shift_active: true,
+                            current_duty_status: 'Driving / Transit',
+                            hours_elapsed: 560.1,
+                            limit_warning_hours: 9,
+                            limit_cap_hours: 10,
+                            dole_warning: true,
+                            dole_limit_reached: true,
+                            is_stale: true,
+                            fatigue_status: 'violation',
+                        },
+                    },
+                ]}
+                assets={[]}
+                jobs={[]}
+                initialDate="2026-09-05"
+                returnTo="/?view=assign"
+                refreshing={false}
+                fullPage
+            />,
+        );
+
+        expect(
+            screen.getAllByText(/Unclosed shift \(>24 h\)/).length,
+        ).toBeGreaterThan(0);
+        expect(screen.getByText('>24 h (unclosed)')).toBeInTheDocument();
+        expect(screen.queryByText(/560\.1/)).not.toBeInTheDocument();
+    });
+
+    it('hides rejected human notes, expired summaries, and stale-version advice in the review panel', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?dispatch_view=schedule&dispatch_job=31',
+        );
+        const targetJob = { ...job(31, 'scheduled'), version: 2 };
+        const baseRec = {
+            id: 501,
+            purpose: 'dispatch_assignment',
+            context_hash: 'hash-501',
+            subject_type: 'dispatch_job',
+            subject_id: 31,
+            prompt_summary: null,
+            proposed_personnel: [],
+            proposed_assets: [],
+            conflicts: [],
+            model: 'gpt-6-luna',
+            cost_usd: null,
+            usage: null,
+            generated_at: '2026-09-05T07:00:00Z',
+            latency_ms: null,
+            purge_at: null,
+            is_retryable: false,
+            error_message: null,
+            retry_url: '/operations/gpt-recommendations/501/retry',
+            requested_by: { id: 1, name: 'Manager' },
+            decided_by: null,
+            decided_at: null,
+            created_at: '2026-09-05T07:00:00Z',
+            is_advisory: true,
+        } as unknown as GptRecommendationViewModel;
+
+        const { rerender } = render(
+            <DispatchDesk
+                jobs={[targetJob]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                gptRecommendations={[
+                    {
+                        ...baseRec,
+                        status: 'rejected',
+                        is_expired: false,
+                        expires_at: '2099-09-05T07:15:00Z',
+                        response_summary: 'Manager chose Ben manually',
+                        recommendation: { job_version: 2 },
+                    },
+                ]}
+                capabilities={capabilities({ request_gpt_assistance: true })}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        let panel = screen.getByRole('region', { name: 'Dispatch details' });
+        expect(
+            within(panel).queryByText('Manager chose Ben manually'),
+        ).not.toBeInTheDocument();
+        expect(within(panel).queryByText('Suggested')).not.toBeInTheDocument();
+
+        rerender(
+            <DispatchDesk
+                jobs={[targetJob]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                gptRecommendations={[
+                    {
+                        ...baseRec,
+                        status: 'pending_review',
+                        is_expired: false,
+                        expires_at: '2020-01-01T00:00:00Z',
+                        response_summary: 'Expired summary should stay hidden',
+                        recommendation: { job_version: 2 },
+                    },
+                ]}
+                capabilities={capabilities({ request_gpt_assistance: true })}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        panel = screen.getByRole('region', { name: 'Dispatch details' });
+        expect(
+            within(panel).queryByText('Expired summary should stay hidden'),
+        ).not.toBeInTheDocument();
+        expect(
+            within(panel).getAllByText('Refresh needed').length,
+        ).toBeGreaterThan(0);
+
+        rerender(
+            <DispatchDesk
+                jobs={[targetJob]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                gptRecommendations={[
+                    {
+                        ...baseRec,
+                        status: 'pending_review',
+                        is_expired: false,
+                        expires_at: '2099-01-01T00:00:00Z',
+                        response_summary: 'Stale version summary',
+                        recommendation: { job_version: 1 },
+                    },
+                ]}
+                capabilities={capabilities({ request_gpt_assistance: true })}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        panel = screen.getByRole('region', { name: 'Dispatch details' });
+        expect(
+            within(panel).queryByText('Stale version summary'),
+        ).not.toBeInTheDocument();
+        expect(within(panel).queryByText('Suggested')).not.toBeInTheDocument();
+        expect(
+            within(panel).getAllByText('Refresh needed').length,
+        ).toBeGreaterThan(0);
+    });
+
+    it('updates the advice clock when switching dispatches so already-expired advice is not shown as Suggested (F7-1)', async () => {
+        vi.useFakeTimers();
+
+        try {
+            vi.setSystemTime(new Date('2026-09-05T07:00:00Z'));
+
+            const jobOne = { ...job(31, 'scheduled'), version: 2 };
+            const jobTwo = { ...job(32, 'scheduled'), version: 1 };
+            const makeAdvice = (
+                id: number,
+                subjectId: number,
+                jobVersion: number,
+                expiresAt: string,
+                summary: string,
+            ) =>
+                ({
+                    id,
+                    purpose: 'dispatch_assignment',
+                    context_hash: `hash-${id}`,
+                    subject_type: 'dispatch_job',
+                    subject_id: subjectId,
+                    status: 'pending_review',
+                    is_expired: false,
+                    is_stale: false,
+                    expires_at: expiresAt,
+                    prompt_summary: null,
+                    response_summary: summary,
+                    recommendation: { job_version: jobVersion },
+                    proposed_personnel: [],
+                    proposed_assets: [],
+                    conflicts: [],
+                    model: 'gpt-6-luna',
+                    cost_usd: null,
+                    usage: null,
+                    generated_at: '2026-09-05T06:50:00Z',
+                    latency_ms: null,
+                    purge_at: null,
+                    is_retryable: false,
+                    error_message: null,
+                    retry_url: `/operations/gpt-recommendations/${id}/retry`,
+                    requested_by: { id: 1, name: 'Manager' },
+                    decided_by: null,
+                    decided_at: null,
+                    created_at: '2026-09-05T06:50:00Z',
+                    is_advisory: true,
+                }) as unknown as GptRecommendationViewModel;
+
+            const recommendations = [
+                makeAdvice(
+                    601,
+                    31,
+                    2,
+                    '2026-09-05T07:15:00Z',
+                    'Fresh summary for job 31',
+                ),
+                makeAdvice(
+                    602,
+                    32,
+                    1,
+                    '2026-09-05T07:05:00Z',
+                    'Expired summary for job 32',
+                ),
+            ];
+
+            const { rerender } = render(
+                <DispatchReviewPanel
+                    job={jobOne}
+                    selectionUnavailable={false}
+                    conflicts={[]}
+                    returnTo="/?view=dispatch"
+                    recommendations={recommendations}
+                    capabilities={capabilities({
+                        request_gpt_assistance: true,
+                    })}
+                    onClose={vi.fn()}
+                />,
+            );
+
+            expect(screen.getByText('Suggested')).toBeInTheDocument();
+            expect(
+                screen.getByText('Fresh summary for job 31'),
+            ).toBeInTheDocument();
+
+            // Advance 6 minutes to 07:06:00Z: job 32 advice expired at 07:05:00Z.
+            await act(async () => {
+                vi.advanceTimersByTime(6 * 60_000);
+            });
+
+            rerender(
+                <DispatchReviewPanel
+                    job={jobTwo}
+                    selectionUnavailable={false}
+                    conflicts={[]}
+                    returnTo="/?view=dispatch"
+                    recommendations={recommendations}
+                    capabilities={capabilities({
+                        request_gpt_assistance: true,
+                    })}
+                    onClose={vi.fn()}
+                />,
+            );
+
+            await act(async () => {
+                vi.advanceTimersByTime(10);
+            });
+
+            expect(screen.queryByText('Suggested')).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Expired summary for job 32'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getAllByText('Refresh needed').length,
+            ).toBeGreaterThan(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe('dispatch review panel AI suggestion (L2-3)', () => {
+    const renderPanel = (
+        status: DispatchJobViewModel['status']['value'],
+        overrides: Partial<WorkspaceCapabilities> = {},
+    ) =>
+        render(
+            <DispatchReviewPanel
+                job={job(70, status)}
+                selectionUnavailable={false}
+                conflicts={[]}
+                returnTo="/?view=dispatch"
+                recommendations={[]}
+                capabilities={capabilities({
+                    request_gpt_assistance: true,
+                    ...overrides,
+                })}
+                onClose={vi.fn()}
+            />,
+        );
+
+    it.each([
+        'dispatched',
+        'accepted',
+        'en_route',
+        'arrived',
+        'working',
+    ] as const)(
+        'hides the default AI suggestion once the dispatch is %s',
+        (status) => {
+            renderPanel(status);
+            expect(
+                screen.queryByRole('region', { name: 'AI suggestion' }),
+            ).not.toBeInTheDocument();
+        },
+    );
+
+    it.each(['draft', 'pending_approval', 'scheduled'] as const)(
+        'shows the default AI suggestion while the dispatch is %s',
+        (status) => {
+            renderPanel(status);
+            expect(
+                screen.getByRole('region', { name: 'AI suggestion' }),
+            ).toBeInTheDocument();
+        },
+    );
+
+    it('keeps blocker advice on a working dispatch', () => {
+        renderPanel('working', { blocker_resolution_enabled: true });
+        expect(
+            screen.getByRole('region', { name: 'AI suggestion' }),
+        ).toBeInTheDocument();
     });
 });

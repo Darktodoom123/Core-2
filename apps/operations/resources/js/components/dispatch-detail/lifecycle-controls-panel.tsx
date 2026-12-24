@@ -1,6 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import { Check, TriangleAlert } from 'lucide-react';
-import React, { useId, useReducer, useRef, useState } from 'react';
+import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { BreakGlassDialog, Button, Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -41,14 +41,18 @@ function lifecyclePanelReducer(
 export function LifecycleControlsPanel({
     job,
     capabilities,
+    reopenRequestKey = 0,
 }: {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
+    /** Increment to open the Reopen as Draft form from an external button (e.g. cancelled header banner). */
+    reopenRequestKey?: number;
 }) {
     const [activeAction, dispatchAction] = useReducer(
         lifecyclePanelReducer,
         null,
     );
+    const adminDetailsRef = useRef<HTMLDetailsElement | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [abortDialogOpen, setAbortDialogOpen] = useState(false);
     const [abortProcessing, setAbortProcessing] = useState(false);
@@ -137,6 +141,19 @@ export function LifecycleControlsPanel({
         canRestore ||
         (isInField && canEmergencyAbort);
     const expectedCancelRef = (job.reference ?? String(job.id)).trim();
+
+    useEffect(() => {
+        if (reopenRequestKey <= 0 || !canReopen) {
+            return;
+        }
+
+        if (adminDetailsRef.current) {
+            adminDetailsRef.current.open = true;
+            adminDetailsRef.current.scrollIntoView?.({ block: 'start' });
+        }
+
+        dispatchAction({ type: 'OPEN', mode: 'reopen' });
+    }, [canReopen, reopenRequestKey]);
 
     if (!canCancel && !hasSecondaryAdminControls) {
         return null;
@@ -527,13 +544,14 @@ export function LifecycleControlsPanel({
                     <p id={cancelNoteId} className="mt-3 text-xs text-muted">
                         {isInField
                             ? 'This is audited. Your name, timestamp, and reason are recorded in the permanent audit trail.'
-                            : 'You can reopen a cancelled dispatch as a new Draft later from History or More ⋯.'}
+                            : 'You can reopen a cancelled dispatch as a new Draft later from History or Administrative actions.'}
                     </p>
                 </form>
             </Modal>
 
             {hasSecondaryAdminControls && (
                 <details
+                    ref={adminDetailsRef}
                     id="administrative-actions"
                     className="overflow-hidden rounded-xl border border-line bg-surface"
                     aria-busy={
@@ -749,8 +767,8 @@ export function LifecycleControlsPanel({
                                 </h3>
                                 <p className="text-xs text-ink-soft">
                                     Restoring will recover this archived
-                                    dispatch back into active operational views
-                                    as a draft.
+                                    dispatch back into operational views with
+                                    its pre-archive status.
                                 </p>
                                 {restoreError && (
                                     <div

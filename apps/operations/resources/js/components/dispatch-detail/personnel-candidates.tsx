@@ -114,8 +114,10 @@ export function PersonnelCandidates({
 
     const visibleGroups = groups.filter(
         (group) =>
-            (typeFilter === 'all' && group.type !== 'driver') ||
-            group.type === typeFilter,
+            group.type === typeFilter ||
+            (typeFilter === 'all' &&
+                (group.type !== 'driver' ||
+                    candidates.some((c) => c.assignment_type === 'driver'))),
     );
     const matches = (candidate: PersonnelCandidateViewModel) => {
         if (showEligibleOnly && !candidate.eligible) {

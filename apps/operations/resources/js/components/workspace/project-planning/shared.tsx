@@ -69,7 +69,27 @@ export function usePlanningMutation() {
         });
     };
 
-    return { send, busy, errors };
+    const destroy = (
+        url: string,
+        data: Record<string, unknown>,
+        done?: () => void,
+    ) => {
+        if (busy) {
+            return;
+        }
+
+        setBusy(true);
+        setErrors([]);
+        router.delete(url, {
+            data: data as Parameters<typeof router.post>[1],
+            preserveScroll: true,
+            onError: (messages) => setErrors(Object.values(messages)),
+            onSuccess: done,
+            onFinish: () => setBusy(false),
+        });
+    };
+
+    return { send, destroy, busy, errors };
 }
 export async function planningGet<T>(
     url: string,

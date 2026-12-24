@@ -27,6 +27,7 @@ vi.mock('@inertiajs/react', () => ({
         patch: vi.fn(),
         delete: vi.fn(),
         reload: vi.fn(),
+        on: vi.fn(() => () => undefined),
         replace: vi.fn(({ url }: { url: string }) => {
             window.history.replaceState(window.history.state, '', url);
         }),

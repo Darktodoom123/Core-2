@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { AlertTriangle, ChevronLeft, Download, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
@@ -33,10 +33,68 @@ import type {
 type ReportView =
     'jobs' | 'inspections' | 'hours' | 'sos' | 'asset' | 'fuel' | 'exports';
 
-function readUrlParam(key: string): string | null {
+function readUrlParamFrom(url: string | undefined, key: string): string | null {
+    if (url) {
+        const searchIndex = url.indexOf('?');
+
+        if (searchIndex >= 0) {
+            return new URLSearchParams(url.slice(searchIndex)).get(key);
+        }
+
+        return null;
+    }
+
     return typeof window === 'undefined'
         ? null
         : new URLSearchParams(window.location.search).get(key);
+}
+
+function resolveReportView(
+    pageUrl: string | undefined,
+    permissions: {
+        canViewSos: boolean;
+        canViewAssetReports: boolean;
+        canViewFuelSummary: boolean;
+        canExportReports: boolean;
+    },
+): ReportView {
+    const param = readUrlParamFrom(pageUrl, 'report');
+
+    if (param === 'inspections') {
+        return 'inspections';
+    }
+
+    if (param === 'hours') {
+        return 'hours';
+    }
+
+    if (param === 'sos' && permissions.canViewSos) {
+        return 'sos';
+    }
+
+    if (param === 'asset' && permissions.canViewAssetReports) {
+        return 'asset';
+    }
+
+    if (param === 'fuel' && permissions.canViewFuelSummary) {
+        return 'fuel';
+    }
+
+    if (param === 'exports' && permissions.canExportReports) {
+        return 'exports';
+    }
+
+    if (param === null && permissions.canExportReports) {
+        const sectionParam =
+            readUrlParamFrom(pageUrl, 'view') ??
+            readUrlParamFrom(pageUrl, 'section');
+
+        if (sectionParam === 'exports') {
+            return 'exports';
+        }
+    }
+
+    return 'jobs';
 }
 
 /**
@@ -66,6 +124,7 @@ export function ReportsSurface({
     total?: number;
     pagination?: PaginationMeta;
 }) {
+    const page = usePage();
     const query = useReportQuery();
     const { state } = query;
     const [showExport, setShowExport] = useState(false);
@@ -75,44 +134,39 @@ export function ReportsSurface({
     const detailRef = useRef<HTMLDivElement>(null);
 
     const canViewAssetReports = capabilities.view_asset_reports;
+    const canViewFuelSummary = Boolean(capabilities.view_fuel_summary);
     const canExportReports = capabilities.export_reports;
     const canViewSos = capabilities.view_sos;
 
     const [initialAssetId] = useState<number | null>(() => {
-        const id = Number(readUrlParam('asset_id'));
+        const id = Number(readUrlParamFrom(page.url, 'asset_id'));
 
         return Number.isInteger(id) && id > 0 ? id : null;
     });
 
-    const [view, setView] = useState<ReportView>(() => {
-        const param = readUrlParam('report');
+    const [view, setView] = useState<ReportView>(() =>
+        resolveReportView(page.url, {
+            canViewSos,
+            canViewAssetReports,
+            canViewFuelSummary,
+            canExportReports,
+        }),
+    );
+    const [prevPageUrl, setPrevPageUrl] = useState(page.url);
 
-        if (param === 'inspections') {
-            return 'inspections';
+    if (page.url !== prevPageUrl) {
+        setPrevPageUrl(page.url);
+        const nextView = resolveReportView(page.url, {
+            canViewSos,
+            canViewAssetReports,
+            canViewFuelSummary,
+            canExportReports,
+        });
+
+        if (nextView !== view) {
+            setView(nextView);
         }
-
-        if (param === 'hours') {
-            return 'hours';
-        }
-
-        if (param === 'sos' && canViewSos) {
-            return 'sos';
-        }
-
-        if (param === 'asset' && canViewAssetReports) {
-            return 'asset';
-        }
-
-        if (param === 'fuel') {
-            return 'fuel';
-        }
-
-        if (param === 'exports' && canExportReports) {
-            return 'exports';
-        }
-
-        return 'jobs';
-    });
+    }
 
     const [weeklyFuelSummary, setWeeklyFuelSummary] =
         useState<WeeklyFuelSummaryData | null>(null);
@@ -133,11 +187,11 @@ export function ReportsSurface({
                 url.searchParams.set('report', next);
             }
 
-            window.history.replaceState(
-                window.history.state,
-                '',
-                `${url.pathname}${url.search}${url.hash}`,
-            );
+            router.replace({
+                url: `${url.pathname}${url.search}${url.hash}`,
+                preserveScroll: true,
+                preserveState: true,
+            });
         }
     };
 
@@ -159,7 +213,11 @@ export function ReportsSurface({
 
     // Load weekly fuel summary when the Fuel summary tab is opened.
     useEffect(() => {
-        if (view !== 'fuel' || weeklyFuelSummary !== null) {
+        if (
+            view !== 'fuel' ||
+            !canViewFuelSummary ||
+            weeklyFuelSummary !== null
+        ) {
             return;
         }
 
@@ -214,7 +272,7 @@ export function ReportsSurface({
         void load();
 
         return () => controller.abort();
-    }, [view, weeklyFuelSummary]);
+    }, [view, canViewFuelSummary, weeklyFuelSummary]);
 
     const selected =
         reports.find((report) => report.id === state.selectedId) ?? null;
@@ -275,7 +333,9 @@ export function ReportsSurface({
         ...(canViewAssetReports
             ? [{ value: 'asset' as const, label: 'Asset weekly' }]
             : []),
-        { value: 'fuel', label: 'Fuel summary' },
+        ...(canViewFuelSummary
+            ? [{ value: 'fuel' as const, label: 'Fuel summary' }]
+            : []),
         ...(canExportReports
             ? [
                   {
@@ -351,7 +411,7 @@ export function ReportsSurface({
                 >
                     <AssetWeeklyReportView initialAssetId={initialAssetId} />
                 </div>
-            ) : view === 'fuel' ? (
+            ) : view === 'fuel' && canViewFuelSummary ? (
                 <div
                     role="tabpanel"
                     id="reports-panel-fuel"

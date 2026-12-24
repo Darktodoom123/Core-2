@@ -65,11 +65,18 @@ export function AdminToday({
         ai: governance.data,
     });
     const doNow = buildAdminDoNow(attention, activeSosIncidents, now);
+    const accountScopeNote = accounts.partial
+        ? `Account and credential checks cover the first ${accounts.total} accounts loaded on Today. Open Users & access to review all accounts.`
+        : undefined;
 
     return (
         <div className="grid gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
             <div className="min-h-0 space-y-5 xl:overflow-y-auto">
-                <DoNowList items={doNow} onNavigate={onNavigate} />
+                <DoNowList
+                    items={doNow}
+                    loadingNote={accountScopeNote}
+                    onNavigate={onNavigate}
+                />
                 <SystemHealthPanel
                     health={health.data}
                     rows={subsystems(health.data, realtimeConnected)}

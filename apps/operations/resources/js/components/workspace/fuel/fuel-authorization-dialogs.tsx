@@ -61,6 +61,7 @@ export interface FuelProxyLogPayload {
     hour_meter?: string;
     total_cost?: string;
     fuel_station?: string;
+    dispensed_at?: string;
     receipt_number?: string;
     receipt?: File | null;
     no_receipt_reason?: FuelNoReceiptReasonValue | '';
@@ -2150,6 +2151,22 @@ function validateOptionalCost(value: string): string | null {
     return null;
 }
 
+function validateOptionalDispensedAt(value: string): string | null {
+    const trimmed = value.trim();
+
+    if (trimmed === '') {
+        return null;
+    }
+
+    const parsed = new Date(trimmed);
+
+    if (Number.isNaN(parsed.getTime())) {
+        return 'Enter a valid date and time.';
+    }
+
+    return null;
+}
+
 export interface RecordProxyFuelLogDialogProps {
     open: boolean;
     request: FuelRequestViewModel;
@@ -2186,6 +2203,7 @@ function RecordProxyFuelLogDialogInner({
     const [fuelStation, setFuelStation] = useState(
         request.authorized_station_name ?? '',
     );
+    const [dispensedAt, setDispensedAt] = useState('');
     const [receiptNumber, setReceiptNumber] = useState('');
     const [receiptFile, setReceiptFile] = useState<File | null>(null);
     const [noReceiptReason, setNoReceiptReason] = useState<
@@ -2203,6 +2221,9 @@ function RecordProxyFuelLogDialogInner({
     const [quantityError, setQuantityError] = useState<string | null>(null);
     const [meterError, setMeterError] = useState<string | null>(null);
     const [totalCostError, setTotalCostError] = useState<string | null>(null);
+    const [dispensedAtError, setDispensedAtError] = useState<string | null>(
+        null,
+    );
     const [evidenceError, setEvidenceError] = useState<string | null>(null);
     const [noReceiptNoteError, setNoReceiptNoteError] = useState<string | null>(
         null,
@@ -2213,6 +2234,7 @@ function RecordProxyFuelLogDialogInner({
     const meterRef = useRef<HTMLInputElement>(null);
     const totalCostRef = useRef<HTMLInputElement>(null);
     const fuelStationRef = useRef<HTMLInputElement>(null);
+    const dispensedAtRef = useRef<HTMLInputElement>(null);
     const receiptNumberRef = useRef<HTMLInputElement>(null);
     const receiptInputRef = useRef<HTMLInputElement>(null);
     const noReceiptReasonRef = useRef<HTMLSelectElement>(null);
@@ -2237,6 +2259,9 @@ function RecordProxyFuelLogDialogInner({
     const stationId = `${baseId}-fuel-station`;
     const stationHintId = `${baseId}-fuel-station-hint`;
     const stationErrorId = `${baseId}-fuel-station-error`;
+    const dispensedAtId = `${baseId}-dispensed-at`;
+    const dispensedAtHintId = `${baseId}-dispensed-at-hint`;
+    const dispensedAtErrorId = `${baseId}-dispensed-at-error`;
     const receiptNumberId = `${baseId}-receipt-number`;
     const receiptNumberHintId = `${baseId}-receipt-number-hint`;
     const receiptNumberErrorId = `${baseId}-receipt-number-error`;
@@ -2263,6 +2288,7 @@ function RecordProxyFuelLogDialogInner({
         ...(meterType ? [meterKey] : []),
         'total_cost',
         'fuel_station',
+        'dispensed_at',
         'receipt_number',
         'receipt',
         ...(!receiptFile ? ['no_receipt_reason'] : []),
@@ -2281,6 +2307,8 @@ function RecordProxyFuelLogDialogInner({
     const effectiveTotalCostError =
         totalCostError ?? activeServerError('total_cost');
     const effectiveFuelStationError = activeServerError('fuel_station');
+    const effectiveDispensedAtError =
+        dispensedAtError ?? activeServerError('dispensed_at');
     const effectiveReceiptNumberError = activeServerError('receipt_number');
     const effectiveReceiptError = activeServerError('receipt');
     const effectiveEvidenceError =
@@ -2319,6 +2347,8 @@ function RecordProxyFuelLogDialogInner({
             totalCostRef.current.focus();
         } else if (serverErrors.fuel_station && fuelStationRef.current) {
             fuelStationRef.current.focus();
+        } else if (serverErrors.dispensed_at && dispensedAtRef.current) {
+            dispensedAtRef.current.focus();
         } else if (serverErrors.receipt_number && receiptNumberRef.current) {
             receiptNumberRef.current.focus();
         } else if (serverErrors.receipt && receiptInputRef.current) {
@@ -2378,6 +2408,14 @@ function RecordProxyFuelLogDialogInner({
 
         setTotalCostError(nextTotalCostError);
 
+        const nextDispensedAtError = validateOptionalDispensedAt(dispensedAt);
+
+        if (nextDispensedAtError) {
+            firstInvalid ??= dispensedAtRef.current;
+        }
+
+        setDispensedAtError(nextDispensedAtError);
+
         const nextEvidenceError =
             !receiptFile && noReceiptReason === ''
                 ? 'Attach a receipt file, or choose why there is no receipt.'
@@ -2407,6 +2445,7 @@ function RecordProxyFuelLogDialogInner({
             nextQuantityError ||
             nextMeterError ||
             nextTotalCostError ||
+            nextDispensedAtError ||
             nextEvidenceError ||
             nextNoReceiptNoteError
         ) {
@@ -2434,6 +2473,14 @@ function RecordProxyFuelLogDialogInner({
 
         if (fuelStation.trim() !== '') {
             payload.fuel_station = fuelStation.trim();
+        }
+
+        if (dispensedAt.trim() !== '') {
+            const parsedDispensedAt = new Date(dispensedAt.trim());
+
+            if (!Number.isNaN(parsedDispensedAt.getTime())) {
+                payload.dispensed_at = parsedDispensedAt.toISOString();
+            }
         }
 
         if (receiptNumber.trim() !== '') {
@@ -2806,6 +2853,67 @@ function RecordProxyFuelLogDialogInner({
                         <FieldErrorAlert
                             id={stationErrorId}
                             message={effectiveFuelStationError}
+                        />
+                    )}
+                </div>
+
+                <div className="space-y-1.5">
+                    <label
+                        htmlFor={dispensedAtId}
+                        className="block text-xs font-medium text-ink"
+                    >
+                        Dispensed at
+                    </label>
+                    <p id={dispensedAtHintId} className="text-xs text-ink-soft">
+                        {isPetronPartner
+                            ? 'Optional pump time if different from now — used to check Petron PO expiry.'
+                            : 'Optional actual pump time if recording later.'}
+                    </p>
+                    <input
+                        ref={dispensedAtRef}
+                        id={dispensedAtId}
+                        name="dispensed_at"
+                        type="datetime-local"
+                        value={dispensedAt}
+                        onChange={(event) => {
+                            const next = event.target.value;
+                            setDispensedAt(next);
+                            setDirtyFields((prev) => ({
+                                ...prev,
+                                dispensedAt: true,
+                            }));
+                            dismissServerError('dispensed_at');
+
+                            if (validateOptionalDispensedAt(next) === null) {
+                                setDispensedAtError(null);
+                            }
+                        }}
+                        onBlur={() => {
+                            if (dirtyFields.dispensedAt || submitted) {
+                                setDispensedAtError(
+                                    validateOptionalDispensedAt(dispensedAt),
+                                );
+                            }
+                        }}
+                        aria-invalid={
+                            effectiveDispensedAtError ? 'true' : 'false'
+                        }
+                        aria-describedby={
+                            effectiveDispensedAtError
+                                ? `${dispensedAtHintId} ${dispensedAtErrorId}`
+                                : dispensedAtHintId
+                        }
+                        className={cn(
+                            'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
+                            effectiveDispensedAtError
+                                ? 'border-danger focus-visible:ring-danger/30'
+                                : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
+                        )}
+                    />
+                    {effectiveDispensedAtError && (
+                        <FieldErrorAlert
+                            id={dispensedAtErrorId}
+                            message={effectiveDispensedAtError}
                         />
                     )}
                 </div>

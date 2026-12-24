@@ -11,6 +11,12 @@ interface DispatchSearchPage {
     per_page: number;
     attention_total: number;
     needs_assignment_total: number;
+    stage_counts?: {
+        dispatched: number;
+        en_route: number;
+        arrived: number;
+        working: number;
+    };
     desk_counts?: {
         in_progress: number;
         needs_attention: number;
@@ -66,8 +72,20 @@ export function dispatchSearchParams(state: DispatchDeskUrlState): string {
         page: String(state.page),
     });
 
-    if (state.attentionOnly && state.view !== 'history') {
+    if (state.attentionOnly && state.view === 'schedule') {
         params.set('attention', '1');
+    }
+
+    if (state.delayedOnly && state.view === 'in-progress') {
+        params.set('delayed', '1');
+    }
+
+    if (state.stage !== null && state.view === 'in-progress') {
+        params.set('stage', state.stage);
+    }
+
+    if (state.outcome !== 'all' && state.view === 'history') {
+        params.set('outcome', state.outcome);
     }
 
     if (state.needsAssignmentOnly && state.view === 'schedule') {

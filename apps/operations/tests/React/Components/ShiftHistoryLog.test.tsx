@@ -119,4 +119,85 @@ describe('ShiftHistoryLog', () => {
             }).toString(),
         ).toBe('limit=20');
     });
+
+    it('renders Force close for open shifts when meta.can_force_close is true and posts CSRF JSON', async () => {
+        document.cookie = 'XSRF-TOKEN=test-xsrf-token';
+        const openShift = shift(7, 'Carlos Open', {
+            status: { value: 'active', label: 'Active' },
+            is_open: true,
+            ended_at: null,
+            is_certified: false,
+            certified_at: null,
+        });
+        let callCount = 0;
+        fetchMock.mockImplementation(
+            async (url: string, init?: RequestInit) => {
+                callCount += 1;
+
+                if (url === '/operations/hos-shifts/7/force-close') {
+                    expect(init?.method).toBe('POST');
+                    expect(init?.headers).toEqual(
+                        expect.objectContaining({
+                            'X-XSRF-TOKEN': 'test-xsrf-token',
+                            'Content-Type': 'application/json',
+                        }),
+                    );
+
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            data: { ...openShift, is_open: false },
+                            message:
+                                'Operator shift force-closed without certification.',
+                        }),
+                    };
+                }
+
+                return {
+                    ok: true,
+                    json: async () => ({
+                        data: [openShift],
+                        meta: {
+                            total: 1,
+                            has_more: false,
+                            next: null,
+                            can_force_close: true,
+                        },
+                    }),
+                };
+            },
+        );
+
+        render(<ShiftHistoryLog />);
+        await screen.findByText('Carlos Open');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Force close…' }));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Force close shift' }),
+        );
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            /at least 6 characters/i,
+        );
+
+        fireEvent.change(
+            screen.getByLabelText(/Reason \(required, min 6 characters\)/i),
+            { target: { value: 'Operator forgot to clock out' } },
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Force close shift' }),
+        );
+
+        await waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/hos-shifts/7/force-close',
+                expect.objectContaining({
+                    method: 'POST',
+                    body: JSON.stringify({
+                        reason: 'Operator forgot to clock out',
+                    }),
+                }),
+            );
+        });
+        expect(callCount).toBeGreaterThanOrEqual(3);
+    });
 });

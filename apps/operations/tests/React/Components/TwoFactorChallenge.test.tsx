@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TwoFactorChallenge from '@/pages/auth/two-factor-challenge';
 
 describe('TwoFactorChallenge Page Component', () => {
+    beforeEach(() => {
+        vi.mocked(router.post).mockReset();
+    });
     it('renders challenge prompt with masked email and submit button', () => {
         render(<TwoFactorChallenge email_obfuscated="ja**e@example.com" />);
 
@@ -93,5 +97,84 @@ describe('TwoFactorChallenge Page Component', () => {
         expect(
             screen.queryByRole('button', { name: 'Verify and sign in' }),
         ).toBeNull();
+    });
+
+    it('resets countdown to the fresh server TTL when Send a new code succeeds after expiry', () => {
+        const postMock = vi.mocked(router.post);
+
+        render(
+            <TwoFactorChallenge
+                email_obfuscated="e•••••@alibaton.ph"
+                expires_in_seconds={0}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Send a new code' }),
+        );
+
+        expect(postMock).toHaveBeenCalledWith(
+            '/login/challenge/resend',
+            {},
+            expect.objectContaining({
+                onSuccess: expect.any(Function),
+            }),
+        );
+
+        const options = postMock.mock.calls[0]?.[2] as {
+            onSuccess?: (page: unknown) => void;
+            onFinish?: () => void;
+        };
+
+        act(() => {
+            options.onSuccess?.({
+                props: { expires_in_seconds: 295 },
+            });
+            options.onFinish?.();
+        });
+
+        expect(screen.queryByText('This code expired.')).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Verify and sign in' }),
+        ).toBeInTheDocument();
+    });
+
+    it('clears stale code errors on resend start so new resend errors surface cleanly', () => {
+        const postMock = vi.mocked(router.post);
+
+        const { rerender } = render(
+            <TwoFactorChallenge
+                email_obfuscated="e•••••@alibaton.ph"
+                expires_in_seconds={0}
+                errors={{ code: 'Old wrong code.' }}
+            />,
+        );
+
+        expect(screen.getByText('Old wrong code.')).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Send a new code' }),
+        );
+
+        const options = postMock.mock.calls[0]?.[2] as {
+            onError?: () => void;
+            onFinish?: () => void;
+        };
+
+        act(() => {
+            options.onError?.();
+            options.onFinish?.();
+        });
+
+        rerender(
+            <TwoFactorChallenge
+                email_obfuscated="e•••••@alibaton.ph"
+                expires_in_seconds={0}
+                errors={{ email: 'Could not deliver verification code.' }}
+            />,
+        );
+
+        expect(
+            screen.getByText('Could not deliver verification code.'),
+        ).toBeInTheDocument();
     });
 });

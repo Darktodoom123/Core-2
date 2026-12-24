@@ -202,6 +202,13 @@ export function fuelUrl(state: FuelUrlState, href: string): string {
     return `${url.pathname}${search ? `?${search}` : ''}${url.hash}`;
 }
 
+export function isUnreviewedAnomaly(log: FuelLogViewModel): boolean {
+    return Boolean(
+        log.requires_anomaly_review ??
+        (log.is_anomaly && !log.anomaly_reviewed_at),
+    );
+}
+
 /** Stage counts across every request, or across the loaded ones as a fallback. */
 export function fuelCounts(
     stats: FuelRequestStatsViewModel | undefined,
@@ -244,7 +251,7 @@ export function fuelCounts(
         ),
         logged: count((r) => r.status.value === 'logged'),
         cancelled: count((r) => r.status.value === 'cancelled'),
-        anomalies: count((r) => Boolean(r.logs?.some((l) => l.is_anomaly))),
+        anomalies: count((r) => Boolean(r.logs?.some(isUnreviewedAnomaly))),
         receipt_review: count((r) =>
             Boolean(r.logs?.some((l) => l.requires_receipt_review)),
         ),
@@ -591,10 +598,34 @@ export interface WeeklyFuelSummaryData {
 export function burnRateVariancePercent(
     average: number | null,
     baseline: number | null,
+    unit?: string | null,
 ): number | null {
-    if (average === null || baseline === null || baseline <= 0) {
+    if (
+        average === null ||
+        baseline === null ||
+        !Number.isFinite(average) ||
+        !Number.isFinite(baseline) ||
+        baseline <= 0
+    ) {
         return null;
     }
 
-    return Math.round(((average - baseline) / baseline) * 1000) / 10;
+    let rounded: number;
+
+    if (unit?.trim().toLowerCase() === 'km/l') {
+        if (average <= 0) {
+            return null;
+        }
+
+        const actualBurn = 1 / average;
+        const baselineBurn = 1 / baseline;
+
+        rounded =
+            Math.round(((actualBurn - baselineBurn) / baselineBurn) * 1000) /
+            10;
+    } else {
+        rounded = Math.round(((average - baseline) / baseline) * 1000) / 10;
+    }
+
+    return rounded === 0 ? 0 : rounded;
 }

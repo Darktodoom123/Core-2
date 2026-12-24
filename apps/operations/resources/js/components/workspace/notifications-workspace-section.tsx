@@ -17,7 +17,10 @@ import type {
     NotificationNavigate,
 } from '@/components/workspace/notification-center-popover';
 import { cn } from '@/lib/utils';
-import type { NotificationViewModel } from '@/types/workspace';
+import type {
+    NotificationViewModel,
+    WorkspaceSection,
+} from '@/types/workspace';
 
 /** v3 M13 groups, in board order; safety reads "Safety · Needs you". */
 const GROUP_ORDER = ['safety', 'dispatch', 'fuel', 'system'] as const;
@@ -33,12 +36,14 @@ export function NotificationsSurface({
     total,
     hasMore = false,
     unreadCount,
+    availableSections,
     onNavigate,
 }: {
     notifications?: NotificationViewModel[];
     total?: number;
     hasMore?: boolean;
     unreadCount?: number;
+    availableSections?: ReadonlyArray<WorkspaceSection>;
     onNavigate?: NotificationNavigate;
 }) {
     const [categoryFilter, setCategoryFilter] =
@@ -197,6 +202,10 @@ export function NotificationsSurface({
 
                     if (requestSucceeded) {
                         afterFinish?.();
+                    } else {
+                        setLoadOlderError(
+                            'Notification could not be marked as read. Try again.',
+                        );
                     }
                 },
             },
@@ -245,7 +254,7 @@ export function NotificationsSurface({
             return;
         }
 
-        const target = notificationTarget(n);
+        const target = notificationTarget(n, availableSections);
         const navigate = () => {
             if (target) {
                 onNavigate?.(target.section, { params: target.params });
@@ -334,8 +343,17 @@ export function NotificationsSurface({
                                                     processingId !== null ||
                                                     markingAllAsRead
                                                 }
+                                                markingRead={
+                                                    processingId === n.id
+                                                }
+                                                availableSections={
+                                                    availableSections
+                                                }
                                                 onOpen={() =>
                                                     handleNotificationClick(n)
+                                                }
+                                                onMarkRead={() =>
+                                                    markAsRead(n.id)
                                                 }
                                             />
                                         ))}
@@ -381,21 +399,30 @@ export function NotificationsSurface({
     );
 }
 
-/** v3 M13 row: unread dot, 36 px tone tile, title and detail, time, one action. */
+/** v3 M13 row: unread dot, 36 px tone tile, title and detail, time, row actions. */
 function NotificationRow({
     notification,
     unread,
     disabled,
+    markingRead,
+    availableSections,
     onOpen,
+    onMarkRead,
 }: {
     notification: NotificationViewModel;
     unread: boolean;
     disabled: boolean;
+    markingRead: boolean;
+    availableSections?: ReadonlyArray<WorkspaceSection>;
     onOpen: () => void;
+    onMarkRead: () => void;
 }) {
     const presentation = presentNotification(notification);
     const Icon = presentation.Icon;
-    const destination = notificationDestination(notification);
+    const destination = notificationDestination(
+        notification,
+        availableSections,
+    );
     const actionLabel =
         destination === 'sos'
             ? 'View incident'
@@ -404,7 +431,7 @@ function NotificationRow({
               : 'Open';
 
     return (
-        <li className="relative flex min-h-[72px] flex-wrap items-center gap-y-2 border-b border-divider py-3 pr-4 pl-6 sm:h-[72px] sm:flex-nowrap sm:py-0 sm:pr-6 sm:pl-7">
+        <li className="relative flex min-h-[72px] flex-wrap items-center gap-y-2 border-b border-divider py-3 pr-4 pl-6 sm:min-h-[72px] sm:flex-nowrap sm:py-2 sm:pr-6 sm:pl-7">
             {unread && (
                 <span
                     className="absolute top-8 left-2.5 h-2 w-2 rounded-full bg-info"
@@ -437,17 +464,32 @@ function NotificationRow({
                     {formatRelativeTime(notification.created_at)}
                 </time>
             )}
-            {destination && (
-                <div className="ml-auto flex shrink-0 justify-end sm:ml-0 sm:w-[143px]">
-                    <Button
-                        size="md"
-                        variant="secondary"
-                        disabled={disabled}
-                        onClick={onOpen}
-                        aria-label={`${actionLabel}: ${presentation.title}`}
-                    >
-                        {actionLabel}
-                    </Button>
+            {(destination || unread) && (
+                <div className="ml-auto flex shrink-0 items-center justify-end gap-2 sm:ml-2 sm:min-w-[143px]">
+                    {unread && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="quiet"
+                            disabled={disabled}
+                            onClick={onMarkRead}
+                            aria-label={`Mark read: ${presentation.title}`}
+                        >
+                            {markingRead ? 'Marking…' : 'Mark read'}
+                        </Button>
+                    )}
+                    {destination && (
+                        <Button
+                            type="button"
+                            size="md"
+                            variant="secondary"
+                            disabled={disabled}
+                            onClick={onOpen}
+                            aria-label={`${actionLabel}: ${presentation.title}`}
+                        >
+                            {actionLabel}
+                        </Button>
+                    )}
                 </div>
             )}
         </li>

@@ -72,7 +72,7 @@ function show(overrides: Partial<DispatchAdvisoryCardProps> = {}) {
 }
 
 describe('dispatch advisory', () => {
-    it('keeps the confirmation open when assignment validation fails', () => {
+    it('keeps the advisory acknowledgement modal open when validation fails', () => {
         const onClose = vi.fn();
         vi.mocked(router.post).mockImplementationOnce(
             (_url, _data, options) => {
@@ -82,11 +82,23 @@ describe('dispatch advisory', () => {
                 options?.onFinish?.({} as never);
             },
         );
-        render(<AcceptGptModal rec={proposal} onClose={onClose} />);
-        expect(screen.getByRole('dialog')).toHaveTextContent('Sample Operator');
+        render(
+            <AcceptGptModal
+                rec={{
+                    ...proposal,
+                    proposed_personnel: [],
+                    proposed_assets: [],
+                    recommendation: { job_version: 2 },
+                }}
+                onClose={onClose}
+            />,
+        );
+        expect(screen.getByRole('dialog')).toHaveTextContent(
+            'Acknowledge advisory',
+        );
         fireEvent.click(
             screen.getByRole('button', {
-                name: 'Confirm & Apply 1 crew & 1 asset',
+                name: 'Acknowledge advisory',
             }),
         );
         expect(screen.getByRole('alert')).toHaveTextContent(
@@ -128,7 +140,11 @@ describe('dispatch advisory', () => {
         expect(screen.getByText('Sample Operator')).toBeInTheDocument();
         expect(screen.getByText('Crawler Crane')).toBeInTheDocument();
         expect(props.onReview).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Review & apply 1 crew & 1 asset',
+            }),
+        );
         expect(props.onReview).toHaveBeenCalledOnce();
         expect(props.onRequest).not.toHaveBeenCalled();
     });
@@ -273,21 +289,6 @@ describe('dispatch advisory', () => {
             expect(props.onRetry).toHaveBeenCalledOnce();
         },
     );
-
-    it('routes active dispatch resource changes through assignment review', () => {
-        show({
-            recommendation: proposal,
-            assignmentUrl: '/assignments?job=10',
-        });
-        expect(
-            screen.getByRole('link', {
-                name: /Review in assignment workspace/,
-            }),
-        ).toHaveAttribute('href', '/assignments?job=10');
-        expect(
-            screen.queryByRole('button', { name: /Review & apply/ }),
-        ).not.toBeInTheDocument();
-    });
 
     it('retains applied status after the proposal validity window expires', () => {
         show({
@@ -472,10 +473,16 @@ describe('dispatch advisory', () => {
         vi.useFakeTimers();
 
         try {
-            const props = show({
-                recommendation: { ...proposal, status: 'processing' },
+            const onRefreshStatus = vi.fn();
+            show({
+                recommendation: {
+                    ...proposal,
+                    status: 'processing',
+                    is_retryable: false,
+                },
                 manualAssignmentUrl: '/operations/dispatch-jobs/10',
                 canRetry: true,
+                onRefreshStatus,
             });
 
             expect(
@@ -489,16 +496,47 @@ describe('dispatch advisory', () => {
             expect(
                 screen.getByText('Taking longer than expected'),
             ).toBeInTheDocument();
-            const retryButton = screen.getByRole('button', {
-                name: /Retry check/i,
+            // Non-retryable pending recommendation must not offer Retry check (which would 403)
+            expect(
+                screen.queryByRole('button', { name: /Retry check/i }),
+            ).not.toBeInTheDocument();
+            const checkStatusButton = screen.getByRole('button', {
+                name: /Check status/i,
             });
-            expect(retryButton).toBeInTheDocument();
-            fireEvent.click(retryButton);
-            expect(props.onRetry).toHaveBeenCalledOnce();
+            fireEvent.click(checkStatusButton);
+            expect(onRefreshStatus).toHaveBeenCalledOnce();
 
             expect(
                 screen.getByRole('link', { name: /Assign manually/i }),
             ).toHaveAttribute('href', '/operations/dispatch-jobs/10');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('renders Retry check during prolonged wait once a pending recommendation becomes retryable', () => {
+        vi.useFakeTimers();
+
+        try {
+            const props = show({
+                recommendation: {
+                    ...proposal,
+                    status: 'processing',
+                    is_retryable: true,
+                },
+                manualAssignmentUrl: '/operations/dispatch-jobs/10',
+                canRetry: true,
+            });
+
+            act(() => {
+                vi.advanceTimersByTime(26000);
+            });
+
+            const retryButton = screen.getByRole('button', {
+                name: /Retry check/i,
+            });
+            fireEvent.click(retryButton);
+            expect(props.onRetry).toHaveBeenCalledOnce();
         } finally {
             vi.useRealTimers();
         }
@@ -613,7 +651,7 @@ describe('dispatch advisory', () => {
         expect(onReview).toHaveBeenCalledWith([2], [3]);
     });
 
-    it('allows opening full review modal from clean suggestions via Review details', () => {
+    it('does not render a duplicate Review details button alongside Review & apply', () => {
         const onReview = vi.fn();
 
         show({
@@ -621,10 +659,14 @@ describe('dispatch advisory', () => {
             onReview,
         });
 
-        const reviewDetailsButton = screen.getByRole('button', {
-            name: 'Review details',
+        expect(
+            screen.queryByRole('button', { name: 'Review details' }),
+        ).not.toBeInTheDocument();
+
+        const reviewButton = screen.getByRole('button', {
+            name: 'Review & apply 1 crew & 1 asset',
         });
-        fireEvent.click(reviewDetailsButton);
+        fireEvent.click(reviewButton);
 
         expect(onReview).toHaveBeenCalledOnce();
         expect(onReview).toHaveBeenCalledWith([2], [3]);
@@ -671,6 +713,8 @@ describe('dispatch advisory', () => {
             <AcceptGptModal
                 rec={{
                     ...proposal,
+                    proposed_personnel: [],
+                    proposed_assets: [],
                     conflicts: [
                         'Driver John exceeds maximum consecutive driving hours' as unknown as Record<
                             string,
@@ -690,32 +734,6 @@ describe('dispatch advisory', () => {
         expect(
             screen.queryByText('Review this constraint in the advisory.'),
         ).not.toBeInTheDocument();
-    });
-
-    it('disables apply button in AcceptGptModal when all resources are deselected', () => {
-        const onClose = vi.fn();
-        render(<AcceptGptModal rec={proposal} onClose={onClose} />);
-
-        const crewCheckbox = screen.getByRole('checkbox', {
-            name: 'Select Sample Operator',
-        });
-        const assetCheckbox = screen.getByRole('checkbox', {
-            name: 'Select CR-03 · Crawler Crane',
-        });
-
-        expect(crewCheckbox.closest('label')).toHaveClass('min-h-11');
-        expect(assetCheckbox.closest('label')).toHaveClass('min-h-11');
-
-        expect(crewCheckbox).toBeChecked();
-        expect(assetCheckbox).toBeChecked();
-
-        fireEvent.click(crewCheckbox);
-        fireEvent.click(assetCheckbox);
-
-        const submitButton = screen.getByRole('button', {
-            name: 'Confirm & Apply Selected',
-        });
-        expect(submitButton).toBeDisabled();
     });
 
     it('allows refreshing an expired proposal even when is_retryable is false', () => {
@@ -786,5 +804,109 @@ describe('dispatch advisory', () => {
         expect(
             screen.queryByText('GPT dispatch advisory'),
         ).not.toBeInTheDocument();
+    });
+
+    it('keeps the ticking expiry countdown outside the aria-live status region', () => {
+        vi.useFakeTimers();
+
+        try {
+            vi.setSystemTime(new Date('2026-09-23T02:00:00.000Z'));
+            const expiresAt = new Date(Date.now() + 60_000).toISOString();
+            show({
+                recommendation: {
+                    ...proposal,
+                    generated_at: '2026-09-23T01:45:00.000Z',
+                    expires_at: expiresAt,
+                    is_expired: false,
+                },
+            });
+
+            const statusRegion = screen.getByRole('status');
+            const initialStatusText = statusRegion.textContent;
+            expect(initialStatusText).not.toMatch(/\d+m \d+s left/);
+            expect(screen.getByText(/1m 0s left/)).toBeInTheDocument();
+
+            act(() => {
+                vi.advanceTimersByTime(5_000);
+            });
+
+            expect(statusRegion.textContent).toBe(initialStatusText);
+            expect(screen.getByText(/0m 55s left/)).toBeInTheDocument();
+
+            act(() => {
+                vi.advanceTimersByTime(56_000);
+            });
+
+            expect(statusRegion.textContent).toContain(
+                'Refresh before applying',
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['expired', 'stale', 'rejected'] as const)(
+        'hides conflicts, summary, and rationale when a proposal is %s',
+        (status) => {
+            show({
+                recommendation: {
+                    ...proposal,
+                    status,
+                    response_summary: 'Hidden AI summary for Sample Operator',
+                    conflicts: [{ reason: 'Hidden overlap conflict' }],
+                },
+                details: <div>Hidden detailed rationale</div>,
+            });
+
+            expect(
+                screen.queryByText('Hidden AI summary for Sample Operator'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Hidden overlap conflict'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Why this suggestion?'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Hidden detailed rationale'),
+            ).not.toBeInTheDocument();
+        },
+    );
+
+    it('guards against non-array conflicts without crashing', () => {
+        show({
+            recommendation: {
+                ...proposal,
+                conflicts:
+                    'Crane needs inspection' as unknown as GptRecommendationViewModel['conflicts'],
+            },
+        });
+
+        expect(screen.getByText('Crane needs inspection')).toBeInTheDocument();
+    });
+
+    it('removes the duplicate Review details button, uses text-brand-link on manual links, and avoids a duplicate primary CTA when embedded', () => {
+        show({
+            recommendation: proposal,
+            manualAssignmentUrl: '/operations/dispatch-jobs/10',
+            embedded: true,
+        });
+
+        expect(
+            screen.queryByRole('button', { name: 'Review details' }),
+        ).not.toBeInTheDocument();
+
+        const reviewButton = screen.getByRole('button', {
+            name: 'Review & apply 1 crew & 1 asset',
+        });
+        expect(reviewButton.className).not.toContain('ui-btn-primary');
+
+        show({
+            recommendation: { ...proposal, status: 'failed' },
+            manualAssignmentUrl: '/operations/dispatch-jobs/10',
+        });
+        expect(
+            screen.getByRole('link', { name: /Assign resources manually/i }),
+        ).toHaveClass('text-brand-link');
     });
 });

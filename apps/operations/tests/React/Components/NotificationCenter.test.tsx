@@ -262,4 +262,40 @@ describe('NotificationsSurface search accessibility', () => {
         });
         expect(heading.className).not.toContain('uppercase');
     });
+
+    it('offers an accessible per-row Mark read button on unread destination-less system notifications', () => {
+        const postMock = vi.mocked(router.post);
+        render(
+            <NotificationsSurface
+                notifications={[
+                    makeNotification('n-sys', {
+                        type: 'system.maintenance',
+                        dispatch_job: null,
+                        data: {
+                            event: 'system.maintenance',
+                            category: 'system',
+                            message: 'Scheduled nightly backup completed.',
+                        },
+                    }),
+                ]}
+                unreadCount={1}
+                availableSections={['overview', 'dispatch']}
+            />,
+        );
+
+        const markReadBtn = screen.getByRole('button', {
+            name: /^Mark read:/,
+        });
+        expect(markReadBtn).toHaveAttribute('type', 'button');
+
+        fireEvent.click(markReadBtn);
+        expect(postMock).toHaveBeenCalledWith(
+            '/operations/notifications/n-sys/read',
+            {},
+            expect.objectContaining({
+                preserveScroll: true,
+                preserveState: true,
+            }),
+        );
+    });
 });

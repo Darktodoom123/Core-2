@@ -21,6 +21,11 @@ export type DispatchDeskPeriod = 'day' | 'week' | 'month';
 export type DispatchSourceFilter =
     'all' | 'service_request' | 'rental_reservation' | 'manual';
 
+export type DispatchProgressStage =
+    'dispatched' | 'en_route' | 'arrived' | 'working';
+
+export type DispatchHistoryOutcome = 'all' | 'completed' | 'cancelled';
+
 export interface DispatchDeskProps {
     jobs: DispatchJobViewModel[];
     clients: ClientViewModel[];
@@ -55,6 +60,9 @@ export interface DispatchDeskUrlState {
     query: string;
     source: DispatchSourceFilter;
     attentionOnly: boolean;
+    delayedOnly: boolean;
+    stage: DispatchProgressStage | null;
+    outcome: DispatchHistoryOutcome;
     needsAssignmentOnly: boolean;
     selectedJobId: number | null;
     showIntake: boolean;

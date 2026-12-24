@@ -1,12 +1,13 @@
 import { useForm, router } from '@inertiajs/react';
 import { CalendarDays, CheckCircle2, Package, Plus, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
     Button,
     DataPair,
     DateTimePicker,
     EmptyState,
+    Modal,
     Panel,
 } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
@@ -231,6 +232,16 @@ export function LiveDispatchIntake({
     const [selectedItemKey, setSelectedItemKey] = useState<string | null>(
         initialRequestId ? `service-${initialRequestId}` : null,
     );
+
+    const selectedServiceRequestId = useMemo(() => {
+        if (selectedItemKey?.startsWith('service-')) {
+            const parsed = Number(selectedItemKey.slice(8));
+
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+        }
+
+        return initialRequestId ?? null;
+    }, [initialRequestId, selectedItemKey]);
 
     const changeQueuePage = (page: number) => {
         setSelectedItemKey(null);
@@ -503,7 +514,7 @@ export function LiveDispatchIntake({
                 {mode === 'service' && canReviewService && (
                     <ServiceIntakeSection
                         serviceRequests={visibleServiceRequests}
-                        initialRequestId={initialRequestId}
+                        initialRequestId={selectedServiceRequestId}
                         onClose={closeWorkflow}
                     />
                 )}
@@ -867,6 +878,14 @@ function RentalIntakeSection({
     const [pendingHandoffId, setPendingHandoffId] = useState<number | null>(
         null,
     );
+    const [cancelTarget, setCancelTarget] =
+        useState<RentalDispatchHandoffViewModel | null>(null);
+    const [cancelReason, setCancelReason] = useState('');
+    const [cancelError, setCancelError] = useState<string | null>(null);
+    const [cancelling, setCancelling] = useState(false);
+    const cancelReasonId = useId();
+    const cancelErrorId = useId();
+    const cancelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
     const convertRental = (reservationId: number) => {
         setPendingHandoffId(reservationId);
@@ -876,6 +895,51 @@ function RentalIntakeSection({
             {
                 preserveScroll: true,
                 onFinish: () => setPendingHandoffId(null),
+            },
+        );
+    };
+
+    const submitCancelRental = (event: FormEvent) => {
+        event.preventDefault();
+
+        if (!cancelTarget || cancelling) {
+            return;
+        }
+
+        const trimmed = cancelReason.trim();
+
+        if (trimmed === '') {
+            setCancelError('Enter a reason before cancelling this rental.');
+            cancelTextareaRef.current?.focus();
+
+            return;
+        }
+
+        setCancelling(true);
+        setCancelError(null);
+        router.post(
+            `/operations/rental-reservations/${cancelTarget.id}/cancel`,
+            { reason: trimmed },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setCancelTarget(null);
+                    setCancelReason('');
+                    setCancelError(null);
+                },
+                onError: (errors) => {
+                    const first =
+                        errors.reason ??
+                        errors.status ??
+                        Object.values(errors).find(Boolean);
+                    setCancelError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not cancel this rental reservation.',
+                    );
+                    cancelTextareaRef.current?.focus();
+                },
+                onFinish: () => setCancelling(false),
             },
         );
     };
@@ -1008,32 +1072,134 @@ function RentalIntakeSection({
                                     </ul>
                                 </div>
 
-                                <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                                     <span className="text-xs text-ink-soft">
                                         {handoff.ready
                                             ? 'Ready for dispatch'
                                             : 'Reservation confirmed'}
                                     </span>
-                                    <Button
-                                        size="sm"
-                                        variant="primary"
-                                        onClick={() =>
-                                            convertRental(handoff.id)
-                                        }
-                                        disabled={
-                                            isPending ||
-                                            !capabilities.create_rental_dispatch
-                                        }
-                                    >
-                                        {isPending
-                                            ? 'Converting…'
-                                            : 'Create rental dispatch'}
-                                    </Button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {handoff.can_cancel && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="danger"
+                                                aria-label={`Cancel rental ${handoff.reference}`}
+                                                disabled={
+                                                    isPending || cancelling
+                                                }
+                                                onClick={() => {
+                                                    setCancelReason('');
+                                                    setCancelError(null);
+                                                    setCancelTarget(handoff);
+                                                }}
+                                            >
+                                                Cancel rental…
+                                            </Button>
+                                        )}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="primary"
+                                            onClick={() =>
+                                                convertRental(handoff.id)
+                                            }
+                                            disabled={
+                                                isPending ||
+                                                !capabilities.create_rental_dispatch
+                                            }
+                                        >
+                                            {isPending
+                                                ? 'Converting…'
+                                                : 'Create rental dispatch'}
+                                        </Button>
+                                    </div>
                                 </div>
                             </div>
                         );
                     })}
                 </div>
+            )}
+
+            {cancelTarget && (
+                <Modal
+                    open
+                    onClose={() => {
+                        if (!cancelling) {
+                            setCancelTarget(null);
+                        }
+                    }}
+                    title={`Cancel rental ${cancelTarget.reference}?`}
+                    description="Cancels this rental reservation and records your reason in the audit trail."
+                    size="sm"
+                    closeOnBackdrop={!cancelling}
+                    closeOnEscape={!cancelling}
+                    footer={
+                        <div className="flex w-full justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={cancelling}
+                                onClick={() => setCancelTarget(null)}
+                            >
+                                Keep rental
+                            </Button>
+                            <Button
+                                type="submit"
+                                form={`intake-cancel-rental-${cancelTarget.id}`}
+                                variant="danger"
+                                disabled={cancelling}
+                            >
+                                {cancelling ? 'Cancelling…' : 'Cancel rental'}
+                            </Button>
+                        </div>
+                    }
+                >
+                    <form
+                        id={`intake-cancel-rental-${cancelTarget.id}`}
+                        onSubmit={submitCancelRental}
+                        noValidate
+                        className="space-y-2"
+                    >
+                        <label
+                            htmlFor={cancelReasonId}
+                            className="block text-xs font-semibold text-ink"
+                        >
+                            Cancellation reason (required)
+                        </label>
+                        <textarea
+                            ref={cancelTextareaRef}
+                            id={cancelReasonId}
+                            name="reason"
+                            rows={3}
+                            required
+                            maxLength={2000}
+                            value={cancelReason}
+                            aria-invalid={cancelError ? 'true' : undefined}
+                            aria-describedby={
+                                cancelError ? cancelErrorId : undefined
+                            }
+                            onChange={(e) => {
+                                setCancelReason(e.target.value);
+
+                                if (cancelError) {
+                                    setCancelError(null);
+                                }
+                            }}
+                            placeholder="State why this rental reservation is being cancelled…"
+                            className="w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        />
+                        {cancelError && (
+                            <p
+                                id={cancelErrorId}
+                                role="alert"
+                                className="text-xs font-medium text-danger"
+                            >
+                                {cancelError}
+                            </p>
+                        )}
+                    </form>
+                </Modal>
             )}
         </Panel>
     );

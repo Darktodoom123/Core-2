@@ -1111,7 +1111,7 @@ export function PersonnelWorkspaceSection({
                                 documents.
                             </span>{' '}
                             <span className="block sm:inline">
-                                Core 4 is meant to own these records. They are
+                                Core HR is meant to own these records. They are
                                 maintained in Core-2 for now.
                             </span>
                         </>

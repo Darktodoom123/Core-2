@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     AssignWorkspace,
     assignTabFromUrl,
+    operatorSearchFromUrl,
 } from '@/components/workspace/assign/assign-workspace';
 
 const replace = vi.fn();
+let currentPageUrl = '/?view=assign';
 
 vi.mock('@inertiajs/react', () => ({
     Link: ({ children, href, ...props }: ComponentProps<'a'>) => (
@@ -15,12 +17,21 @@ vi.mock('@inertiajs/react', () => ({
         </a>
     ),
     router: { replace: (...args: unknown[]) => replace(...args) },
-    usePage: () => ({ url: '/?view=assign', props: {} }),
+    usePage: () => ({ url: currentPageUrl, props: {} }),
 }));
 
 vi.mock('@/components/workspace/dispatch-desk/dispatch-resources', () => ({
-    DispatchResources: ({ fullPage }: { fullPage?: boolean }) => (
-        <div data-testid="people-and-assets">
+    DispatchResources: ({
+        fullPage,
+        initialQuery,
+    }: {
+        fullPage?: boolean;
+        initialQuery?: string;
+    }) => (
+        <div
+            data-testid="people-and-assets"
+            data-initial-query={initialQuery ?? ''}
+        >
             {fullPage ? 'full page' : 'panel'}
         </div>
     ),
@@ -33,6 +44,7 @@ vi.mock('@/components/workspace/project-planning-workspace', () => ({
 describe('Assign', () => {
     beforeEach(() => {
         replace.mockClear();
+        currentPageUrl = '/?view=assign';
         window.history.replaceState({}, '', '/?view=assign');
     });
 
@@ -47,6 +59,9 @@ describe('Assign', () => {
         expect(assignTabFromUrl('/?view=assign&assign_tab=other')).toBe(
             'people',
         );
+        expect(
+            operatorSearchFromUrl('/?view=assign&operator_search=Rico'),
+        ).toBe('Rico');
     });
 
     it('opens on Operators as a full page with Fleet availability link and switches to Coverage plans', () => {
@@ -79,5 +94,39 @@ describe('Assign', () => {
                 url: '/?view=assign&assign_tab=coverage',
             }),
         );
+    });
+
+    it('syncs active tab and operator_search when Inertia page URL updates', () => {
+        currentPageUrl = '/?view=assign&operator_search=Rico';
+        const { rerender } = render(
+            <AssignWorkspace
+                users={[]}
+                assets={[]}
+                jobs={[]}
+                planning={null}
+                refreshing={false}
+            />,
+        );
+
+        expect(screen.getByTestId('people-and-assets')).toHaveAttribute(
+            'data-initial-query',
+            'Rico',
+        );
+
+        currentPageUrl = '/?view=assign&assign_tab=coverage';
+        rerender(
+            <AssignWorkspace
+                users={[]}
+                assets={[]}
+                jobs={[]}
+                planning={null}
+                refreshing={false}
+            />,
+        );
+
+        expect(screen.getByTestId('coverage-plans')).toBeInTheDocument();
+        expect(
+            screen.getByRole('tab', { name: 'Coverage plans' }),
+        ).toHaveAttribute('aria-selected', 'true');
     });
 });

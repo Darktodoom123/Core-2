@@ -500,7 +500,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('displays the Core 4 ownership note and removes credentials via Class B DestructiveDialog without window.confirm', () => {
+        it('displays the Core HR ownership note and removes credentials via Class B DestructiveDialog without window.confirm', () => {
             render(
                 <PersonnelWorkspaceSection
                     users={[sampleUser]}
@@ -513,7 +513,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
 
             expect(
                 screen.getByText(
-                    'Core 4 is meant to own these records. They are maintained in Core-2 for now.',
+                    'Core HR is meant to own these records. They are maintained in Core-2 for now.',
                 ),
             ).toBeInTheDocument();
 
@@ -688,6 +688,32 @@ describe('Compliance Document Management & RBAC Gating', () => {
                     preserveState: true,
                 }),
             );
+        });
+
+        it('hides Replace file action on non-active documents', () => {
+            render(
+                <FleetDocumentsSection
+                    asset={{
+                        ...sampleAsset,
+                        documents: [
+                            {
+                                ...sampleAsset.documents![0],
+                                id: 302,
+                                title: 'Superseded Permit',
+                                status: 'superseded',
+                                validity_status: 'superseded',
+                            },
+                        ],
+                    }}
+                    canManage={true}
+                />,
+            );
+
+            expect(
+                screen.queryByRole('button', {
+                    name: 'Replace file for Superseded Permit',
+                }),
+            ).not.toBeInTheDocument();
         });
     });
 });

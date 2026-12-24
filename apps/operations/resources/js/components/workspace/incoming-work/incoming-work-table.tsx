@@ -43,6 +43,8 @@ export function IncomingWorkTable({
     onFilter,
     query,
     onQuery,
+    includeDispatched = false,
+    onIncludeDispatchedChange,
     selectedKey,
     onOpen,
     pending,
@@ -57,6 +59,8 @@ export function IncomingWorkTable({
     onFilter: (filter: IncomingFilter) => void;
     query: string;
     onQuery: (value: string) => void;
+    includeDispatched?: boolean;
+    onIncludeDispatchedChange?: (checked: boolean) => void;
     selectedKey: string | null;
     onOpen: (key: string, trigger?: HTMLElement | null) => void;
     pending: boolean;
@@ -103,6 +107,19 @@ export function IncomingWorkTable({
                         {TYPE_LABEL[mode]} · {counts[mode]}
                     </button>
                 ))}
+                {onIncludeDispatchedChange && (
+                    <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 text-xs font-medium whitespace-nowrap text-ink-soft select-none hover:text-ink">
+                        <input
+                            type="checkbox"
+                            checked={includeDispatched}
+                            onChange={(event) =>
+                                onIncludeDispatchedChange(event.target.checked)
+                            }
+                            className="h-4 w-4 rounded accent-[var(--color-ink)]"
+                        />
+                        <span>Include already dispatched</span>
+                    </label>
+                )}
                 {pending && (
                     <span className="ml-auto text-ink-soft" role="status">
                         <RefreshCw
@@ -233,6 +250,8 @@ function QueueRow({
                         )}
                     >
                         <span>{item.reference}</span> · {TYPE_LABEL[item.mode]}
+                        {(item.dispatch_jobs_count ?? 0) > 0 &&
+                            ` · ${item.dispatch_jobs_count} dispatched`}
                     </span>
                     <span className="mt-[3px] block truncate text-sm font-semibold text-ink">
                         {row.title}

@@ -8,10 +8,12 @@ import type {
     FleetTriageCounts,
     FleetTriageException,
 } from '@/components/workspace/fleet/fleet-triage-bar';
+import { ListPager } from '@/components/workspace/list-pager';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
     LocationUpdateViewModel,
+    PaginationMeta,
 } from '@/types/workspace';
 
 export type FleetCategoryFilter =
@@ -286,6 +288,9 @@ export interface FleetQueueProps {
     triageFilter?: FleetTriageException | null;
     onTriageFilterChange?: (filter: FleetTriageException | null) => void;
     triageCounts?: FleetTriageCounts;
+    pagination?: PaginationMeta;
+    pending?: boolean;
+    onPageChange?: (page: number) => void;
 }
 
 export function FleetQueue({
@@ -303,11 +308,18 @@ export function FleetQueue({
     triageFilter = null,
     onTriageFilterChange,
     triageCounts,
+    pagination,
+    pending = false,
+    onPageChange,
 }: FleetQueueProps) {
+    const searchInputId = useId();
+    const totalCount = pagination?.total ?? counts.total;
     const resultLabel =
-        assets.length === counts.total
-            ? `${counts.total} assets`
-            : `${assets.length} of ${counts.total} assets`;
+        pagination && pagination.last_page > 1
+            ? `${(pagination.current_page - 1) * pagination.per_page + 1}–${Math.min(pagination.current_page * pagination.per_page, pagination.total)} of ${pagination.total} assets`
+            : assets.length === totalCount
+              ? `${totalCount} assets`
+              : `${assets.length} of ${totalCount} assets`;
 
     return (
         <SectionCard
@@ -336,24 +348,34 @@ export function FleetQueue({
                     )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <label className="relative min-w-48 flex-1">
-                        <span className="sr-only">Search assets</span>
-                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+                <search className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-48 flex-1">
+                        <label htmlFor={searchInputId} className="sr-only">
+                            Search assets
+                        </label>
+                        <Search
+                            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                            aria-hidden="true"
+                        />
                         <input
+                            id={searchInputId}
+                            name="asset_search"
                             type="search"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
                             value={searchQuery}
                             onChange={(e) => onSearchChange(e.target.value)}
                             placeholder="Search code, name, model, plate, category…"
                             className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         />
-                    </label>
+                    </div>
                     <FleetCategoryFilterMenu
                         categoryFilter={categoryFilter}
                         onCategoryFilterChange={onCategoryFilterChange}
                         counts={counts}
                     />
-                </div>
+                </search>
             </div>
 
             {assets.length > 0 && (
@@ -383,6 +405,7 @@ export function FleetQueue({
                     }
                     primaryAction={
                         <Button
+                            type="button"
                             variant="secondary"
                             size="sm"
                             onClick={onClearFilters}
@@ -396,6 +419,7 @@ export function FleetQueue({
             ) : (
                 <ul
                     aria-label="Fleet assets"
+                    aria-busy={pending || undefined}
                     className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain"
                 >
                     {assets.map((asset) => {
@@ -416,6 +440,19 @@ export function FleetQueue({
                         );
                     })}
                 </ul>
+            )}
+
+            {pagination && onPageChange && (
+                <div className="shrink-0">
+                    <ListPager
+                        noun={['asset', 'assets']}
+                        label="Fleet asset pages"
+                        page={pagination}
+                        shown={assets.length}
+                        pending={pending}
+                        onPage={onPageChange}
+                    />
+                </div>
             )}
         </SectionCard>
     );

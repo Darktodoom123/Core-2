@@ -75,11 +75,13 @@ function formatDateLabel(isoDate: string): string {
 export function OperatorDetailModal({
     row,
     date,
+    returnTo,
     open,
     onClose,
 }: {
     row: OperatorDetailRow | null;
     date: string;
+    returnTo?: string;
     open: boolean;
     onClose: () => void;
 }) {
@@ -132,7 +134,7 @@ export function OperatorDetailModal({
         const controller = new AbortController();
         const params = new URLSearchParams({
             limit: '20',
-            search: row.name,
+            operator_id: String(row.id),
         });
 
         if (hoursRange !== 'all') {
@@ -192,6 +194,14 @@ export function OperatorDetailModal({
     }
 
     const hos = user?.hos_summary ?? null;
+    const isStaleHos = Boolean(
+        hos && (hos.is_stale || hos.hours_elapsed >= 24),
+    );
+    const resolvedReturnTo =
+        returnTo ??
+        (typeof window !== 'undefined'
+            ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+            : '/?view=assign');
     const isLeave =
         row.status.toLowerCase().includes('leave') ||
         row.status.toLowerCase().includes('unavailable');
@@ -305,8 +315,9 @@ export function OperatorDetailModal({
                     </span>
                     {hos && (
                         <span className="text-xs text-ink-soft tabular-nums">
-                            · Today: {hos.hours_elapsed} / {hos.limit_cap_hours}{' '}
-                            h ({hos.current_duty_status})
+                            {isStaleHos
+                                ? `· Unclosed shift (>24 h · ${hos.current_duty_status})`
+                                : `· Today: ${hos.hours_elapsed} / ${hos.limit_cap_hours} h (${hos.current_duty_status})`}
                         </span>
                     )}
                 </div>
@@ -532,7 +543,7 @@ export function OperatorDetailModal({
                                         </p>
                                     </div>
                                     <Link
-                                        href={`/operations/dispatch-jobs/${job.id}`}
+                                        href={`/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: resolvedReturnTo })}`}
                                         className={buttonVariants({
                                             variant: 'secondary',
                                             size: 'sm',
@@ -655,10 +666,17 @@ export function OperatorDetailModal({
                                                 : ''}
                                         </td>
                                         <td className="px-4 py-3 align-middle text-xs font-semibold text-ink tabular-nums">
-                                            {formatDurationMinutes(
-                                                shift.counted_minutes,
-                                            )}{' '}
-                                            / 10 h
+                                            {shift.is_open &&
+                                            shift.counted_minutes >= 1440 ? (
+                                                <span>&gt;24 h (unclosed)</span>
+                                            ) : (
+                                                <>
+                                                    {formatDurationMinutes(
+                                                        shift.counted_minutes,
+                                                    )}{' '}
+                                                    / 10 h
+                                                </>
+                                            )}
                                             {shift.standby_minutes > 0 && (
                                                 <span className="font-normal text-ink-soft">
                                                     {' '}

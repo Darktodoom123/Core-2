@@ -15,6 +15,7 @@ import {
     deriveDispatchDeskConflicts,
     jobNeedsAssignment,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { isAdviceExpiredOrStale } from '@/lib/gpt-advice';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
@@ -208,13 +209,20 @@ function fromQueueItem(
                     actionLabel: item.approval.can_decide
                         ? `Review approval for ${reference}`
                         : `View dispatch ${reference}`,
-                    action: {
-                        kind: 'link',
-                        label: item.approval.can_decide
-                            ? 'Review approval'
-                            : 'View dispatch',
-                        href: dispatchDetailHref(id),
-                    },
+                    action:
+                        item.approval.can_decide && canOpen('approvals')
+                            ? {
+                                  kind: 'section',
+                                  label: 'Review approval',
+                                  section: 'approvals',
+                              }
+                            : {
+                                  kind: 'link',
+                                  label: item.approval.can_decide
+                                      ? 'Review approval'
+                                      : 'View dispatch',
+                                  href: dispatchDetailHref(id),
+                              },
                 },
             };
         }
@@ -423,15 +431,35 @@ function deskItems(
 function aiItems(
     recommendations: GptRecommendationViewModel[],
     now: number,
+    todayJobs: DispatchJobViewModel[] = [],
 ): DoNowItem[] {
+    const jobById = new Map(todayJobs.map((job) => [job.id, job]));
+
     return recommendations
-        .filter(
-            (recommendation) =>
-                recommendation.status === 'pending_review' &&
-                !recommendation.is_expired &&
-                !recommendation.is_stale &&
-                recommendation.subject_type === 'dispatch_job',
-        )
+        .filter((recommendation) => {
+            if (
+                recommendation.status !== 'pending_review' ||
+                recommendation.subject_type !== 'dispatch_job'
+            ) {
+                return false;
+            }
+
+            const matchingJob = jobById.get(recommendation.subject_id);
+
+            if (
+                isAdviceExpiredOrStale(
+                    recommendation,
+                    typeof matchingJob?.version === 'number'
+                        ? matchingJob.version
+                        : undefined,
+                    now,
+                )
+            ) {
+                return false;
+            }
+
+            return true;
+        })
         .map((recommendation) => ({
             key: `ai-${recommendation.id}`,
             tone: 'neutral',
@@ -620,7 +648,7 @@ export function buildManagerDoNow(
         })),
         ...deskItems(jobs, input.assets),
         ...(input.canDecideAi
-            ? aiItems(input.gptRecommendations, now).map((item) => ({
+            ? aiItems(input.gptRecommendations, now, jobs).map((item) => ({
                   rank: RANK.decision,
                   item,
               }))

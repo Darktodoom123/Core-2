@@ -1,13 +1,12 @@
-import { router, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { Archive, Filter, RotateCcw, Search, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import {
     Button,
     DetailPanel,
     EmptyState,
     FormField,
-    InlineNotice,
     Input,
     StandardDialog,
     Table,
@@ -23,51 +22,85 @@ import {
     SectionCardHeader,
 } from '@/components/ui/surface';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { ListPager } from '@/components/workspace/list-pager';
+import { useServerListQuery } from '@/components/workspace/use-server-list-query';
+import type { ServerListState } from '@/components/workspace/use-server-list-query';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     ArchivedJobViewModel,
+    PaginationMeta,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
+const ARCHIVE_PROPS = [
+    'archivedJobs',
+    'archivedJobs_total',
+    'archivedJobs_pagination',
+];
+
+function readArchiveUrl(href: string): ServerListState {
+    const params = new URL(href, 'http://localhost').searchParams;
+    const rawPage = Number(params.get('archive_page'));
+
+    return {
+        search: params.get('archive_search') ?? '',
+        page: Number.isInteger(rawPage) && rawPage > 1 ? rawPage : 1,
+        selectedId: null,
+    };
+}
+
+function writeArchiveUrl(state: ServerListState, href: string): string {
+    const url = new URL(href, 'http://localhost');
+    const params = url.searchParams;
+    const trimmed = state.search.trim();
+
+    if (trimmed !== '') {
+        params.set('archive_search', trimmed);
+    } else {
+        params.delete('archive_search');
+    }
+
+    if (state.page > 1) {
+        params.set('archive_page', String(state.page));
+    } else {
+        params.delete('archive_page');
+    }
+
+    const search = params.toString();
+
+    return `${url.pathname}${search ? `?${search}` : ''}${url.hash}`;
+}
+
 export function ArchiveSurface({
     jobs = [],
+    total,
+    pagination,
     capabilities,
 }: {
     jobs?: ArchivedJobViewModel[];
+    total?: number;
+    pagination?: PaginationMeta;
     capabilities: WorkspaceCapabilities;
 }) {
     const [inspectedJob, setInspectedJob] =
         useState<ArchivedJobViewModel | null>(null);
     const [jobToRestore, setJobToRestore] =
         useState<ArchivedJobViewModel | null>(null);
-    const [restoreFeedback, setRestoreFeedback] = useState<string | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
     const [inspectTrigger, setInspectTrigger] = useState<HTMLElement | null>(
         null,
     );
-
-    const filteredJobs = useMemo(() => {
-        if (!searchQuery.trim()) {
-            return jobs;
-        }
-
-        const query = searchQuery.toLowerCase().trim();
-
-        return jobs.filter((job) => {
-            const ref = job.reference.toLowerCase();
-            const client = job.client.toLowerCase();
-            const title = job.title.toLowerCase();
-            const reason = job.cancellation_reason?.toLowerCase() ?? '';
-
-            return (
-                ref.includes(query) ||
-                client.includes(query) ||
-                title.includes(query) ||
-                reason.includes(query)
-            );
-        });
-    }, [jobs, searchQuery]);
+    const query = useServerListQuery<ServerListState>({
+        read: readArchiveUrl,
+        write: writeArchiveUrl,
+        props: ARCHIVE_PROPS,
+    });
+    const searchQuery = query.searchDraft;
+    const totalCount = pagination?.total ?? total ?? jobs.length;
+    const hasActiveSearch =
+        query.state.search.trim() !== '' || searchQuery.trim() !== '';
+    const showSearchBar =
+        jobs.length > 0 || searchQuery !== '' || totalCount > 0;
 
     const activeInspectedJob = inspectedJob
         ? (jobs.find((job) => job.id === inspectedJob.id) ?? inspectedJob)
@@ -76,30 +109,19 @@ export function ArchiveSurface({
     return (
         <div className="workspace-width-contained">
             <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
-                {restoreFeedback && (
-                    <InlineNotice
-                        tone="success"
-                        title="Dispatch restored"
-                        role="status"
-                    >
-                        {restoreFeedback}
-                    </InlineNotice>
-                )}
-
                 <SectionCard className="min-w-0">
                     <SectionCardHeader
                         title="Archived & canceled dispatches"
                         description="Inspect soft-deleted or canceled operational dispatches, review archive reasons, and restore dispatches from the detail drawer."
                         actions={
-                            jobs.length > 0 ? (
-                                <span className="font-mono text-xs text-ink-soft">
-                                    {filteredJobs.length} of {jobs.length}{' '}
-                                    archived
+                            totalCount > 0 ? (
+                                <span className="font-mono text-xs text-ink-soft tabular-nums">
+                                    {jobs.length} of {totalCount} archived
                                 </span>
                             ) : undefined
                         }
                     />
-                    {jobs.length > 0 && (
+                    {showSearchBar && (
                         <FilterBar
                             label="Filter archived dispatches"
                             className="justify-between bg-surface-subtle/50"
@@ -111,10 +133,10 @@ export function ArchiveSurface({
                                 />
                                 <input
                                     id="archive-search"
-                                    type="text"
+                                    type="search"
                                     value={searchQuery}
                                     onChange={(e) =>
-                                        setSearchQuery(e.target.value)
+                                        query.changeSearch(e.target.value)
                                     }
                                     placeholder="Search by reference, title, client, or reason…"
                                     aria-label="Search archived dispatches"
@@ -123,7 +145,9 @@ export function ArchiveSurface({
                                 {searchQuery && (
                                     <button
                                         type="button"
-                                        onClick={() => setSearchQuery('')}
+                                        onClick={() =>
+                                            query.update({ search: '' })
+                                        }
                                         className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-lg text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring"
                                         aria-label="Clear search"
                                     >
@@ -131,176 +155,195 @@ export function ArchiveSurface({
                                     </button>
                                 )}
                             </div>
-                            <span className="text-xs text-ink-soft">
-                                Searches the loaded 100 only.
-                            </span>
+                            {query.pending && (
+                                <span
+                                    role="status"
+                                    className="text-xs text-ink-soft"
+                                >
+                                    Refreshing…
+                                </span>
+                            )}
                         </FilterBar>
                     )}
 
-                    {jobs.length === 0 ? (
+                    {jobs.length === 0 && !hasActiveSearch ? (
                         <EmptyState
                             icon={Archive}
                             title="Nothing archived yet."
                             message="Dispatches soft-deleted or archived by administrators will appear here for audit and restoration."
                         />
-                    ) : filteredJobs.length === 0 ? (
+                    ) : jobs.length === 0 ? (
                         <EmptyState
                             icon={Filter}
                             title="No matching dispatches"
                             message="No archived dispatches match the search term."
                             primaryAction={
                                 <Button
+                                    type="button"
                                     size="sm"
                                     variant="secondary"
-                                    onClick={() => setSearchQuery('')}
+                                    onClick={() => query.update({ search: '' })}
                                 >
                                     Clear filter
                                 </Button>
                             }
                         />
                     ) : (
-                        <div
-                            role="region"
-                            aria-label="Archived dispatches table"
-                            tabIndex={0}
-                            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
-                        >
-                            <Table
-                                density="compact"
-                                stack
-                                stickyHeader
-                                containerClassName="border-0 rounded-none overflow-x-visible"
+                        <>
+                            <div
+                                role="region"
                                 aria-label="Archived dispatches table"
+                                tabIndex={0}
+                                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
                             >
-                                <TableHeader>
-                                    <TableRow hoverable={false}>
-                                        <TableHead scope="col">
-                                            Status
-                                        </TableHead>
-                                        <TableHead scope="col">
-                                            Reference
-                                        </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="min-w-52"
-                                        >
-                                            Title
-                                        </TableHead>
-                                        <TableHead scope="col">
-                                            Client
-                                        </TableHead>
-                                        <TableHead scope="col">
-                                            Archived
-                                        </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="min-w-48"
-                                        >
-                                            Reason
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {filteredJobs.map((job) => {
-                                        const isSelected =
-                                            activeInspectedJob?.id === job.id;
-
-                                        return (
-                                            <TableRow
-                                                key={job.id}
-                                                selected={isSelected}
-                                                className="cursor-pointer"
-                                                onClick={(event) => {
-                                                    setInspectTrigger(
-                                                        event.currentTarget.querySelector(
-                                                            'button',
-                                                        ),
-                                                    );
-                                                    setInspectedJob(job);
-                                                }}
+                                <Table
+                                    density="compact"
+                                    stack
+                                    stickyHeader
+                                    containerClassName="border-0 rounded-none overflow-x-visible"
+                                    aria-label="Archived dispatches table"
+                                >
+                                    <TableHeader>
+                                        <TableRow hoverable={false}>
+                                            <TableHead scope="col">
+                                                Status
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Reference
+                                            </TableHead>
+                                            <TableHead
+                                                scope="col"
+                                                className="min-w-52"
                                             >
-                                                <TableCell label="Status">
-                                                    <CanonicalStatusBadge
-                                                        status={job.status}
-                                                    />
-                                                </TableCell>
-                                                <TableCell
-                                                    label="Reference"
-                                                    className="font-mono font-semibold whitespace-nowrap text-ink"
+                                                Title
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Client
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Archived
+                                            </TableHead>
+                                            <TableHead
+                                                scope="col"
+                                                className="min-w-48"
+                                            >
+                                                Reason
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {jobs.map((job) => {
+                                            const isSelected =
+                                                activeInspectedJob?.id ===
+                                                job.id;
+
+                                            return (
+                                                <TableRow
+                                                    key={job.id}
+                                                    selected={isSelected}
+                                                    className="cursor-pointer"
+                                                    onClick={(event) => {
+                                                        setInspectTrigger(
+                                                            event.currentTarget.querySelector(
+                                                                'button',
+                                                            ),
+                                                        );
+                                                        setInspectedJob(job);
+                                                    }}
                                                 >
-                                                    <button
-                                                        type="button"
-                                                        aria-pressed={
-                                                            isSelected
-                                                        }
-                                                        onClick={(event) => {
-                                                            event.stopPropagation();
-                                                            setInspectTrigger(
-                                                                event.currentTarget,
-                                                            );
-                                                            setInspectedJob(
-                                                                job,
-                                                            );
-                                                        }}
-                                                        className={cn(
-                                                            'rounded-sm text-left font-mono font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring',
-                                                        )}
+                                                    <TableCell label="Status">
+                                                        <CanonicalStatusBadge
+                                                            status={job.status}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell
+                                                        label="Reference"
+                                                        className="font-mono font-semibold whitespace-nowrap text-ink"
                                                     >
-                                                        {job.reference}
-                                                    </button>
-                                                </TableCell>
-                                                <TableCell
-                                                    label="Title"
-                                                    className="max-w-md"
-                                                >
-                                                    <p
-                                                        title={job.title}
-                                                        className="truncate font-medium text-ink"
-                                                    >
-                                                        {job.title}
-                                                    </p>
-                                                </TableCell>
-                                                <TableCell
-                                                    label="Client"
-                                                    className="text-ink"
-                                                >
-                                                    {job.client}
-                                                </TableCell>
-                                                <TableCell
-                                                    label="Archived"
-                                                    className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
-                                                >
-                                                    {job.deleted_at
-                                                        ? formatDateTime(
-                                                              job.deleted_at,
-                                                          )
-                                                        : 'Not recorded'}
-                                                </TableCell>
-                                                <TableCell
-                                                    label="Reason"
-                                                    className="max-w-md text-xs text-ink-soft"
-                                                >
-                                                    {job.cancellation_reason ? (
-                                                        <p
-                                                            title={
-                                                                job.cancellation_reason
+                                                        <button
+                                                            type="button"
+                                                            aria-pressed={
+                                                                isSelected
                                                             }
-                                                            className="truncate"
+                                                            onClick={(
+                                                                event,
+                                                            ) => {
+                                                                event.stopPropagation();
+                                                                setInspectTrigger(
+                                                                    event.currentTarget,
+                                                                );
+                                                                setInspectedJob(
+                                                                    job,
+                                                                );
+                                                            }}
+                                                            className={cn(
+                                                                'rounded-sm text-left font-mono font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring',
+                                                            )}
                                                         >
-                                                            {
-                                                                job.cancellation_reason
-                                                            }
+                                                            {job.reference}
+                                                        </button>
+                                                    </TableCell>
+                                                    <TableCell
+                                                        label="Title"
+                                                        className="max-w-md"
+                                                    >
+                                                        <p
+                                                            title={job.title}
+                                                            className="truncate font-medium text-ink"
+                                                        >
+                                                            {job.title}
                                                         </p>
-                                                    ) : (
-                                                        'Not recorded'
-                                                    )}
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </div>
+                                                    </TableCell>
+                                                    <TableCell
+                                                        label="Client"
+                                                        className="text-ink"
+                                                    >
+                                                        {job.client}
+                                                    </TableCell>
+                                                    <TableCell
+                                                        label="Archived"
+                                                        className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
+                                                    >
+                                                        {job.deleted_at
+                                                            ? formatDateTime(
+                                                                  job.deleted_at,
+                                                              )
+                                                            : 'Not recorded'}
+                                                    </TableCell>
+                                                    <TableCell
+                                                        label="Reason"
+                                                        className="max-w-md text-xs text-ink-soft"
+                                                    >
+                                                        {job.cancellation_reason ? (
+                                                            <p
+                                                                title={
+                                                                    job.cancellation_reason
+                                                                }
+                                                                className="truncate"
+                                                            >
+                                                                {
+                                                                    job.cancellation_reason
+                                                                }
+                                                            </p>
+                                                        ) : (
+                                                            'Not recorded'
+                                                        )}
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            </div>
+                            <ListPager
+                                noun={['dispatch', 'dispatches']}
+                                label="Archived dispatch pages"
+                                page={pagination}
+                                shown={jobs.length}
+                                pending={query.pending}
+                                onPage={(page) => query.setPage(page)}
+                            />
+                        </>
                     )}
                 </SectionCard>
 
@@ -381,12 +424,9 @@ export function ArchiveSurface({
                     <RestoreJobModal
                         job={jobToRestore}
                         onClose={() => setJobToRestore(null)}
-                        onRestored={(reference) => {
+                        onRestored={() => {
                             setJobToRestore(null);
                             setInspectedJob(null);
-                            setRestoreFeedback(
-                                `${reference} restored. Recorded in the audit trail.`,
-                            );
                         }}
                     />
                 )}
@@ -402,7 +442,7 @@ function RestoreJobModal({
 }: {
     job: ArchivedJobViewModel;
     onClose: () => void;
-    onRestored: (reference: string) => void;
+    onRestored: () => void;
 }) {
     const form = useForm({
         reason: '',
@@ -410,17 +450,13 @@ function RestoreJobModal({
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/restore`,
-            { reason: form.data.reason },
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    form.reset();
-                    onRestored(job.reference);
-                },
+        form.post(`/operations/dispatch-jobs/${job.id}/restore`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                onRestored();
             },
-        );
+        });
     };
 
     return (
@@ -454,6 +490,7 @@ function RestoreJobModal({
                         value={form.data.reason}
                         onChange={(e) => form.setData('reason', e.target.value)}
                         error={form.errors.reason}
+                        aria-invalid={Boolean(form.errors.reason) || undefined}
                         aria-describedby={
                             form.errors.reason
                                 ? 'restore-job-reason-error'

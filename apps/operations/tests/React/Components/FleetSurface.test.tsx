@@ -100,7 +100,10 @@ vi.mock('@inertiajs/react', () => {
             patch: vi.fn(),
             delete: vi.fn(),
             reload: vi.fn(),
-            replace: vi.fn(),
+            replace: vi.fn(({ url }: { url: string }) => {
+                mockPageUrl = url;
+                window.history.replaceState(window.history.state, '', url);
+            }),
         },
         Link: ({ children, href, ...props }: any) =>
             React.createElement('a', { href, ...props }, children),
@@ -3586,11 +3589,181 @@ describe('Operational asset profile', () => {
             expect.stringContaining(`asset_free_from=${expectedFrom}`),
             {},
             expect.objectContaining({
-                only: ['assets', 'assets_total', 'assets_pagination'],
+                only: [
+                    'assets',
+                    'assets_total',
+                    'assets_pagination',
+                    'selectedAsset',
+                ],
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
             }),
         );
+    });
+
+    it('renders FleetQueue ListPager without truncated banner when pagination is provided and displays deep-linked selectedAsset', () => {
+        mockPageUrl = '/?view=assets&asset_page=1&asset=99';
+        window.history.replaceState({}, '', mockPageUrl);
+
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'CRN-001', 'crane', 'available')]}
+                assetsTotal={75}
+                pagination={{
+                    current_page: 1,
+                    last_page: 2,
+                    per_page: 50,
+                    total: 75,
+                }}
+                selectedAsset={createAsset(99, 'TRK-099', 'truck', 'available')}
+                locations={[]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(screen.queryByText('Fleet list truncated')).toBeNull();
+        expect(
+            screen.getByRole('navigation', { name: 'Fleet asset pages' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { level: 2, name: 'Asset TRK-099' }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        expect(vi.mocked(router.get)).toHaveBeenCalledWith(
+            expect.stringContaining('asset_page=2'),
+            {},
+            expect.objectContaining({
+                only: [
+                    'assets',
+                    'assets_total',
+                    'assets_pagination',
+                    'selectedAsset',
+                ],
+            }),
+        );
+    });
+
+    it('displays open_unit_link without active shift and submits non-destructive Force-release unit link modal', () => {
+        vi.mocked(router.post).mockClear();
+
+        const linkedAsset = createAsset(12, 'CRN-LINK', 'crane', 'available', {
+            active_operator: null,
+            open_unit_link: {
+                id: 77,
+                user_id: 5,
+                operator_name: 'Carlos Linked',
+                dispatch_job_id: 301,
+                linked_at: '2026-12-20T06:00:00Z',
+            },
+        });
+
+        render(
+            <FleetSurface
+                assets={[linkedAsset]}
+                locations={[]}
+                capabilities={createCapabilities({ release_unit_link: true })}
+            />,
+        );
+
+        expect(screen.getByText('Carlos Linked')).toBeInTheDocument();
+        expect(
+            screen.getByText(/No active shift running on this unit link/i),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Force-release unit link…' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: 'Force-release unit link for CRN-LINK?',
+        });
+
+        // Short reason shows inline accessible error and does not post
+        fireEvent.change(within(dialog).getByLabelText(/Reason/i), {
+            target: { value: 'short' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Force-release unit link',
+            }),
+        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            'at least 6 characters',
+        );
+        expect(vi.mocked(router.post)).not.toHaveBeenCalled();
+
+        fireEvent.change(within(dialog).getByLabelText(/Reason/i), {
+            target: { value: 'Operator ended shift without unlinking tablet' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Force-release unit link',
+            }),
+        );
+        expect(vi.mocked(router.post)).toHaveBeenCalledWith(
+            '/operations/admin/assets/12/release-unit-link',
+            { reason: 'Operator ended shift without unlinking tablet' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('shows Preventive maintenance overdue badge and View work orders blocker action', () => {
+        const pmAsset = {
+            ...createAsset(99, 'TRK-PM-99', 'truck', 'available'),
+            is_dispatchable: false,
+            blocking_work_orders_count: 0,
+            dispatchability: {
+                is_dispatchable: false,
+                blockers: [
+                    {
+                        code: 'preventive_maintenance',
+                        label: 'Preventive maintenance overdue',
+                        detail: 'Scheduled service date has passed.',
+                    },
+                ],
+            },
+        };
+
+        render(
+            <FleetDetailPane
+                asset={pmAsset}
+                capabilities={createCapabilities({ maintain_asset: true })}
+            />,
+        );
+
+        expect(
+            screen.getAllByText('Preventive maintenance overdue').length,
+        ).toBeGreaterThanOrEqual(1);
+        expect(
+            screen.getByRole('button', { name: 'View work orders' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows Show available assets recovery button when selected asset is unavailable', () => {
+        mockPageUrl = '/?view=assets&asset=9999';
+        window.history.replaceState({}, '', mockPageUrl);
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'CRN-001', 'crane', 'available')]}
+                capabilities={createCapabilities()}
+                pagination={{
+                    current_page: 1,
+                    last_page: 1,
+                    per_page: 25,
+                    total: 1,
+                    from: 1,
+                    to: 1,
+                }}
+            />,
+        );
+
+        expect(
+            screen.getByText('Selected asset is no longer available'),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Show available assets' }),
+        );
+        expect(vi.mocked(router.replace)).toHaveBeenCalled();
     });
 });

@@ -15,16 +15,18 @@ export function useIncomingQueue({
     focusServiceRequestId,
     type = 'all',
     search = '',
+    includeDispatched = false,
     onTotalChange,
 }: {
     refreshKey: unknown;
     focusServiceRequestId?: number | null;
     type?: IncomingFilter;
     search?: string;
+    includeDispatched?: boolean;
     onTotalChange?: (total: number) => void;
 }) {
     const [debouncedSearch, setDebouncedSearch] = useState(search.trim());
-    const filterKey = `${type}|${debouncedSearch}`;
+    const filterKey = `${type}|${debouncedSearch}|${includeDispatched ? '1' : '0'}`;
     const [pageState, setPageState] = useState({ page: 1, filterKey });
     const page = pageState.filterKey === filterKey ? pageState.page : 1;
     const setPage = useCallback(
@@ -72,6 +74,10 @@ export function useIncomingQueue({
 
                 if (debouncedSearch !== '') {
                     params.set('search', debouncedSearch);
+                }
+
+                if (includeDispatched) {
+                    params.set('include_dispatched', '1');
                 }
 
                 if (focusServiceRequestId) {
@@ -131,6 +137,7 @@ export function useIncomingQueue({
         setPage,
         type,
         debouncedSearch,
+        includeDispatched,
         retry,
         refreshKey,
         focusServiceRequestId,

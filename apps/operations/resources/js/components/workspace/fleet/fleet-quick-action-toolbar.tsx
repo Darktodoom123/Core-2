@@ -1,4 +1,10 @@
-import { Camera, MapPin, MoreHorizontal, ShieldAlert } from 'lucide-react';
+import {
+    Camera,
+    Link2Off,
+    MapPin,
+    MoreHorizontal,
+    ShieldAlert,
+} from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -26,10 +32,12 @@ export interface FleetQuickActionToolbarProps {
     ) => void;
     onOpenStatusChange?: () => void;
     onOpenLockdown?: () => void;
+    onOpenReleaseUnitLink?: () => void;
     onOpenOverrideRelease?: () => void;
     onViewFullTracking?: () => void;
     onViewDvir?: () => void;
     lockdownTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+    releaseUnitLinkTriggerRef?: React.RefObject<HTMLButtonElement | null>;
     className?: string;
 }
 
@@ -41,10 +49,12 @@ export function FleetQuickActionToolbar({
     canOverrideRelease = false,
     onOpenStatusChange,
     onOpenLockdown,
+    onOpenReleaseUnitLink,
     onOpenOverrideRelease,
     onViewFullTracking,
     onViewDvir,
     lockdownTriggerRef,
+    releaseUnitLinkTriggerRef,
     className,
 }: FleetQuickActionToolbarProps) {
     const [moreOpen, setMoreOpen] = useState(false);
@@ -72,6 +82,11 @@ export function FleetQuickActionToolbar({
         assetLocation.longitude !== null,
     );
     const canViewDvir = Boolean(asset.latest_dvir && onViewDvir);
+    const canReleaseUnitLink = Boolean(
+        capabilities.release_unit_link &&
+        asset.open_unit_link &&
+        onOpenReleaseUnitLink,
+    );
     const hasBreakGlassMenu = Boolean(
         canLockdown || (canOverrideRelease && onOpenOverrideRelease),
     );
@@ -79,6 +94,7 @@ export function FleetQuickActionToolbar({
     const hasAnyAction =
         Boolean(primaryBlockerAction) ||
         canChangeStatus ||
+        canReleaseUnitLink ||
         canTrack ||
         canViewDvir ||
         hasBreakGlassMenu;
@@ -147,6 +163,21 @@ export function FleetQuickActionToolbar({
                     className="shrink-0"
                 >
                     Change status…
+                </Button>
+            )}
+
+            {/* Non-destructive unit-link release when an operator link is open */}
+            {canReleaseUnitLink && (
+                <Button
+                    ref={releaseUnitLinkTriggerRef}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={onOpenReleaseUnitLink}
+                    className="shrink-0"
+                >
+                    <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />
+                    Force-release unit link…
                 </Button>
             )}
 

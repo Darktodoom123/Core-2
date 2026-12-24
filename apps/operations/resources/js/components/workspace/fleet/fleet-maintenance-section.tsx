@@ -1,5 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import {
+    CalendarClock,
     CheckCircle2,
     ClipboardCheck,
     Plus,
@@ -15,7 +16,7 @@ import {
     FleetSectionHeader,
 } from '@/components/workspace/fleet/fleet-detail-primitives';
 import { FleetInput } from '@/components/workspace/fleet/fleet-input';
-import { formatDateTime } from '@/lib/formatters';
+import { formatDate, formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { AssetViewModel } from '@/types/workspace';
 
@@ -70,20 +71,24 @@ export function FleetMaintenanceSection({
     const openForm = useForm({
         defect: '',
         dispatch_blocking: true,
+        next_due_at: '',
         remarks: '',
     });
 
+    const [nowMs] = useState(() => Date.now());
     const completeForm = useForm({
         work_performed: '',
         parts: '',
         remarks: '',
         completed_at: '',
+        next_due_at: '',
     });
 
     const releaseForm = useForm({
         work_performed: '',
         parts: '',
         remarks: '',
+        next_due_at: '',
     });
 
     const resetCompleteForm = () => {
@@ -106,6 +111,10 @@ export function FleetMaintenanceSection({
 
     const submitOpen = (e: FormEvent) => {
         e.preventDefault();
+        openForm.transform((data) => ({
+            ...data,
+            next_due_at: data.next_due_at ? data.next_due_at : null,
+        }));
         openForm.post(`/operations/assets/${asset.id}/maintenance`, {
             preserveScroll: true,
             preserveState: true,
@@ -130,6 +139,7 @@ export function FleetMaintenanceSection({
                 .filter((p) => p !== ''),
             remarks: data.remarks,
             completed_at: data.completed_at ? data.completed_at : null,
+            next_due_at: data.next_due_at ? data.next_due_at : null,
         }));
         completeForm.post(`/operations/maintenance/${orderId}/complete`, {
             preserveScroll: true,
@@ -154,6 +164,7 @@ export function FleetMaintenanceSection({
                 .map((p) => p.trim())
                 .filter((p) => p !== ''),
             remarks: data.remarks,
+            next_due_at: data.next_due_at ? data.next_due_at : null,
         }));
         releaseForm.post(`/operations/maintenance/${orderId}/release`, {
             preserveScroll: true,
@@ -191,6 +202,11 @@ export function FleetMaintenanceSection({
     const openCount = asset.maintenance_work_orders.filter(
         (order) => !order.released_at,
     ).length;
+    const hasOverduePmBlocker = Boolean(
+        asset.dispatchability?.blockers?.some(
+            (blocker) => blocker.code === 'preventive_maintenance',
+        ),
+    );
     const blockingOpenCount = asset.maintenance_work_orders.filter(
         (order) => !order.released_at && order.dispatch_blocking,
     ).length;
@@ -345,6 +361,7 @@ export function FleetMaintenanceSection({
                         </p>
                         <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
                             <Button
+                                type="button"
                                 variant="secondary"
                                 onClick={closeWorkOrderDialog}
                                 aria-label="Close work order dialog"
@@ -420,6 +437,40 @@ export function FleetMaintenanceSection({
                             </span>
                         </span>
                     </label>
+                    <div>
+                        <label
+                            htmlFor={`maintenance-open-next-due-${asset.id}`}
+                            className="block text-sm font-medium text-ink"
+                        >
+                            Next preventive maintenance due (Optional)
+                        </label>
+                        <input
+                            id={`maintenance-open-next-due-${asset.id}`}
+                            type="date"
+                            value={openForm.data.next_due_at}
+                            aria-invalid={
+                                openForm.errors.next_due_at ? true : undefined
+                            }
+                            aria-describedby={
+                                openForm.errors.next_due_at
+                                    ? `maintenance-open-next-due-error-${asset.id}`
+                                    : undefined
+                            }
+                            onChange={(e) =>
+                                openForm.setData('next_due_at', e.target.value)
+                            }
+                            className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                        />
+                        {openForm.errors.next_due_at && (
+                            <p
+                                id={`maintenance-open-next-due-error-${asset.id}`}
+                                role="alert"
+                                className="mt-1 text-xs font-semibold text-danger"
+                            >
+                                {openForm.errors.next_due_at}
+                            </p>
+                        )}
+                    </div>
                     <FleetInput
                         label="Remarks / parts needed"
                         value={openForm.data.remarks}
@@ -569,6 +620,23 @@ export function FleetMaintenanceSection({
                                                         Completion
                                                     </FleetPill>
                                                 )}
+                                                {order.next_due_at && (
+                                                    <FleetPill
+                                                        tone={
+                                                            Date.parse(
+                                                                order.next_due_at,
+                                                            ) < nowMs
+                                                                ? 'warning'
+                                                                : 'neutral'
+                                                        }
+                                                        icon={CalendarClock}
+                                                    >
+                                                        Next PM due:{' '}
+                                                        {formatDate(
+                                                            order.next_due_at,
+                                                        )}
+                                                    </FleetPill>
+                                                )}
                                             </div>
                                         </div>
                                         <span className="text-xs text-ink-soft tabular-nums">
@@ -697,11 +765,35 @@ export function FleetMaintenanceSection({
                                                 <div className="flex flex-wrap gap-2">
                                                     {!order.completed_at && (
                                                         <Button
+                                                            type="button"
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
                                                                 resetCompleteForm();
                                                                 resetReleaseForm();
+                                                                completeForm.setData(
+                                                                    {
+                                                                        work_performed:
+                                                                            order.work_performed.join(
+                                                                                '\n',
+                                                                            ),
+                                                                        parts: order.parts.join(
+                                                                            ', ',
+                                                                        ),
+                                                                        remarks:
+                                                                            order.remarks ??
+                                                                            '',
+                                                                        completed_at:
+                                                                            '',
+                                                                        next_due_at:
+                                                                            order.next_due_at
+                                                                                ? order.next_due_at.slice(
+                                                                                      0,
+                                                                                      10,
+                                                                                  )
+                                                                                : '',
+                                                                    },
+                                                                );
                                                                 dispatchOrderAction(
                                                                     {
                                                                         type: 'OPEN_COMPLETE',
@@ -717,11 +809,33 @@ export function FleetMaintenanceSection({
                                                     )}
                                                     {order.completed_at && (
                                                         <Button
+                                                            type="button"
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
                                                                 resetCompleteForm();
                                                                 resetReleaseForm();
+                                                                releaseForm.setData(
+                                                                    {
+                                                                        work_performed:
+                                                                            order.work_performed.join(
+                                                                                '\n',
+                                                                            ),
+                                                                        parts: order.parts.join(
+                                                                            ', ',
+                                                                        ),
+                                                                        remarks:
+                                                                            order.remarks ??
+                                                                            '',
+                                                                        next_due_at:
+                                                                            order.next_due_at
+                                                                                ? order.next_due_at.slice(
+                                                                                      0,
+                                                                                      10,
+                                                                                  )
+                                                                                : '',
+                                                                    },
+                                                                );
                                                                 dispatchOrderAction(
                                                                     {
                                                                         type: 'OPEN_RELEASE',
@@ -838,6 +952,78 @@ export function FleetMaintenanceSection({
                             }
                             placeholder="YYYY-MM-DD HH:MM:SS"
                         />
+                        <div>
+                            <label
+                                htmlFor={`maintenance-complete-next-due-${asset.id}`}
+                                className="block text-sm font-medium text-ink"
+                            >
+                                Next preventive maintenance due (Optional)
+                            </label>
+                            <input
+                                id={`maintenance-complete-next-due-${asset.id}`}
+                                type="date"
+                                value={completeForm.data.next_due_at}
+                                aria-invalid={
+                                    completeForm.errors.next_due_at
+                                        ? true
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    [
+                                        hasOverduePmBlocker
+                                            ? `maintenance-complete-next-due-hint-${asset.id}`
+                                            : null,
+                                        completeForm.errors.next_due_at
+                                            ? `maintenance-complete-next-due-error-${asset.id}`
+                                            : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ') || undefined
+                                }
+                                onChange={(e) =>
+                                    completeForm.setData(
+                                        'next_due_at',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            {hasOverduePmBlocker && (
+                                <p
+                                    id={`maintenance-complete-next-due-hint-${asset.id}`}
+                                    className="mt-1 text-xs text-warning-strong"
+                                >
+                                    Enter a future preventive maintenance due
+                                    date to clear the overdue PM block upon
+                                    release.
+                                </p>
+                            )}
+                            {completeForm.errors.next_due_at && (
+                                <p
+                                    id={`maintenance-complete-next-due-error-${asset.id}`}
+                                    role="alert"
+                                    className="mt-1 text-xs font-semibold text-danger"
+                                >
+                                    {completeForm.errors.next_due_at}
+                                </p>
+                            )}
+                        </div>
+                        {(completeForm.errors as Record<string, string>)
+                            .status && (
+                            <p
+                                role="alert"
+                                className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-semibold text-danger-strong"
+                            >
+                                {
+                                    (
+                                        completeForm.errors as Record<
+                                            string,
+                                            string
+                                        >
+                                    ).status
+                                }
+                            </p>
+                        )}
                         {(completeForm.errors as Record<string, string>)
                             .completed_at && (
                             <p
@@ -949,9 +1135,21 @@ export function FleetMaintenanceSection({
                         <label className="block text-sm font-medium text-ink">
                             Work performed * (One task per line)
                             <textarea
+                                id={`maintenance-release-work-${asset.id}`}
                                 rows={3}
                                 data-autofocus
+                                required
                                 value={releaseForm.data.work_performed}
+                                aria-invalid={
+                                    releaseForm.errors.work_performed
+                                        ? true
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    releaseForm.errors.work_performed
+                                        ? `maintenance-release-work-error-${asset.id}`
+                                        : undefined
+                                }
                                 onChange={(e) =>
                                     releaseForm.setData(
                                         'work_performed',
@@ -961,47 +1159,131 @@ export function FleetMaintenanceSection({
                                 className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2.5 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                         </label>
+                        {releaseForm.errors.work_performed && (
+                            <p
+                                id={`maintenance-release-work-error-${asset.id}`}
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {releaseForm.errors.work_performed}
+                            </p>
+                        )}
                         <FleetInput
                             label="Parts used (comma separated)"
                             value={releaseForm.data.parts}
                             onChange={(v) => releaseForm.setData('parts', v)}
                         />
+                        <div>
+                            <label
+                                htmlFor={`maintenance-release-next-due-${asset.id}`}
+                                className="block text-sm font-medium text-ink"
+                            >
+                                Next preventive maintenance due (Optional)
+                            </label>
+                            <input
+                                id={`maintenance-release-next-due-${asset.id}`}
+                                type="date"
+                                value={releaseForm.data.next_due_at}
+                                aria-invalid={
+                                    releaseForm.errors.next_due_at
+                                        ? true
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    [
+                                        hasOverduePmBlocker
+                                            ? `maintenance-release-next-due-hint-${asset.id}`
+                                            : null,
+                                        releaseForm.errors.next_due_at
+                                            ? `maintenance-release-next-due-error-${asset.id}`
+                                            : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ') || undefined
+                                }
+                                onChange={(e) =>
+                                    releaseForm.setData(
+                                        'next_due_at',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            {hasOverduePmBlocker && (
+                                <p
+                                    id={`maintenance-release-next-due-hint-${asset.id}`}
+                                    className="mt-1 text-xs text-warning-strong"
+                                >
+                                    Enter a future preventive maintenance due
+                                    date on release to clear the overdue PM
+                                    block.
+                                </p>
+                            )}
+                            {releaseForm.errors.next_due_at && (
+                                <p
+                                    id={`maintenance-release-next-due-error-${asset.id}`}
+                                    role="alert"
+                                    className="mt-1 text-xs font-semibold text-danger"
+                                >
+                                    {releaseForm.errors.next_due_at}
+                                </p>
+                            )}
+                        </div>
                         <FleetInput
                             label="Remarks"
                             value={releaseForm.data.remarks}
                             onChange={(v) => releaseForm.setData('remarks', v)}
                         />
-                        {(releaseForm.errors as Record<string, string>)
-                            .completed_at && (
-                            <p
+                        {((releaseForm.errors as Record<string, string>)
+                            .status ||
+                            (releaseForm.errors as Record<string, string>)
+                                .completed_at ||
+                            (releaseForm.errors as Record<string, string>)
+                                .inspection) && (
+                            <div
                                 role="alert"
-                                className="text-xs font-semibold text-danger"
+                                className="space-y-1 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-semibold text-danger-strong"
                             >
-                                {
-                                    (
-                                        releaseForm.errors as Record<
-                                            string,
-                                            string
-                                        >
-                                    ).completed_at
-                                }
-                            </p>
-                        )}
-                        {(releaseForm.errors as Record<string, string>)
-                            .inspection && (
-                            <p
-                                role="alert"
-                                className="text-xs font-semibold text-danger"
-                            >
-                                {
-                                    (
-                                        releaseForm.errors as Record<
-                                            string,
-                                            string
-                                        >
-                                    ).inspection
-                                }
-                            </p>
+                                {(releaseForm.errors as Record<string, string>)
+                                    .status && (
+                                    <p>
+                                        {
+                                            (
+                                                releaseForm.errors as Record<
+                                                    string,
+                                                    string
+                                                >
+                                            ).status
+                                        }
+                                    </p>
+                                )}
+                                {(releaseForm.errors as Record<string, string>)
+                                    .completed_at && (
+                                    <p>
+                                        {
+                                            (
+                                                releaseForm.errors as Record<
+                                                    string,
+                                                    string
+                                                >
+                                            ).completed_at
+                                        }
+                                    </p>
+                                )}
+                                {(releaseForm.errors as Record<string, string>)
+                                    .inspection && (
+                                    <p>
+                                        {
+                                            (
+                                                releaseForm.errors as Record<
+                                                    string,
+                                                    string
+                                                >
+                                            ).inspection
+                                        }
+                                    </p>
+                                )}
+                            </div>
                         )}
                     </form>
                 )}

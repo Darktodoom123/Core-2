@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     activeNavigationItem,
     clearOtherSectionParams,
+    clearSectionFilterParams,
     filterNavigation,
     groupNavigation,
     navigationUrl,
@@ -187,14 +188,15 @@ describe('navigationUrl', () => {
         const fleetUrl = navigationUrl(
             manager,
             manager[3],
-            'https://ops.test/?view=assets&asset_scope=equipment&asset_search=TRK&asset_page=3&dispatch_date=2026-11-13',
+            'https://ops.test/?view=assets&asset_scope=equipment&asset_search=TRK&asset_page=3&dispatch_date=2026-11-13&utm_source=email',
         );
 
         expect(fleetUrl.searchParams.get('view')).toBe('assets');
         expect(fleetUrl.searchParams.get('asset_scope')).toBe('fleet');
         expect(fleetUrl.searchParams.has('asset_search')).toBe(false);
         expect(fleetUrl.searchParams.has('asset_page')).toBe(false);
-        expect(fleetUrl.searchParams.get('dispatch_date')).toBe('2026-11-13');
+        expect(fleetUrl.searchParams.has('dispatch_date')).toBe(false);
+        expect(fleetUrl.searchParams.get('utm_source')).toBe('email');
 
         const equipmentUrl = navigationUrl(
             manager,
@@ -204,18 +206,46 @@ describe('navigationUrl', () => {
 
         expect(equipmentUrl.searchParams.get('view')).toBe('assets');
         expect(equipmentUrl.searchParams.get('asset_scope')).toBe('equipment');
+        expect(equipmentUrl.searchParams.get('utm_source')).toBe('email');
     });
 
-    it('drops another section’s view params, keeping its filters', () => {
+    it('drops another section’s view and filter params while preserving unrelated params', () => {
         const url = navigationUrl(
             manager,
             manager[1],
-            'https://ops.test/?view=reports&report=asset&asset_scope=fleet&dispatch_date=2026-11-13',
+            'https://ops.test/?view=reports&report=asset&asset_scope=fleet&dispatch_date=2026-11-13&dispatch_attention=1&dispatch_delayed=1&dispatch_stage=active&dispatch_outcome=ok&dispatch_needs_assignment=1&dispatch_intake_mode=manual&gpt_history_page=2&project=4&phase=7&crew_week=2026-11-16&archive_search=old&archive_page=3&custom_flag=keep',
         );
 
         expect(url.searchParams.has('report')).toBe(false);
         expect(url.searchParams.has('asset_scope')).toBe(false);
-        expect(url.searchParams.get('dispatch_date')).toBe('2026-11-13');
+        expect(url.searchParams.has('dispatch_date')).toBe(false);
+        expect(url.searchParams.has('dispatch_attention')).toBe(false);
+        expect(url.searchParams.has('dispatch_delayed')).toBe(false);
+        expect(url.searchParams.has('dispatch_stage')).toBe(false);
+        expect(url.searchParams.has('dispatch_outcome')).toBe(false);
+        expect(url.searchParams.has('dispatch_needs_assignment')).toBe(false);
+        expect(url.searchParams.has('dispatch_intake_mode')).toBe(false);
+        expect(url.searchParams.has('gpt_history_page')).toBe(false);
+        expect(url.searchParams.has('project')).toBe(false);
+        expect(url.searchParams.has('phase')).toBe(false);
+        expect(url.searchParams.has('crew_week')).toBe(false);
+        expect(url.searchParams.has('archive_search')).toBe(false);
+        expect(url.searchParams.has('archive_page')).toBe(false);
+        expect(url.searchParams.get('custom_flag')).toBe('keep');
+    });
+
+    it('clearSectionFilterParams clears only the requested section’s filter params', () => {
+        const url = new URL(
+            'https://ops.test/?view=assets&asset=99&asset_page=2&asset_view=map&asset_scope=fleet&custom_flag=keep',
+        );
+
+        clearSectionFilterParams('assets', url);
+
+        expect(url.searchParams.has('asset')).toBe(false);
+        expect(url.searchParams.has('asset_page')).toBe(false);
+        expect(url.searchParams.has('asset_view')).toBe(false);
+        expect(url.searchParams.has('asset_scope')).toBe(false);
+        expect(url.searchParams.get('custom_flag')).toBe('keep');
     });
 
     it('clears a stale asset scope when a section is opened directly', () => {
@@ -278,5 +308,21 @@ describe('navigationUrl', () => {
         );
         expect(toSos.searchParams.get('view')).toBe('sos');
         expect(toSos.searchParams.has('sos_tab')).toBe(false);
+    });
+
+    it('clears report_meter_flagged, job_id, user_search, and operator_search when switching sections', () => {
+        const fromReports = navigationUrl(
+            manager,
+            manager[0],
+            'https://ops.test/?view=reports&report_meter_flagged=1&job_id=42&user_search=Maria&operator_search=Carlos',
+        );
+
+        expect(fromReports.searchParams.get('view')).toBe('overview');
+        expect(fromReports.searchParams.has('report_meter_flagged')).toBe(
+            false,
+        );
+        expect(fromReports.searchParams.has('job_id')).toBe(false);
+        expect(fromReports.searchParams.has('user_search')).toBe(false);
+        expect(fromReports.searchParams.has('operator_search')).toBe(false);
     });
 });

@@ -20,6 +20,8 @@ import type {
     DispatchDeskMode,
     DispatchDeskPeriod,
     DispatchDeskView,
+    DispatchHistoryOutcome,
+    DispatchProgressStage,
     DispatchSourceFilter,
 } from './types';
 
@@ -33,6 +35,9 @@ export interface DeskFilterState {
     query: string;
     source: DispatchSourceFilter;
     attentionOnly: boolean;
+    delayedOnly?: boolean;
+    stage?: DispatchProgressStage | null;
+    outcome?: DispatchHistoryOutcome;
     needsAssignmentOnly: boolean;
 }
 
@@ -44,7 +49,12 @@ export function hasActiveFilters(
     return (
         filters.query.trim() !== '' ||
         filters.source !== 'all' ||
-        (filters.attentionOnly && view !== 'history') ||
+        (filters.attentionOnly && view === 'schedule') ||
+        (Boolean(filters.delayedOnly) && view === 'in-progress') ||
+        (Boolean(filters.stage) && view === 'in-progress') ||
+        (filters.outcome !== undefined &&
+            filters.outcome !== 'all' &&
+            view === 'history') ||
         (filters.needsAssignmentOnly && view === 'schedule')
     );
 }
@@ -250,6 +260,7 @@ export interface DeskToolbarProps {
     onQuery: (value: string) => void;
     onSource: (value: DispatchSourceFilter) => void;
     onAttention: (value: boolean) => void;
+    onDelayed?: (value: boolean) => void;
     onNeedsAssignment: (value: boolean) => void;
     onReset: () => void;
     onDate: (value: string) => void;
@@ -257,15 +268,15 @@ export interface DeskToolbarProps {
     onPeriod: (value: DispatchDeskPeriod) => void;
     /** In progress (T03): jobs per stage for the stage chips. */
     stageCounts?: ReadonlyArray<{
-        value: string;
+        value: DispatchProgressStage;
         label: string;
         count: number;
     }>;
-    stage?: string | null;
-    onStage?: (value: string | null) => void;
+    stage?: DispatchProgressStage | null;
+    onStage?: (value: DispatchProgressStage | null) => void;
     /** History (T04): outcome filter and how many records are listed. */
-    outcome?: 'all' | 'completed' | 'cancelled';
-    onOutcome?: (value: 'all' | 'completed' | 'cancelled') => void;
+    outcome?: DispatchHistoryOutcome;
+    onOutcome?: (value: DispatchHistoryOutcome) => void;
     recordCount?: number;
 }
 
@@ -286,6 +297,7 @@ export function DeskToolbar({
     onQuery,
     onSource,
     onAttention,
+    onDelayed,
     onNeedsAssignment,
     onReset,
     onDate,
@@ -299,6 +311,8 @@ export function DeskToolbar({
     recordCount,
 }: DeskToolbarProps) {
     if (view === 'in-progress') {
+        const delayedOnly = Boolean(filters.delayedOnly);
+
         // v3 T03: one chip per stage, then "Delayed only".
         return (
             <FilterBar
@@ -325,11 +339,11 @@ export function DeskToolbar({
                 ))}
                 <button
                     type="button"
-                    aria-pressed={filters.attentionOnly}
-                    onClick={() => onAttention(!filters.attentionOnly)}
+                    aria-pressed={delayedOnly}
+                    onClick={() => onDelayed?.(!delayedOnly)}
                     className={cn(
                         CHIP,
-                        filters.attentionOnly
+                        delayedOnly
                             ? 'border-danger bg-danger-soft text-danger'
                             : 'border-border-control bg-surface text-ink',
                     )}
@@ -391,7 +405,7 @@ export function DeskToolbar({
                         'border-border-control bg-surface text-ink',
                     )}
                 >
-                    Last 30 days
+                    All history
                 </span>
                 {recordCount !== undefined && (
                     <span className="ml-1 text-[13px] font-semibold whitespace-nowrap text-ink-soft">

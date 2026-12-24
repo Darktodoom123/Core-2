@@ -15,10 +15,14 @@ import {
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import {
+    FLEET_FILTER_VALUES,
+    FLEET_PROPS,
+} from '@/components/workspace/fleet/fleet-helpers';
+import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
+import {
     FleetHistoryView,
     isFleetHistoryView,
 } from '@/components/workspace/fleet/fleet-history-view';
-import type { FleetHistoryTab } from '@/components/workspace/fleet/fleet-history-view';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
@@ -26,6 +30,7 @@ import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-que
 import { FleetQueue } from '@/components/workspace/fleet/fleet-queue';
 import { FleetTriageBar } from '@/components/workspace/fleet/fleet-triage-bar';
 import type { FleetTriageException } from '@/components/workspace/fleet/fleet-triage-bar';
+import { useFleetQuery } from '@/components/workspace/fleet/use-fleet-query';
 import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type {
@@ -47,6 +52,7 @@ export interface FleetSurfaceProps {
     onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
     initialViewMode?: 'list' | 'map';
     pagination?: PaginationMeta;
+    selectedAsset?: AssetViewModel | null;
 }
 
 /** List names for the sidebar's asset pages (`asset_scope`). */
@@ -60,19 +66,6 @@ const QUEUE_TITLES: Record<string, string> = {
     equipment: 'Cranes & lifting equipment',
 };
 
-const FLEET_FILTER_VALUES: readonly FleetCategoryFilter[] = [
-    'all',
-    'tower_cranes',
-    'mobile_cranes',
-    'heavy_equipment',
-    'transport',
-    'other',
-    'available',
-    'working',
-    'maintenance',
-    'inspection',
-];
-
 const PERMIT_FILTER_ISSUE = {
     permit_expired: 'expired',
     permit_expiring: 'expiring',
@@ -81,9 +74,6 @@ const PERMIT_FILTER_ISSUE = {
 
 /** The exception menu's filters, plus the "Needs attention" chip. */
 type FleetAttentionFilter = FleetTriageException | 'needs_attention';
-
-/** History views: fleet-wide DVIR, workshop inspection and maintenance logs. */
-type FleetViewMode = 'list' | 'map' | FleetHistoryTab;
 
 interface FleetFilterUrlState {
     search: string;
@@ -176,8 +166,12 @@ export function FleetSurface({
     onSectionChange,
     onPrimaryBlockerChange,
     initialViewMode = 'list',
+    pagination,
+    selectedAsset: selectedAssetProp = null,
 }: FleetSurfaceProps) {
     const page = usePage();
+    const isServerPaginated = pagination !== undefined;
+    const fleetQuery = useFleetQuery(initialViewMode);
     const initialFleetFilter = readFleetFilterFromUrl(
         typeof window === 'undefined' ? page.url : window.location.href,
     );
@@ -193,10 +187,17 @@ export function FleetSurface({
     const [viewMode, setViewMode] = useState<FleetViewMode>(
         initialFleetFilter.view ?? initialViewMode,
     );
-    const [searchQuery, setSearchQuery] = useState(initialFleetFilter.search);
-    const [categoryFilter, setCategoryFilter] = useState<FleetCategoryFilter>(
-        initialFleetFilter.category,
+    const [localSearchQuery, setLocalSearchQuery] = useState(
+        initialFleetFilter.search,
     );
+    const [localCategoryFilter, setLocalCategoryFilter] =
+        useState<FleetCategoryFilter>(initialFleetFilter.category);
+    const searchQuery = isServerPaginated
+        ? fleetQuery.searchDraft
+        : localSearchQuery;
+    const categoryFilter = isServerPaginated
+        ? fleetQuery.state.category
+        : localCategoryFilter;
     const [windowOpen, setWindowOpen] = useState(
         Boolean(initialFleetFilter.freeFrom && initialFleetFilter.freeUntil),
     );
@@ -213,43 +214,87 @@ export function FleetSurface({
         initialFleetFilter.freeUntil,
     );
     const [windowError, setWindowError] = useState<string | null>(null);
+    const [prevPageUrl, setPrevPageUrl] = useState(page.url);
     const mapCategoryFilter = isFleetAssetCategory(categoryFilter)
         ? categoryFilter
         : null;
 
     const [triageFilter, setTriageFilter] =
         useState<FleetAttentionFilter | null>(null);
-    const [scopeTab, setScopeTab] = useState<'all' | 'fleet' | 'equipment'>(
+    const [localScopeTab, setLocalScopeTab] = useState<
+        'all' | 'fleet' | 'equipment'
+    >(
         scopeParam === 'fleet' || scopeParam === 'equipment'
             ? scopeParam
             : 'all',
     );
-    const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
-        () => {
-            // `?asset=<id>` opens that unit, e.g. from a notification or Today.
-            const requested = Number(
-                new URLSearchParams(
-                    (typeof window === 'undefined'
-                        ? page.url
-                        : window.location.href
-                    ).split('?')[1] ?? '',
-                ).get('asset'),
-            );
 
-            if (
-                Number.isInteger(requested) &&
-                assets.some((asset) => asset.id === requested)
-            ) {
-                return requested;
+    if (page.url !== prevPageUrl) {
+        setPrevPageUrl(page.url);
+        const synced = readFleetFilterFromUrl(page.url);
+        const nextView = synced.view ?? initialViewMode;
+
+        if (nextView !== viewMode) {
+            setViewMode(nextView);
+        }
+
+        if (!isServerPaginated) {
+            if (synced.search !== localSearchQuery) {
+                setLocalSearchQuery(synced.search);
             }
 
-            return assets.length > 0 ? assets[0].id : null;
-        },
-    );
+            if (synced.category !== localCategoryFilter) {
+                setLocalCategoryFilter(synced.category);
+            }
+
+            if (synced.freeFrom !== appliedFreeFrom) {
+                setAppliedFreeFrom(synced.freeFrom);
+                setFreeFromDraft(toLocalDateTimeInput(synced.freeFrom));
+            }
+
+            if (synced.freeUntil !== appliedFreeUntil) {
+                setAppliedFreeUntil(synced.freeUntil);
+                setFreeUntilDraft(toLocalDateTimeInput(synced.freeUntil));
+            }
+
+            if (Boolean(synced.freeFrom && synced.freeUntil) !== windowOpen) {
+                setWindowOpen(Boolean(synced.freeFrom && synced.freeUntil));
+            }
+
+            const nextScope: 'all' | 'fleet' | 'equipment' =
+                scopeParam === 'fleet' || scopeParam === 'equipment'
+                    ? scopeParam
+                    : 'all';
+
+            if (nextScope !== localScopeTab) {
+                setLocalScopeTab(nextScope);
+            }
+        }
+    }
+
+    const scopeTab = isServerPaginated ? fleetQuery.state.scope : localScopeTab;
+    const [fallbackDefaultAssetId] = useState<number | null>(() => {
+        if (
+            fleetQuery.state.selectedId !== null &&
+            (assets.some((asset) => asset.id === fleetQuery.state.selectedId) ||
+                selectedAssetProp?.id === fleetQuery.state.selectedId)
+        ) {
+            return fleetQuery.state.selectedId;
+        }
+
+        return assets.length > 0 ? assets[0].id : null;
+    });
     const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
 
     const handleScopeTabChange = (nextScope: 'all' | 'fleet' | 'equipment') => {
-        setScopeTab(nextScope);
+        setLocalScopeTab(nextScope);
+        setIsMobileDetailOpen(false);
+
+        if (isServerPaginated) {
+            fleetQuery.setScope(nextScope);
+
+            return;
+        }
 
         if (scopeParam !== '') {
             // The current server response was pre-filtered by ?asset_scope=;
@@ -266,7 +311,7 @@ export function FleetSurface({
                 `${url.pathname}${url.search}${url.hash}`,
                 {},
                 {
-                    only: ['assets', 'assets_total', 'assets_pagination'],
+                    only: FLEET_PROPS,
                     preserveState: true,
                     preserveScroll: true,
                     replace: true,
@@ -336,7 +381,11 @@ export function FleetSurface({
 
         const nextRelative = `${url.pathname}${url.search}${url.hash}`;
 
-        window.history.replaceState(window.history.state, '', nextRelative);
+        router.replace({
+            url: nextRelative,
+            preserveScroll: true,
+            preserveState: true,
+        });
 
         return nextRelative;
     };
@@ -361,6 +410,12 @@ export function FleetSurface({
         setAppliedFreeFrom(nextFrom);
         setAppliedFreeUntil(nextUntil);
 
+        if (isServerPaginated) {
+            fleetQuery.setWindow(nextFrom, nextUntil);
+
+            return;
+        }
+
         const nextUrl = buildFleetFilterUrl(
             searchQuery,
             categoryFilter,
@@ -374,7 +429,7 @@ export function FleetSurface({
                 nextUrl,
                 {},
                 {
-                    only: ['assets', 'assets_total', 'assets_pagination'],
+                    only: FLEET_PROPS,
                     preserveState: true,
                     preserveScroll: true,
                     replace: true,
@@ -421,12 +476,24 @@ export function FleetSurface({
     };
 
     const handleSearchChange = (query: string) => {
-        setSearchQuery(query);
+        if (isServerPaginated) {
+            fleetQuery.changeSearch(query);
+
+            return;
+        }
+
+        setLocalSearchQuery(query);
         syncFleetFilterUrl(query, categoryFilter);
     };
 
     const handleCategoryFilterChange = (category: FleetCategoryFilter) => {
-        setCategoryFilter(category);
+        if (isServerPaginated) {
+            fleetQuery.setCategory(category);
+
+            return;
+        }
+
+        setLocalCategoryFilter(category);
         syncFleetFilterUrl(searchQuery, category);
     };
 
@@ -564,65 +631,67 @@ export function FleetSurface({
         const q = searchQuery.trim().toLowerCase();
 
         return assets.filter((asset) => {
-            if (
-                scopeParam === '' &&
-                scopeTab === 'fleet' &&
-                asset.kind !== 'truck' &&
-                asset.kind !== 'vehicle'
-            ) {
-                return false;
-            }
+            if (!isServerPaginated) {
+                if (
+                    scopeParam === '' &&
+                    scopeTab === 'fleet' &&
+                    asset.kind !== 'truck' &&
+                    asset.kind !== 'vehicle'
+                ) {
+                    return false;
+                }
 
-            if (
-                scopeParam === '' &&
-                scopeTab === 'equipment' &&
-                (asset.kind === 'truck' || asset.kind === 'vehicle')
-            ) {
-                return false;
-            }
+                if (
+                    scopeParam === '' &&
+                    scopeTab === 'equipment' &&
+                    (asset.kind === 'truck' || asset.kind === 'vehicle')
+                ) {
+                    return false;
+                }
 
-            const assetCategory = classifyFleetAsset(asset);
-            const status = asset.status?.value;
-            const isAvailable = asset.is_dispatchable === true;
-            const isWorking = [
-                'working',
-                'assigned',
-                'in_transit',
-                'on_site',
-            ].includes(status);
-            const isMaintenance =
-                status === 'maintenance' ||
-                status === 'out_of_service' ||
-                status === 'under_maintenance' ||
-                status === 'awaiting_parts' ||
-                asset.blocking_work_orders_count > 0;
-            const needsInspection = Boolean(
-                asset.dispatchability?.blockers?.some(
-                    (blocker) => blocker.code === 'inspection',
-                ),
-            );
+                const assetCategory = classifyFleetAsset(asset);
+                const status = asset.status?.value;
+                const isAvailable = asset.is_dispatchable === true;
+                const isWorking = [
+                    'working',
+                    'assigned',
+                    'in_transit',
+                    'on_site',
+                ].includes(status);
+                const isMaintenance =
+                    status === 'maintenance' ||
+                    status === 'out_of_service' ||
+                    status === 'under_maintenance' ||
+                    status === 'awaiting_parts' ||
+                    asset.blocking_work_orders_count > 0;
+                const needsInspection = Boolean(
+                    asset.dispatchability?.blockers?.some(
+                        (blocker) => blocker.code === 'inspection',
+                    ),
+                );
 
-            const matchesCategory =
-                categoryFilter === 'all'
-                    ? true
-                    : categoryFilter === 'available'
-                      ? isAvailable
-                      : categoryFilter === 'working'
-                        ? isWorking
-                        : categoryFilter === 'maintenance'
-                          ? isMaintenance
-                          : categoryFilter === 'inspection'
-                            ? needsInspection
-                            : assetCategory === categoryFilter;
+                const matchesCategory =
+                    categoryFilter === 'all'
+                        ? true
+                        : categoryFilter === 'available'
+                          ? isAvailable
+                          : categoryFilter === 'working'
+                            ? isWorking
+                            : categoryFilter === 'maintenance'
+                              ? isMaintenance
+                              : categoryFilter === 'inspection'
+                                ? needsInspection
+                                : assetCategory === categoryFilter;
 
-            const matchesQuery =
-                q === '' ||
-                `${asset.code} ${asset.name} ${asset.model ?? ''} ${asset.manufacturer ?? ''} ${asset.registration_number ?? ''} ${asset.kind} ${asset.subtype ?? ''} ${asset.rated_capacity ?? ''}`
-                    .toLowerCase()
-                    .includes(q);
+                const matchesQuery =
+                    q === '' ||
+                    `${asset.code} ${asset.name} ${asset.model ?? ''} ${asset.manufacturer ?? ''} ${asset.registration_number ?? ''} ${asset.kind} ${asset.subtype ?? ''} ${asset.rated_capacity ?? ''}`
+                        .toLowerCase()
+                        .includes(q);
 
-            if (!matchesCategory || !matchesQuery) {
-                return false;
+                if (!matchesCategory || !matchesQuery) {
+                    return false;
+                }
             }
 
             if (triageFilter === 'needs_attention') {
@@ -668,6 +737,7 @@ export function FleetSurface({
     }, [
         assets,
         categoryFilter,
+        isServerPaginated,
         searchQuery,
         triageFilter,
         locations,
@@ -675,15 +745,29 @@ export function FleetSurface({
         scopeTab,
     ]);
 
-    // Keep the selected asset stable while registry filters change. Map selection
-    // is authoritative; filtering must not silently move the detail pane.
+    const selectedAssetId =
+        fleetQuery.state.selectedId ??
+        (isServerPaginated ? null : fallbackDefaultAssetId);
+
+    // Keep the selected asset stable while registry filters change and honor
+    // deep-linked page-2+ assets passed in via selectedAssetProp.
     const selectedAsset = useMemo(() => {
         if (selectedAssetId !== null) {
-            return assets.find((asset) => asset.id === selectedAssetId) ?? null;
+            const onPage = assets.find((asset) => asset.id === selectedAssetId);
+
+            if (onPage) {
+                return onPage;
+            }
+
+            if (selectedAssetProp?.id === selectedAssetId) {
+                return selectedAssetProp;
+            }
+
+            return null;
         }
 
         return filteredAssets[0] ?? assets[0] ?? null;
-    }, [assets, filteredAssets, selectedAssetId]);
+    }, [assets, filteredAssets, selectedAssetId, selectedAssetProp]);
 
     const selectedAssetLocation = useMemo(
         () =>
@@ -698,11 +782,10 @@ export function FleetSurface({
         !filteredAssets.some((asset) => asset.id === selectedAsset.id),
     );
     const selectedAssetUnavailable =
-        selectedAssetId !== null &&
-        !assets.some((asset) => asset.id === selectedAssetId);
+        selectedAssetId !== null && selectedAsset === null;
 
     const handleSelectAsset = (assetId: number) => {
-        setSelectedAssetId(assetId);
+        fleetQuery.selectAsset(assetId);
         setIsMobileDetailOpen(true);
     };
 
@@ -710,29 +793,46 @@ export function FleetSurface({
         const matchedLocation = locations.find((l) => l.id === locationId);
 
         if (matchedLocation?.asset?.id) {
-            setSelectedAssetId(matchedLocation.asset.id);
+            fleetQuery.selectAsset(matchedLocation.asset.id);
             setIsMobileDetailOpen(true);
         }
     };
 
     const changeView = (next: FleetViewMode) => {
         setViewMode(next);
+
+        if (
+            next === 'list' &&
+            initialViewMode === 'map' &&
+            !isServerPaginated
+        ) {
+            fleetQuery.setView('list');
+
+            return;
+        }
+
         syncFleetFilterUrl(searchQuery, categoryFilter, next);
     };
 
     const handleClearFilters = () => {
-        setSearchQuery('');
-        setCategoryFilter('all');
         setTriageFilter(null);
         setWindowError(null);
         setFreeFromDraft('');
         setFreeUntilDraft('');
         setWindowOpen(false);
+        setAppliedFreeFrom('');
+        setAppliedFreeUntil('');
+
+        if (isServerPaginated) {
+            fleetQuery.clearFilters();
+
+            return;
+        }
+
+        setLocalSearchQuery('');
+        setLocalCategoryFilter('all');
 
         if (appliedFreeFrom || appliedFreeUntil) {
-            setAppliedFreeFrom('');
-            setAppliedFreeUntil('');
-
             const nextUrl = buildFleetFilterUrl('', 'all', viewMode, '', '');
 
             if (nextUrl) {
@@ -740,7 +840,7 @@ export function FleetSurface({
                     nextUrl,
                     {},
                     {
-                        only: ['assets', 'assets_total', 'assets_pagination'],
+                        only: FLEET_PROPS,
                         preserveState: true,
                         preserveScroll: true,
                         replace: true,
@@ -754,9 +854,12 @@ export function FleetSurface({
         syncFleetFilterUrl('', 'all', viewMode, '', '');
     };
 
-    const hasActiveWindow = Boolean(appliedFreeFrom && appliedFreeUntil);
+    const hasActiveWindow = isServerPaginated
+        ? Boolean(fleetQuery.state.freeFrom && fleetQuery.state.freeUntil)
+        : Boolean(appliedFreeFrom && appliedFreeUntil);
     const showFilters =
-        viewMode === 'list' && (assets.length > 0 || hasActiveWindow);
+        viewMode === 'list' &&
+        (assets.length > 0 || hasActiveWindow || fleetQuery.hasFilters);
     const viewToggle = (
         <Button
             size="sm"
@@ -785,7 +888,7 @@ export function FleetSurface({
         </Button>
     );
     const handleOpenAssetFromLog = (assetId: number) => {
-        setSelectedAssetId(assetId);
+        fleetQuery.selectAsset(assetId);
         setIsMobileDetailOpen(true);
         changeView('list');
     };
@@ -848,122 +951,130 @@ export function FleetSurface({
                             ]}
                         />
                     </div>
-                    <FilterBar
-                        label="Fleet filters"
-                        className="px-4 sm:px-5 lg:px-7"
-                    >
-                        {chips.map((chip) => {
-                            const selected = triageFilter === chip.value;
-
-                            return (
-                                <Button
-                                    key={chip.label}
-                                    size="sm"
-                                    variant="secondary"
-                                    aria-pressed={selected}
-                                    className={cn(
-                                        'h-9 text-xs font-medium',
-                                        selected &&
-                                            chip.value === 'needs_attention'
-                                            ? 'border-warning/50 bg-warning-soft font-semibold text-warning-strong'
-                                            : selected &&
-                                                  'border-ink bg-surface-subtle font-semibold text-ink',
-                                    )}
-                                    onClick={() => setTriageFilter(chip.value)}
-                                >
-                                    {`${chip.label} (${chip.count})`}
-                                </Button>
-                            );
-                        })}
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            aria-expanded={windowOpen}
-                            aria-pressed={hasActiveWindow}
-                            className={cn(
-                                'h-9 text-xs font-medium',
-                                hasActiveWindow &&
-                                    'border-ink bg-surface-subtle font-semibold text-ink',
-                            )}
-                            onClick={() => setWindowOpen((open) => !open)}
+                    <search aria-label="Fleet availability filters">
+                        <FilterBar
+                            label="Fleet filters"
+                            className="px-4 sm:px-5 lg:px-7"
                         >
-                            <CalendarClock
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
+                            {chips.map((chip) => {
+                                const selected = triageFilter === chip.value;
+
+                                return (
+                                    <Button
+                                        key={chip.label}
+                                        size="sm"
+                                        variant="secondary"
+                                        aria-pressed={selected}
+                                        className={cn(
+                                            'h-9 text-xs font-medium',
+                                            selected &&
+                                                chip.value === 'needs_attention'
+                                                ? 'border-warning/50 bg-warning-soft font-semibold text-warning-strong'
+                                                : selected &&
+                                                      'border-ink bg-surface-subtle font-semibold text-ink',
+                                        )}
+                                        onClick={() =>
+                                            setTriageFilter(chip.value)
+                                        }
+                                    >
+                                        {`${chip.label} (${chip.count})`}
+                                    </Button>
+                                );
+                            })}
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-expanded={windowOpen}
+                                aria-pressed={hasActiveWindow}
+                                className={cn(
+                                    'h-9 text-xs font-medium',
+                                    hasActiveWindow &&
+                                        'border-ink bg-surface-subtle font-semibold text-ink',
+                                )}
+                                onClick={() => setWindowOpen((open) => !open)}
+                            >
+                                <CalendarClock
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Free in window
+                            </Button>
+                            <FleetTriageBar
+                                activeFilter={
+                                    triageFilter === 'needs_attention'
+                                        ? null
+                                        : triageFilter
+                                }
+                                onFilterChange={setTriageFilter}
+                                counts={triageCounts}
                             />
-                            Free in window
-                        </Button>
-                        <FleetTriageBar
-                            activeFilter={
-                                triageFilter === 'needs_attention'
-                                    ? null
-                                    : triageFilter
-                            }
-                            onFilterChange={setTriageFilter}
-                            counts={triageCounts}
-                        />
-                        <div className="ml-auto flex gap-2">
-                            {historyToggle}
-                            {viewToggle}
-                        </div>
-                    </FilterBar>
-
-                    {windowOpen && (
-                        <div
-                            role="group"
-                            aria-label="Availability window filter"
-                            className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-subtle/50 px-4 py-2.5 sm:px-5 lg:px-7"
-                        >
-                            <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
-                                <span>Window start</span>
-                                <input
-                                    type="datetime-local"
-                                    value={freeFromDraft}
-                                    onChange={(event) => {
-                                        setWindowError(null);
-                                        setFreeFromDraft(event.target.value);
-                                    }}
-                                    className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
-                                <span>Window end</span>
-                                <input
-                                    type="datetime-local"
-                                    value={freeUntilDraft}
-                                    onChange={(event) => {
-                                        setWindowError(null);
-                                        setFreeUntilDraft(event.target.value);
-                                    }}
-                                    className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
-                                />
-                            </label>
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={handleApplyWindow}
-                                >
-                                    Apply window
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="quiet"
-                                    onClick={handleClearWindow}
-                                >
-                                    Clear window
-                                </Button>
+                            <div className="ml-auto flex gap-2">
+                                {historyToggle}
+                                {viewToggle}
                             </div>
-                            {windowError && (
-                                <p
-                                    role="alert"
-                                    className="w-full text-xs font-medium text-danger"
-                                >
-                                    {windowError}
-                                </p>
-                            )}
-                        </div>
-                    )}
+                        </FilterBar>
+
+                        {windowOpen && (
+                            <div
+                                role="group"
+                                aria-label="Availability window filter"
+                                className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-subtle/50 px-4 py-2.5 sm:px-5 lg:px-7"
+                            >
+                                <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
+                                    <span>Window start</span>
+                                    <input
+                                        type="datetime-local"
+                                        value={freeFromDraft}
+                                        onChange={(event) => {
+                                            setWindowError(null);
+                                            setFreeFromDraft(
+                                                event.target.value,
+                                            );
+                                        }}
+                                        className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                                    />
+                                </label>
+                                <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
+                                    <span>Window end</span>
+                                    <input
+                                        type="datetime-local"
+                                        value={freeUntilDraft}
+                                        onChange={(event) => {
+                                            setWindowError(null);
+                                            setFreeUntilDraft(
+                                                event.target.value,
+                                            );
+                                        }}
+                                        className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                                    />
+                                </label>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={handleApplyWindow}
+                                    >
+                                        Apply window
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="quiet"
+                                        onClick={handleClearWindow}
+                                    >
+                                        Clear window
+                                    </Button>
+                                </div>
+                                {windowError && (
+                                    <p
+                                        role="alert"
+                                        className="w-full text-xs font-medium text-danger"
+                                    >
+                                        {windowError}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </search>
                 </>
             )}
             <div className="space-y-4 p-4 md:p-6">
@@ -1010,6 +1121,7 @@ export function FleetSurface({
                 )}
 
                 {viewMode === 'list' &&
+                    !isServerPaginated &&
                     assetsTotal !== undefined &&
                     assetsTotal > assets.length && (
                         <InlineNotice tone="info" title="Fleet list truncated">
@@ -1026,7 +1138,8 @@ export function FleetSurface({
                         </InlineNotice>
                     )}
 
-                {viewMode !== 'list' ? null : assets.length === 0 ? (
+                {viewMode !== 'list' ? null : assets.length === 0 &&
+                  !isServerPaginated ? (
                     <SectionCard>
                         <EmptyState
                             icon={Truck}
@@ -1059,6 +1172,12 @@ export function FleetSurface({
                                 }
                                 counts={counts}
                                 onClearFilters={handleClearFilters}
+                                pagination={pagination}
+                                pending={fleetQuery.pending}
+                                onPageChange={(nextPage) => {
+                                    setIsMobileDetailOpen(false);
+                                    fleetQuery.setPage(nextPage);
+                                }}
                             />
                         </div>
 
@@ -1112,6 +1231,18 @@ export function FleetSurface({
                                         icon={Truck}
                                         title="Selected asset is no longer available"
                                         message="It may have been removed or your access may have changed. Select another asset from the fleet list."
+                                        primaryAction={
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="secondary"
+                                                onClick={() =>
+                                                    fleetQuery.selectAsset(null)
+                                                }
+                                            >
+                                                Show available assets
+                                            </Button>
+                                        }
                                     />
                                 </SectionCard>
                             ) : (

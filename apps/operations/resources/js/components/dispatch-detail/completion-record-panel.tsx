@@ -21,10 +21,13 @@ function meterReading(record: DispatchCompletionRecordViewModel): string {
 export function CompletionRecordPanel({
     record,
     finished,
+    canViewReports = true,
 }: {
     record: DispatchCompletionRecordViewModel | null;
     /** The job is completed, so a missing record is worth pointing out. */
     finished: boolean;
+    /** Reports links are hidden for roles (such as System Administrator) whose navigation hides Reports. */
+    canViewReports?: boolean;
 }) {
     if (record === null) {
         return finished ? (
@@ -100,12 +103,14 @@ export function CompletionRecordPanel({
                             >
                                 Open {record.meter_flag.asset_code} in Fleet →
                             </a>
-                            <a
-                                href={`/?view=reports&report=asset&asset_id=${record.meter_flag.asset_id}`}
-                                className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            >
-                                View asset weekly →
-                            </a>
+                            {canViewReports && (
+                                <a
+                                    href={`/?view=reports&report=asset&asset_id=${record.meter_flag.asset_id}`}
+                                    className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                >
+                                    View asset weekly →
+                                </a>
+                            )}
                         </div>
                     </div>
                 )}
@@ -164,14 +169,16 @@ export function CompletionRecordPanel({
                         </p>
                     </div>
                 )}
-                <p className="border-t border-line pt-3 text-sm">
-                    <a
-                        href={`/operations?view=reports&job_report=${record.id}`}
-                        className={LINK_CLASS}
-                    >
-                        Open the full record
-                    </a>
-                </p>
+                {canViewReports && (
+                    <p className="border-t border-line pt-3 text-sm">
+                        <a
+                            href={`/operations?view=reports&job_report=${record.id}`}
+                            className={LINK_CLASS}
+                        >
+                            Open the full record
+                        </a>
+                    </p>
+                )}
             </div>
         </Panel>
     );

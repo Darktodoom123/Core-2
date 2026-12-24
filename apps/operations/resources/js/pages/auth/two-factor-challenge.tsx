@@ -25,8 +25,15 @@ export default function TwoFactorChallenge({
     const [cooldown, setCooldown] = useState(45);
     const [secondsUntilExpiry, setSecondsUntilExpiry] =
         useState(expires_in_seconds);
+    const [prevExpiresInSeconds, setPrevExpiresInSeconds] =
+        useState(expires_in_seconds);
     const [resending, setResending] = useState(false);
     const [hasResentCode, setHasResentCode] = useState(false);
+
+    if (prevExpiresInSeconds !== expires_in_seconds) {
+        setPrevExpiresInSeconds(expires_in_seconds);
+        setSecondsUntilExpiry(expires_in_seconds);
+    }
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -75,18 +82,27 @@ export default function TwoFactorChallenge({
             return;
         }
 
+        form.clearErrors('code');
+        setHasResentCode(false);
         setResending(true);
         router.post(
             '/login/challenge/resend',
             {},
             {
-                onSuccess: () => {
+                onSuccess: (page) => {
+                    const nextProps = (
+                        page as { props?: Partial<TwoFactorChallengeProps> }
+                    )?.props;
+                    const nextExpires = Number(nextProps?.expires_in_seconds);
+
                     form.reset('code');
                     form.clearErrors('code');
                     setHasResentCode(true);
                     setCooldown(45);
                     setSecondsUntilExpiry(
-                        expires_in_seconds > 0 ? expires_in_seconds : 300,
+                        Number.isFinite(nextExpires) && nextExpires > 0
+                            ? nextExpires
+                            : 300,
                     );
                 },
                 onError: () => setHasResentCode(false),
@@ -98,6 +114,11 @@ export default function TwoFactorChallenge({
             },
         );
     };
+
+    const validityMinutes =
+        expires_in_seconds > 0
+            ? Math.max(1, Math.ceil(expires_in_seconds / 60))
+            : 5;
 
     return (
         <AuthShell illustration="envelope-code" compactIllustration>
@@ -147,9 +168,8 @@ export default function TwoFactorChallenge({
                             <strong className="font-semibold break-all text-ink">
                                 {email_obfuscated}
                             </strong>
-                            . Valid for{' '}
-                            {Math.max(1, Math.ceil(expires_in_seconds / 60))}{' '}
-                            minutes.
+                            . Valid for {validityMinutes}{' '}
+                            {validityMinutes === 1 ? 'minute' : 'minutes'}.
                         </>
                     }
                     value={form.data.code}

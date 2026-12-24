@@ -183,4 +183,28 @@ describe('complete dispatch search', () => {
         });
         expect(fetcher).not.toHaveBeenCalled();
     });
+
+    it('sends delayed=1 and stage on in-progress and outcome on history without leaking attention=1', () => {
+        const inProgressParams = new URLSearchParams(
+            dispatchSearchParams(
+                readDispatchDeskState(
+                    '?dispatch_view=in-progress&dispatch_delayed=1&dispatch_stage=en_route&dispatch_attention=1',
+                ),
+            ),
+        );
+        expect(inProgressParams.get('view')).toBe('in-progress');
+        expect(inProgressParams.get('delayed')).toBe('1');
+        expect(inProgressParams.get('stage')).toBe('en_route');
+        expect(inProgressParams.get('attention')).toBeNull();
+
+        const historyParams = new URLSearchParams(
+            dispatchSearchParams(
+                readDispatchDeskState(
+                    '?dispatch_view=history&dispatch_outcome=cancelled',
+                ),
+            ),
+        );
+        expect(historyParams.get('view')).toBe('history');
+        expect(historyParams.get('outcome')).toBe('cancelled');
+    });
 });

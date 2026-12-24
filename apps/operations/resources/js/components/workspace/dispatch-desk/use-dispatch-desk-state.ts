@@ -6,6 +6,8 @@ import type {
     DispatchDeskPeriod,
     DispatchDeskUrlState,
     DispatchDeskView,
+    DispatchHistoryOutcome,
+    DispatchProgressStage,
     DispatchSourceFilter,
 } from './types';
 
@@ -61,6 +63,27 @@ function parseIntakeMode(
     }
 
     return null;
+}
+
+function parseStage(value: string | null): DispatchProgressStage | null {
+    if (
+        value === 'dispatched' ||
+        value === 'en_route' ||
+        value === 'arrived' ||
+        value === 'working'
+    ) {
+        return value;
+    }
+
+    return null;
+}
+
+function parseOutcome(value: string | null): DispatchHistoryOutcome {
+    if (value === 'completed' || value === 'cancelled') {
+        return value;
+    }
+
+    return 'all';
 }
 
 function normalizeDispatchDeskState(
@@ -125,6 +148,9 @@ export function readDispatchDeskState(
         query: firstString(params.get('dispatch_q') ?? params.get('search')),
         source: parseSource(params.get('dispatch_source')),
         attentionOnly: params.get('dispatch_attention') === '1',
+        delayedOnly: params.get('dispatch_delayed') === '1',
+        stage: parseStage(params.get('dispatch_stage')),
+        outcome: parseOutcome(params.get('dispatch_outcome')),
         needsAssignmentOnly: params.get('dispatch_needs_assignment') === '1',
         selectedJobId:
             Number.isFinite(selected) && selected > 0 ? selected : null,
@@ -153,6 +179,9 @@ function writeStateToUrl(state: DispatchDeskUrlState) {
         ['dispatch_q', state.query, state.query.length > 0],
         ['dispatch_source', state.source, state.source !== 'all'],
         ['dispatch_attention', '1', state.attentionOnly],
+        ['dispatch_delayed', '1', state.delayedOnly],
+        ['dispatch_stage', state.stage ?? '', state.stage !== null],
+        ['dispatch_outcome', state.outcome, state.outcome !== 'all'],
         ['dispatch_needs_assignment', '1', state.needsAssignmentOnly],
         [
             'dispatch_job',
@@ -279,6 +308,9 @@ export function useDispatchDeskState(
             'query',
             'source',
             'attentionOnly',
+            'delayedOnly',
+            'stage',
+            'outcome',
             'needsAssignmentOnly',
         ].some((key) => key in patch);
         const next = normalizeDispatchDeskState({
@@ -327,6 +359,11 @@ export function useDispatchDeskState(
             setSource: (source: DispatchSourceFilter) => update({ source }),
             setAttentionOnly: (attentionOnly: boolean) =>
                 update({ attentionOnly }),
+            setDelayedOnly: (delayedOnly: boolean) => update({ delayedOnly }),
+            setStage: (stage: DispatchProgressStage | null) =>
+                update({ stage }),
+            setOutcome: (outcome: DispatchHistoryOutcome) =>
+                update({ outcome }),
             setNeedsAssignmentOnly: (needsAssignmentOnly: boolean) =>
                 update({ needsAssignmentOnly }),
             setSelectedJobId: (selectedJobId: number | null) =>

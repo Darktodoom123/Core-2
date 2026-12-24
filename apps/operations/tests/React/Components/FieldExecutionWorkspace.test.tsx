@@ -350,4 +350,347 @@ describe('FieldExecutionWorkspace', () => {
         );
         expect(screen.queryByText('No completion record')).toBeNull();
     });
+
+    it('does not link to raw JSON rental-reservations and separates office return from checkout evidence', () => {
+        const postSpy = vi.mocked(router.post);
+        postSpy.mockClear();
+
+        const executionWithCheckoutEvidence = {
+            ...execution,
+            handoff_evidence: {
+                type: 'rental' as const,
+                source_id: 42,
+                source_reference: 'REN-2026-0042',
+                handover_type: 'checkout' as const,
+                submitted_at: '2026-09-17T08:30:00Z',
+                submitted_by: { id: 9, name: 'Assigned operator' },
+                signee_name: 'Jane Customer',
+                signee_role: 'Site Supervisor',
+                hour_meter: 124.5,
+                fuel_percent: 85,
+                condition_assessment: 'poor' as const,
+                condition_notes: 'Pre-existing checkout scratch.',
+                damage_noted: true,
+                damage_notes: 'Checkout bumper scuff.',
+                photos: [],
+                signature_path: null,
+                signature_url: null,
+                managerial_status: 'checked_out',
+                managerial_status_label: 'Checked Out',
+                can_checkout: false,
+                can_return: true,
+            },
+        };
+
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={executionWithCheckoutEvidence}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('link', { name: /REN-2026-0042/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', {
+                name: 'Process authoritative return',
+            }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record office return…' }),
+        );
+        fireEvent.change(screen.getByLabelText('Return condition'), {
+            target: { value: 'good' },
+        });
+        fireEvent.change(
+            screen.getByLabelText('Return / damage notes (optional)'),
+            {
+                target: { value: 'Returned clean to base yard.' },
+            },
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Confirm office return' }),
+        );
+
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/rental-reservations/42/return',
+            {
+                condition: ['good'],
+                damage_notes: 'Returned clean to base yard.',
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('posts return evidence directly when return handover evidence exists and announces validation errors', () => {
+        const postSpy = vi.mocked(router.post);
+        postSpy.mockClear();
+        postSpy.mockImplementationOnce((_url, _data, options) => {
+            (
+                options as {
+                    onError?: (errors: Record<string, string>) => void;
+                }
+            ).onError?.({
+                status: 'Reservation cannot be returned in its current state.',
+            });
+        });
+
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={{
+                    ...execution,
+                    handoff_evidence: {
+                        type: 'rental',
+                        source_id: 55,
+                        source_reference: 'REN-2026-0055',
+                        handover_type: 'return',
+                        submitted_at: '2026-09-18T16:00:00Z',
+                        submitted_by: { id: 9, name: 'Assigned operator' },
+                        signee_name: 'Jane Customer',
+                        signee_role: 'Site Supervisor',
+                        hour_meter: 132.0,
+                        fuel_percent: 70,
+                        condition_assessment: 'good',
+                        condition_notes: 'Returned intact.',
+                        damage_noted: false,
+                        damage_notes: null,
+                        photos: [],
+                        signature_path: null,
+                        signature_url: null,
+                        managerial_status: 'checked_out',
+                        managerial_status_label: 'Checked Out',
+                        can_checkout: false,
+                        can_return: true,
+                    },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Process authoritative return',
+            }),
+        );
+
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/rental-reservations/55/return',
+            {
+                condition: ['good'],
+                damage_notes: undefined,
+                notes: 'Returned intact.',
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'Reservation cannot be returned in its current state.',
+        );
+    });
+
+    it('hides report links in CompletionRecordPanel when view_reports capability is false', () => {
+        render(
+            <FieldExecutionWorkspace
+                job={{
+                    ...job,
+                    asset_assignments: [
+                        {
+                            id: 3,
+                            operational_asset_id: 19,
+                            code: 'CRN-19',
+                            name: '50T Crane',
+                            type: 'crane',
+                            kind: 'crane',
+                        },
+                    ],
+                }}
+                execution={{
+                    ...execution,
+                    status: { value: 'completed', label: 'Completed' },
+                    completion_record: {
+                        id: 31,
+                        author: { id: 9, name: 'Assigned operator' },
+                        submitted_at: '2026-09-08T05:00:00Z',
+                        work_summary: 'Completed lift.',
+                        remarks: null,
+                        ending_meter_value: 1250,
+                        meter_type: 'hour_meter',
+                        signer_name: 'Engr. Cruz',
+                        signer_role: 'Site engineer',
+                        signed_at: '2026-09-08T04:55:00Z',
+                        attachments_count: 1,
+                    },
+                }}
+                capabilities={{ ...capabilities, view_reports: false }}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('link', { name: 'Open the full record' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: /View asset weekly/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('renders office checkout, return, and cancel controls from rental_control even without handoff_evidence', () => {
+        const postSpy = vi.mocked(router.post);
+        postSpy.mockClear();
+        postSpy.mockImplementation((_url, _data, options) => {
+            (
+                options as { onSuccess?: () => void; onFinish?: () => void }
+            )?.onSuccess?.();
+            (
+                options as { onSuccess?: () => void; onFinish?: () => void }
+            )?.onFinish?.();
+        });
+
+        render(
+            <FieldExecutionWorkspace
+                job={{
+                    ...job,
+                    source: {
+                        id: 88,
+                        type: 'rental_reservation',
+                        label: 'Rental Reservation',
+                        reference: 'REN-2026-0088',
+                        status: { value: 'reserved', label: 'Reserved' },
+                        fulfillment_mode: 'delivery',
+                        location: 'Yard',
+                        can_cancel: true,
+                    },
+                }}
+                execution={{
+                    ...execution,
+                    handoff_evidence: null,
+                    rental_control: {
+                        reservation_id: 88,
+                        reference: 'REN-2026-0088',
+                        fulfillment_mode: 'delivery',
+                        status: 'reserved',
+                        status_label: 'Reserved',
+                        has_checkout_evidence: false,
+                        has_return_evidence: false,
+                        can_checkout: true,
+                        can_return: false,
+                        can_cancel: true,
+                        asset: {
+                            id: 4,
+                            code: 'CRN-04',
+                            name: '50T Crane',
+                        },
+                    },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.getByText('Awaiting field submission'),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record office checkout…' }),
+        );
+        fireEvent.change(screen.getByLabelText('Checkout condition'), {
+            target: { value: 'fair' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Confirm office checkout' }),
+        );
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/rental-reservations/88/checkout',
+            { condition: ['fair'], damage_notes: undefined },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel rental…' }));
+        fireEvent.change(
+            screen.getByLabelText('Cancellation reason (required)'),
+            {
+                target: { value: 'Client postponed project start' },
+            },
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel rental' }));
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/rental-reservations/88/cancel',
+            { reason: 'Client postponed project start' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+});
+
+describe('FieldExecutionWorkspace blocker advice handoff', () => {
+    it('opens the advised replacement already selected on a live dispatch', () => {
+        const post = vi.mocked(router.post);
+        post.mockClear();
+        const candidate = {
+            id: 33,
+            name: 'Standby operator',
+            assignment_type: 'crane_operator',
+            assignment_label: 'Crane operator',
+            eligible: true,
+            reasons: [],
+            availability: { value: 'available', label: 'Available' },
+            account_status: { value: 'active', label: 'Active' },
+            credential: {
+                kind: 'crane_operator_license',
+                label: 'License valid',
+                status: 'valid',
+                expires_at: null,
+            },
+            schedule_conflicts: [],
+            already_assigned: false,
+        } as unknown as NonNullable<
+            DispatchDetailPageProps['advice_prefill']
+        >['candidate'];
+
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={execution}
+                capabilities={{
+                    ...capabilities,
+                    reassign_resources: true,
+                    view_assignment_candidates: true,
+                }}
+                personnelCandidates={[candidate as never]}
+                assetCandidates={[]}
+                advicePrefill={{
+                    advice_id: 5,
+                    option_id: 1,
+                    action: 'reassign',
+                    resource_kind: 'personnel',
+                    replace_assignment_id: 1,
+                    candidate,
+                }}
+            />,
+        );
+
+        const replace = screen.getByRole('button', {
+            name: 'Replace operator',
+        });
+        expect(replace).toBeEnabled();
+        fireEvent.click(replace);
+        expect(post).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/7/reassign',
+            expect.objectContaining({
+                advice_id: 5,
+                option_id: 1,
+                end_personnel_assignment_ids: [1],
+            }),
+            expect.any(Object),
+        );
+    });
 });

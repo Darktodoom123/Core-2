@@ -7,6 +7,11 @@ import {
     RecommendationDetails,
     RejectGptModal,
 } from '@/components/workspace/gpt-workspace-section';
+import {
+    acceptsNewAssignments,
+    hasProposedResources,
+    suggestionPickerUrl,
+} from '@/lib/gpt-advice';
 import type {
     DispatchJobViewModel,
     GptRecommendationViewModel,
@@ -87,10 +92,6 @@ function LegacyDispatchGptAdvisory({
     const [selectedForReject, setSelectedForReject] =
         useState<GptRecommendationViewModel | null>(null);
     const [modalTrigger, setModalTrigger] = useState<HTMLElement | null>(null);
-    const [modalPersonnelIds, setModalPersonnelIds] = useState<
-        number[] | undefined
-    >();
-    const [modalAssetIds, setModalAssetIds] = useState<number[] | undefined>();
     const [advisoryState, dispatchAdvisory] = useReducer(
         advisoryPollingReducer,
         {
@@ -182,6 +183,15 @@ function LegacyDispatchGptAdvisory({
     }, [pendingKey, pollingCycle, shouldPoll]);
 
     const requestRecommendation = (retry = false) => {
+        if (
+            retry &&
+            (!recommendation?.is_retryable || !recommendation.retry_url)
+        ) {
+            refreshPendingStatus();
+
+            return;
+        }
+
         dispatchAdvisory({ type: 'REQUEST_START' });
         router.post(
             retry && recommendation
@@ -218,6 +228,7 @@ function LegacyDispatchGptAdvisory({
             <DispatchAdvisoryCard
                 jobId={job.id}
                 recommendation={visibleRecommendation}
+                embedded
                 automatic={Boolean(capabilities.proactive_gpt_assistance)}
                 busy={requesting}
                 pollingStopped={pollingStopped}
@@ -228,13 +239,6 @@ function LegacyDispatchGptAdvisory({
                 error={
                     requesting ? null : (requestError ?? persistedRequestError)
                 }
-                assignmentUrl={
-                    !['draft', 'pending_approval', 'scheduled'].includes(
-                        job.status.value,
-                    )
-                        ? assignmentWorkspaceUrl(job.id, returnTo)
-                        : undefined
-                }
                 manualAssignmentUrl={assignmentWorkspaceUrl(job.id, returnTo)}
                 onRequest={() => requestRecommendation()}
                 onRetry={() => requestRecommendation(true)}
@@ -244,8 +248,20 @@ function LegacyDispatchGptAdvisory({
                         return;
                     }
 
-                    setModalPersonnelIds(personnelIds);
-                    setModalAssetIds(assetIds);
+                    if (hasProposedResources(recommendation)) {
+                        router.visit(
+                            suggestionPickerUrl(
+                                job.id,
+                                recommendation,
+                                personnelIds,
+                                assetIds,
+                                returnTo,
+                            ),
+                        );
+
+                        return;
+                    }
+
                     setModalTrigger(
                         document.activeElement instanceof HTMLElement
                             ? document.activeElement
@@ -275,17 +291,7 @@ function LegacyDispatchGptAdvisory({
                 <AcceptGptModal
                     rec={selectedForAccept}
                     job={job}
-                    manualAssignmentUrl={assignmentWorkspaceUrl(
-                        job.id,
-                        returnTo,
-                    )}
-                    initialPersonnelIds={modalPersonnelIds}
-                    initialAssetIds={modalAssetIds}
-                    onClose={() => {
-                        setSelectedForAccept(null);
-                        setModalPersonnelIds(undefined);
-                        setModalAssetIds(undefined);
-                    }}
+                    onClose={() => setSelectedForAccept(null)}
                     returnFocusTo={modalTrigger}
                 />
             )}
@@ -309,6 +315,11 @@ export function DispatchGptAdvisory(props: DispatchGptAdvisoryProps) {
                 capabilities={props.capabilities}
             />
         );
+    }
+
+    // Default suggestions add resources, which stops at activation (FR-AI-001).
+    if (!acceptsNewAssignments(props.job)) {
+        return null;
     }
 
     return <LegacyDispatchGptAdvisory {...props} />;

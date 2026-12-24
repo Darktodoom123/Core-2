@@ -44,6 +44,7 @@ export function NotificationCenterPopover({
     notifications = [],
     unreadCount: unreadCountProp,
     loading = false,
+    availableSections,
     onViewAll,
     onNavigate,
     onOpen,
@@ -51,6 +52,7 @@ export function NotificationCenterPopover({
     notifications?: NotificationViewModel[];
     unreadCount?: number;
     loading?: boolean;
+    availableSections?: ReadonlyArray<WorkspaceSection>;
     onViewAll: () => void;
     onNavigate?: NotificationNavigate;
     onOpen?: () => void | Promise<void>;
@@ -295,7 +297,7 @@ export function NotificationCenterPopover({
 
         setOpen(false);
 
-        const target = notificationTarget(notification);
+        const target = notificationTarget(notification, availableSections);
         const navigate = () => {
             if (target) {
                 onNavigate?.(target.section, { params: target.params });
@@ -633,8 +635,9 @@ function positiveIdParam(value: unknown): string | null {
 /** The section and record a notification opens: the job, fuel request, SOS incident or asset it names. */
 export function notificationTarget(
     notification: NotificationViewModel,
+    allowedSections?: ReadonlyArray<WorkspaceSection>,
 ): NotificationTarget | null {
-    const section = notificationDestination(notification);
+    const section = notificationDestination(notification, allowedSections);
 
     if (section === null) {
         return null;
@@ -674,7 +677,10 @@ export function notificationTarget(
 
 export function notificationDestination(
     notification: NotificationViewModel,
+    allowedSections?: ReadonlyArray<WorkspaceSection>,
 ): WorkspaceSection | null {
+    const canOpen = (section: WorkspaceSection) =>
+        allowedSections === undefined || allowedSections.includes(section);
     const category = categorizeNotification(notification);
     const event =
         stringValue(notification.data.event) ?? notification.type ?? '';
@@ -685,23 +691,42 @@ export function notificationDestination(
         event.startsWith('safety.sos_') ||
         event.startsWith('safety.sos.')
     ) {
-        return 'sos';
+        return canOpen('sos') ? 'sos' : null;
     }
 
     if (event.startsWith('safety.hos')) {
-        return 'assign';
+        if (canOpen('assign')) {
+            return 'assign';
+        }
+
+        if (
+            (notification.dispatch_job ||
+                positiveIdParam(notification.data.dispatch_job_id) !== null) &&
+            canOpen('dispatch')
+        ) {
+            return 'dispatch';
+        }
+
+        if (
+            stringValue(notification.data.asset_code) !== null &&
+            canOpen('assets')
+        ) {
+            return 'assets';
+        }
+
+        return null;
     }
 
     if (notification.dispatch_job || category === 'dispatch') {
-        return 'dispatch';
+        return canOpen('dispatch') ? 'dispatch' : null;
     }
 
     if (category === 'fuel') {
-        return 'fuel';
+        return canOpen('fuel') ? 'fuel' : null;
     }
 
     if (category === 'safety') {
-        return 'assets';
+        return canOpen('assets') ? 'assets' : null;
     }
 
     return null;

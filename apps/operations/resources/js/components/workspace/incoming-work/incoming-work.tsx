@@ -45,11 +45,13 @@ export function IncomingWork({
     );
     const [filter, setFilter] = useState<IncomingFilter>('all');
     const [query, setQuery] = useState('');
+    const [includeDispatched, setIncludeDispatched] = useState(false);
     const queue = useIncomingQueue({
         refreshKey,
         focusServiceRequestId: initialRequestId,
         type: filter,
         search: query,
+        includeDispatched,
         onTotalChange: onIncomingTotalChange,
     });
     const [selectedKey, setSelectedKey] = useState<string | null>(
@@ -159,6 +161,8 @@ export function IncomingWork({
                         onFilter={setFilter}
                         query={query}
                         onQuery={setQuery}
+                        includeDispatched={includeDispatched}
+                        onIncludeDispatchedChange={setIncludeDispatched}
                         selectedKey={selectedKey}
                         onOpen={openItem}
                         pending={queue.pending}

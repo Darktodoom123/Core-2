@@ -20,13 +20,14 @@ import {
     formatLitres,
     fuelSourceSummaryLine,
     isOpenRequest,
+    isUnreviewedAnomaly,
 } from './fuel-helpers';
 
 /** Urgency, deadline, source, expired PO and evidence problems, shown under the status. */
 function RowFlags({ request }: { request: FuelRequestViewModel }) {
     const urgency = request.urgency?.value ?? 'normal';
     const open = isOpenRequest(request);
-    const anomaly = request.logs?.some((log) => log.is_anomaly);
+    const anomaly = request.logs?.some(isUnreviewedAnomaly);
     const receipt = request.logs?.some((log) => log.requires_receipt_review);
     const expiredPo =
         request.status.value === 'verified' && Boolean(request.is_po_expired);

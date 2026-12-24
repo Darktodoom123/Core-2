@@ -164,12 +164,16 @@ export interface RentalItemContext {
 }
 
 export interface DispatchSourceViewModel {
+    id?: number;
     type: DispatchSourceType;
     label: string;
     reference: string | null;
     status: StatusViewModel<string> | null;
     fulfillment_mode: string | null;
     location: string | null;
+    can_cancel?: boolean;
+    can_create_another_dispatch?: boolean;
+    dispatch_jobs_count?: number;
     manual_intake?: boolean;
     provenance_indicator?: string | null;
     service_type?: string | null;
@@ -279,6 +283,7 @@ export interface RentalDispatchHandoffViewModel extends CommercialDispatchHandof
     evidence_signee?: string | null;
     evidence_submitted_at?: string | null;
     evidence_type?: string | null;
+    can_cancel?: boolean;
 }
 
 export type InspectionTypeValue =
@@ -476,6 +481,7 @@ export interface DvirInspectionSummaryViewModel {
 
 export interface AssetLockoutViewModel {
     is_locked_out: boolean;
+    is_unavailable?: boolean;
     lockout_reason: string | null;
     critical_defects_count: number;
     can_override: boolean;
@@ -520,6 +526,14 @@ export interface AssetDispatchOccupancyViewModel {
     };
 }
 
+export interface AssetOpenUnitLinkViewModel {
+    id: number;
+    user_id: number;
+    operator_name: string | null;
+    dispatch_job_id: number | null;
+    linked_at: string | null;
+}
+
 export interface AssetViewModel {
     id: number;
     code: string;
@@ -560,6 +574,7 @@ export interface AssetViewModel {
     permit_compliance?: AssetPermitComplianceViewModel | null;
     latest_status_change?: AssetStatusChangeViewModel | null;
     active_operator?: OperatorBindingViewModel | null;
+    open_unit_link?: AssetOpenUnitLinkViewModel | null;
     hos?: EquipmentHosViewModel | null;
     latest_dvir?: DvirInspectionSummaryViewModel | null;
     dvir_inspections?: DvirInspectionViewModel[];
@@ -635,6 +650,13 @@ export interface FuelLogViewModel {
     display_burn_rate_unit?: string | null;
     is_anomaly?: boolean;
     anomaly_reason?: string | null;
+    requires_anomaly_review?: boolean;
+    anomaly_reviewed_at?: string | null;
+    anomaly_review_note?: string | null;
+    anomaly_reviewed_by?: {
+        id: number;
+        name: string;
+    } | null;
     receipt_path: string | null;
     receipt_url?: string | null;
     receipt_mime_type?: string | null;
@@ -779,7 +801,10 @@ export interface ApprovalViewModel {
             assignment_type: string;
         }>;
     };
+    requested_version?: number | null;
+    is_version_stale?: boolean;
     can_decide: boolean;
+    can_withdraw?: boolean;
     decision_blocker: string | null;
     created_at: string | null;
 }
@@ -862,6 +887,7 @@ export interface DispatchResourceHosSummaryViewModel {
     dole_limit_reached: boolean;
     fatigue_status: 'normal' | 'warning' | 'critical' | 'violation' | string;
     current_duty_status: string;
+    is_stale?: boolean;
 }
 
 export interface DispatchResourceUserViewModel {
@@ -1080,7 +1106,8 @@ export interface ReportExportViewModel {
     can_download: boolean;
     is_expired: boolean;
     download_url: string | null;
-    retry_url: string;
+    can_retry?: boolean;
+    retry_url: string | null;
 }
 
 export type WorkspaceSection =
@@ -1126,6 +1153,8 @@ export interface WorkspaceCapabilities {
     decide_approval: boolean;
     update_asset_status: boolean;
     safety_lockdown_asset: boolean;
+    release_unit_link?: boolean;
+    cancel_rental?: boolean;
     inspect_asset: boolean;
     maintain_asset: boolean;
     request_gpt_assistance: boolean;
@@ -1308,7 +1337,8 @@ export interface GptRecommendationViewModel {
         kind?: string | null;
         optional?: boolean;
     }>;
-    conflicts: Array<Record<string, unknown>>;
+    conflicts: Array<string | Record<string, unknown>>;
+    eligibility_checked_at?: string | null;
     model: string;
     cost_usd: number | null;
     usage: {
@@ -1402,7 +1432,8 @@ export interface WorkspacePageProps {
     };
     assets?: AssetViewModel[];
     assets_total?: number;
-    assets_pagination?: PaginationMeta;
+    assets_pagination?: PaginationMeta | null;
+    selectedAsset?: AssetViewModel | null;
     fuelRequests?: FuelRequestViewModel[];
     fuelRequests_total?: number;
     fuelRequests_stats?: FuelRequestStatsViewModel;
@@ -1425,6 +1456,8 @@ export interface WorkspacePageProps {
     notifications_total?: number;
     notifications_has_more?: boolean;
     archivedJobs?: ArchivedJobViewModel[];
+    archivedJobs_total?: number;
+    archivedJobs_pagination?: PaginationMeta;
     navigation: WorkspaceNavigationItem[];
     initial_section: WorkspaceSection | null;
     projectPlanning?: ProjectPlanningViewModel | null;
@@ -1504,6 +1537,12 @@ export interface ProjectShiftViewModel {
         name: string;
         assignment_type: 'driver' | 'crane_operator';
         response: string;
+    }>;
+    assets?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        status: string;
     }>;
 }
 
@@ -1658,6 +1697,25 @@ export interface DispatchHandoffEvidenceViewModel {
     managerial_status_label: string;
     can_checkout?: boolean;
     can_return?: boolean;
+    can_cancel?: boolean;
+}
+
+export interface DispatchRentalControlViewModel {
+    reservation_id: number;
+    reference: string;
+    fulfillment_mode: string;
+    status: string;
+    status_label: string;
+    has_checkout_evidence: boolean;
+    has_return_evidence: boolean;
+    can_checkout: boolean;
+    can_return: boolean;
+    can_cancel: boolean;
+    asset: {
+        id: number;
+        code: string;
+        name: string;
+    } | null;
 }
 
 export interface DispatchExecutionDelayViewModel {
@@ -1709,6 +1767,7 @@ export interface DispatchExecutionViewModel {
         recorded_at: string | null;
     }>;
     handoff_evidence?: DispatchHandoffEvidenceViewModel | null;
+    rental_control?: DispatchRentalControlViewModel | null;
 }
 
 /** One recorded event on the v3 M14 "Timeline & audit" card. */
@@ -1717,6 +1776,13 @@ export interface DispatchTimelineEntry {
     label: string;
     occurred_at: string | null;
     actor: string;
+}
+
+export interface SuggestionPrefillViewModel {
+    advice_id: number;
+    expected_version: number;
+    personnel: PersonnelCandidateViewModel[];
+    assets: AssetCandidateViewModel[];
 }
 
 export interface DispatchDetailPageProps {
@@ -1729,11 +1795,19 @@ export interface DispatchDetailPageProps {
         replace_assignment_id: number | null;
         candidate: PersonnelCandidateViewModel | AssetCandidateViewModel;
     } | null;
+    suggestion_prefill?: SuggestionPrefillViewModel | null;
     advice_notice?: string | null;
+    pending_approval?: {
+        id: number;
+        kind: string;
+        can_decide: boolean;
+        review_url: string;
+    } | null;
+    latest_gpt_recommendation?: GptRecommendationViewModel | null;
     project_context?: {
         name: string;
         phase: string;
-        return_url: string;
+        return_url: string | null;
     } | null;
     job: DispatchJobViewModel;
     personnel_candidates?:
@@ -1752,6 +1826,8 @@ export interface DispatchDetailPageProps {
         reassign_resources: boolean;
         view_assignment_candidates: boolean;
         activate: boolean;
+        update_dispatch?: boolean;
+        reschedule?: boolean;
         update_requirements?: boolean;
         cancel: boolean;
         reopen: boolean;
@@ -1759,6 +1835,10 @@ export interface DispatchDetailPageProps {
         restore: boolean;
         emergency_abort?: boolean;
         request_gpt_assistance?: boolean;
+        decide_gpt_recommendation?: boolean;
+        retry_gpt_recommendation?: boolean;
+        view_gpt_governance?: boolean;
+        view_reports?: boolean;
         blocker_resolution_enabled?: boolean;
     };
     navigation?: WorkspaceNavigationItem[];

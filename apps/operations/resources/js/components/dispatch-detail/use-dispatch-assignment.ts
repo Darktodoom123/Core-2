@@ -52,6 +52,7 @@ export function useDispatchAssignment(
     initialStep: 1 | 2 | 3 = 2,
     jobVersion?: number,
     advicePrefill?: DispatchDetailPageProps['advice_prefill'],
+    suggestionPrefill?: DispatchDetailPageProps['suggestion_prefill'],
 ) {
     const advisedPersonnel =
         advicePrefill?.action === 'assign' &&
@@ -65,47 +66,70 @@ export function useDispatchAssignment(
         'code' in advicePrefill.candidate
             ? advicePrefill.candidate
             : null;
+    const initialPersonnel = advisedPersonnel
+        ? [
+              {
+                  user_id: advisedPersonnel.id,
+                  assignment_type: advisedPersonnel.assignment_type,
+              },
+          ]
+        : (suggestionPrefill?.personnel ?? []).map((candidate) => ({
+              user_id: candidate.id,
+              assignment_type: candidate.assignment_type,
+          }));
+    const initialAssets = advisedAsset
+        ? [
+              {
+                  operational_asset_id: advisedAsset.id,
+                  assignment_type: advisedAsset.assignment_type,
+              },
+          ]
+        : (suggestionPrefill?.assets ?? []).map((candidate) => ({
+              operational_asset_id: candidate.id,
+              assignment_type: candidate.assignment_type,
+          }));
+    const effectiveVersion = suggestionPrefill?.expected_version ?? jobVersion;
     const form = useForm<AssignmentRequestPayload>({
-        personnel: advisedPersonnel
-            ? [
-                  {
-                      user_id: advisedPersonnel.id,
-                      assignment_type: advisedPersonnel.assignment_type,
-                  },
-              ]
-            : [],
-        assets: advisedAsset
-            ? [
-                  {
-                      operational_asset_id: advisedAsset.id,
-                      assignment_type: advisedAsset.assignment_type,
-                  },
-              ]
-            : [],
-        version: jobVersion,
+        personnel: initialPersonnel,
+        assets: initialAssets,
+        version: effectiveVersion,
         advice_id:
             advicePrefill?.action === 'assign'
                 ? advicePrefill.advice_id
-                : undefined,
+                : suggestionPrefill?.advice_id,
         option_id:
             advicePrefill?.action === 'assign'
                 ? advicePrefill.option_id
                 : undefined,
     });
     const [activeStep, setActiveStep] = useState<1 | 2 | 3>(
-        advicePrefill?.action === 'assign' ? 2 : initialStep,
+        advicePrefill?.action === 'assign' || suggestionPrefill
+            ? 2
+            : initialStep,
     );
     const selectedCount = form.data.personnel.length + form.data.assets.length;
     const hasPendingSelections = selectedCount > 0;
     const skipNextNavigationGuard = useRef(false);
     const bypassNavigationGuard = useRef(false);
     const [candidateSnapshots, setCandidateSnapshots] =
-        useState<CandidateSnapshots>({
+        useState<CandidateSnapshots>(() => ({
             personnel: advisedPersonnel
                 ? { [advisedPersonnel.id]: advisedPersonnel }
-                : {},
-            assets: advisedAsset ? { [advisedAsset.id]: advisedAsset } : {},
-        });
+                : Object.fromEntries(
+                      (suggestionPrefill?.personnel ?? []).map((candidate) => [
+                          candidate.id,
+                          candidate,
+                      ]),
+                  ),
+            assets: advisedAsset
+                ? { [advisedAsset.id]: advisedAsset }
+                : Object.fromEntries(
+                      (suggestionPrefill?.assets ?? []).map((candidate) => [
+                          candidate.id,
+                          candidate,
+                      ]),
+                  ),
+        }));
 
     const rememberPersonnelCandidates = useCallback(
         (seenCandidates: PersonnelCandidateViewModel[]) => {
@@ -285,8 +309,10 @@ export function useDispatchAssignment(
         event.preventDefault();
         bypassNavigationGuard.current = true;
 
-        if (jobVersion !== undefined) {
-            form.transform((data) => ({ ...data, version: jobVersion }));
+        const submitVersion = suggestionPrefill?.expected_version ?? jobVersion;
+
+        if (submitVersion !== undefined) {
+            form.transform((data) => ({ ...data, version: submitVersion }));
         }
 
         form.post(`/operations/dispatch-jobs/${jobId}/assignments`, {
@@ -379,6 +405,15 @@ export function useDispatchAssignment(
         };
     }, [confirmPendingNavigation, hasPendingSelections]);
 
+    const clearSelections = useCallback(() => {
+        form.setData({
+            personnel: [],
+            assets: [],
+            version: jobVersion,
+        });
+        setCandidateSnapshots({ personnel: {}, assets: {} });
+    }, [form, jobVersion]);
+
     const confirmAndLeave = useCallback((url: string) => {
         bypassNavigationGuard.current = true;
         router.visit(url, {
@@ -403,6 +438,7 @@ export function useDispatchAssignment(
         togglePersonnel,
         toggleAsset,
         submit,
+        clearSelections,
         confirmLeave,
         confirmAndLeave,
         bypassNavigationGuard,

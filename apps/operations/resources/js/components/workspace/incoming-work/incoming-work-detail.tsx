@@ -1,11 +1,12 @@
 import { router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Plus, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
     Button,
     DateTimePicker,
     DetailPanel,
+    Modal,
     PriorityBadge,
 } from '@/components/ui';
 import type { DetailPanelPrimaryAction } from '@/components/ui/detail-panel';
@@ -65,6 +66,11 @@ export function ServiceOrderDetail({
 
     const priority = <PriorityText priority={request.priority} />;
     const client = request.client.company_name;
+    const existingDispatchCount = request.dispatch_jobs_count ?? 0;
+    const dispatchCountLabel =
+        existingDispatchCount === 1
+            ? '1 dispatch already created'
+            : `${existingDispatchCount} dispatches already created`;
 
     if (confirming) {
         return (
@@ -145,13 +151,24 @@ export function ServiceOrderDetail({
             primaryAction={
                 canConvert
                     ? {
-                          label: 'Create dispatch',
+                          label:
+                              existingDispatchCount > 0
+                                  ? 'Create another dispatch'
+                                  : 'Create dispatch',
                           icon: <Plus className="h-4 w-4" aria-hidden="true" />,
                           onClick: () => setConfirming(true),
                       }
                     : null
             }
         >
+            {existingDispatchCount > 0 && (
+                <p
+                    role="status"
+                    className="mb-4 rounded-lg border border-info/30 bg-info-soft px-3 py-2 text-xs font-semibold text-info-strong"
+                >
+                    {dispatchCountLabel}
+                </p>
+            )}
             <Facts
                 title="Core 1 order details"
                 rows={[
@@ -183,6 +200,13 @@ export function RentalOrderDetail({
 }) {
     const [confirming, setConfirming] = useState(false);
     const [processing, setProcessing] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [cancelReason, setCancelReason] = useState('');
+    const [cancelError, setCancelError] = useState<string | null>(null);
+    const [cancelling, setCancelling] = useState(false);
+    const cancelReasonId = useId();
+    const cancelErrorId = useId();
+    const cancelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
     const client = handoff.client.company_name;
     const period = `${requestedDay(handoff.start_date)} – ${requestedDay(handoff.end_date)}`;
     const site = handoff.location || 'Address not provided yet';
@@ -202,6 +226,51 @@ export function RentalOrderDetail({
             {
                 preserveScroll: true,
                 onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
+    const submitCancel = (event: FormEvent) => {
+        event.preventDefault();
+
+        if (cancelling) {
+            return;
+        }
+
+        const trimmed = cancelReason.trim();
+
+        if (trimmed === '') {
+            setCancelError('Enter a reason before cancelling this rental.');
+            cancelTextareaRef.current?.focus();
+
+            return;
+        }
+
+        setCancelling(true);
+        setCancelError(null);
+        router.post(
+            `/operations/rental-reservations/${handoff.id}/cancel`,
+            { reason: trimmed },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setCancelOpen(false);
+                    setCancelReason('');
+                    setCancelError(null);
+                },
+                onError: (errors) => {
+                    const first =
+                        errors.reason ??
+                        errors.status ??
+                        Object.values(errors).find(Boolean);
+                    setCancelError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not cancel this rental reservation.',
+                    );
+                    cancelTextareaRef.current?.focus();
+                },
+                onFinish: () => setCancelling(false),
             },
         );
     };
@@ -271,7 +340,104 @@ export function RentalOrderDetail({
                 ]}
             />
             <DuplicateCheck />
+            {handoff.can_cancel && (
+                <div className="mt-4 border-t border-line pt-4">
+                    <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        disabled={cancelling}
+                        onClick={() => {
+                            setCancelReason('');
+                            setCancelError(null);
+                            setCancelOpen(true);
+                        }}
+                    >
+                        Cancel rental…
+                    </Button>
+                </div>
+            )}
             {!canConvert && <NoPermission />}
+            {handoff.can_cancel && (
+                <Modal
+                    open={cancelOpen}
+                    onClose={() => {
+                        if (!cancelling) {
+                            setCancelOpen(false);
+                        }
+                    }}
+                    title={`Cancel rental ${handoff.reference}?`}
+                    description="Cancels this rental reservation and records your reason in the audit trail."
+                    size="sm"
+                    closeOnBackdrop={!cancelling}
+                    closeOnEscape={!cancelling}
+                    footer={
+                        <div className="flex w-full justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={cancelling}
+                                onClick={() => setCancelOpen(false)}
+                            >
+                                Keep rental
+                            </Button>
+                            <Button
+                                type="submit"
+                                form={`incoming-cancel-rental-${handoff.id}`}
+                                variant="danger"
+                                disabled={cancelling}
+                            >
+                                {cancelling ? 'Cancelling…' : 'Cancel rental'}
+                            </Button>
+                        </div>
+                    }
+                >
+                    <form
+                        id={`incoming-cancel-rental-${handoff.id}`}
+                        onSubmit={submitCancel}
+                        noValidate
+                        className="space-y-2"
+                    >
+                        <label
+                            htmlFor={cancelReasonId}
+                            className="block text-xs font-semibold text-ink"
+                        >
+                            Cancellation reason (required)
+                        </label>
+                        <textarea
+                            ref={cancelTextareaRef}
+                            id={cancelReasonId}
+                            name="reason"
+                            rows={3}
+                            required
+                            maxLength={2000}
+                            value={cancelReason}
+                            aria-invalid={cancelError ? 'true' : undefined}
+                            aria-describedby={
+                                cancelError ? cancelErrorId : undefined
+                            }
+                            onChange={(e) => {
+                                setCancelReason(e.target.value);
+
+                                if (cancelError) {
+                                    setCancelError(null);
+                                }
+                            }}
+                            placeholder="State why this rental reservation is being cancelled…"
+                            className="w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        />
+                        {cancelError && (
+                            <p
+                                id={cancelErrorId}
+                                role="alert"
+                                className="text-xs font-medium text-danger"
+                            >
+                                {cancelError}
+                            </p>
+                        )}
+                    </form>
+                </Modal>
+            )}
         </OrderPanel>
     );
 }

@@ -36,6 +36,13 @@ export function assignTabFromUrl(url: string): AssignTab {
     return 'people';
 }
 
+/** The operator search term named by `operator_search`, if present. */
+export function operatorSearchFromUrl(url: string): string {
+    const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
+
+    return (new URLSearchParams(query).get('operator_search') ?? '').trim();
+}
+
 /**
  * Assign (Penpot M15, M19, M20): Operators, Equipment, and Coverage plans.
  * Assigning crew to a job starts from that dispatch, so rows link to the
@@ -55,8 +62,23 @@ export function AssignWorkspace({
     refreshing: boolean;
 }) {
     const { url } = usePage();
+    const [prevUrl, setPrevUrl] = useState(url);
     const [tab, setTab] = useState<AssignTab>(() => assignTabFromUrl(url));
+    const [operatorSearch, setOperatorSearch] = useState<string>(() =>
+        operatorSearchFromUrl(url),
+    );
     const [today] = useState(() => localDateKey(new Date()));
+
+    if (url !== prevUrl) {
+        const prevSearch = operatorSearchFromUrl(prevUrl);
+        const nextSearch = operatorSearchFromUrl(url);
+        setPrevUrl(url);
+        setTab(assignTabFromUrl(url));
+
+        if (nextSearch !== prevSearch) {
+            setOperatorSearch(nextSearch);
+        }
+    }
 
     const operatorCount = useMemo(
         () =>
@@ -200,6 +222,7 @@ export function AssignWorkspace({
                             assets={assets}
                             jobs={jobs}
                             initialDate={today}
+                            initialQuery={operatorSearch}
                             returnTo={url}
                             refreshing={refreshing}
                             controlledKind={

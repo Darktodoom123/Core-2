@@ -66,6 +66,7 @@ export interface FuelRequestDetailProps {
     onReissue?: (requestId: number, payload: FuelReissuePayload) => void;
     onProxyLog?: (requestId: number, payload: FuelProxyLogPayload) => void;
     onReviewReceipt?: (logId: number) => void;
+    onReviewAnomaly?: (logId: number, note?: string) => void;
     pendingActionId?: string | null;
     /** Incremented by the parent on Inertia mutation success to dismiss open dialogs. */
     actionRevision?: number;
@@ -108,6 +109,7 @@ export function FuelRequestDetail({
     onReissue,
     onProxyLog,
     onReviewReceipt,
+    onReviewAnomaly,
     pendingActionId = null,
     actionRevision = 0,
     currentUserId,
@@ -779,34 +781,52 @@ export function FuelRequestDetail({
                                     ? 'Fuel log'
                                     : `Fuel logs (${logs.length})`}
                             </h3>
-                            {logs.map((log) => (
-                                <FuelLogRecord
-                                    key={log.id}
-                                    log={log}
-                                    reference={request.reference}
-                                    fuelSource={request.fuel_source}
-                                    poNumber={request.po_number}
-                                    externalPoNumber={
-                                        request.external_po_number
-                                    }
-                                    authorizedStationName={
-                                        request.authorized_station_name
-                                    }
-                                    authorizedLitres={request.quantity_litres}
-                                    canReviewReceipt={
-                                        capabilities.verify_fuel &&
-                                        !isRequester &&
-                                        (userId === null ||
-                                            log.recorded_by?.id !== userId)
-                                    }
-                                    reviewPending={
-                                        pendingActionId ===
-                                        `log:${log.id}:receipt-review`
-                                    }
-                                    busy={busy}
-                                    onReviewReceipt={onReviewReceipt}
-                                />
-                            ))}
+                            {logs.map((log) => {
+                                const blockedBySelfReview = Boolean(
+                                    capabilities.verify_fuel &&
+                                    (isRequester ||
+                                        (userId !== null &&
+                                            log.recorded_by?.id === userId)),
+                                );
+                                const canReviewLog =
+                                    capabilities.verify_fuel &&
+                                    !blockedBySelfReview;
+
+                                return (
+                                    <FuelLogRecord
+                                        key={log.id}
+                                        log={log}
+                                        reference={request.reference}
+                                        fuelSource={request.fuel_source}
+                                        poNumber={request.po_number}
+                                        externalPoNumber={
+                                            request.external_po_number
+                                        }
+                                        authorizedStationName={
+                                            request.authorized_station_name
+                                        }
+                                        authorizedLitres={
+                                            request.quantity_litres
+                                        }
+                                        canReviewReceipt={canReviewLog}
+                                        canReviewAnomaly={canReviewLog}
+                                        blockedBySelfReview={
+                                            blockedBySelfReview
+                                        }
+                                        reviewPending={
+                                            pendingActionId ===
+                                            `log:${log.id}:receipt-review`
+                                        }
+                                        anomalyReviewPending={
+                                            pendingActionId ===
+                                            `log:${log.id}:anomaly-review`
+                                        }
+                                        busy={busy}
+                                        onReviewReceipt={onReviewReceipt}
+                                        onReviewAnomaly={onReviewAnomaly}
+                                    />
+                                );
+                            })}
                         </div>
                     )}
 

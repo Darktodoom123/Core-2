@@ -1,4 +1,6 @@
+import { router } from '@inertiajs/react';
 import {
+    act,
     fireEvent,
     render,
     screen,
@@ -10,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditSurface } from '@/components/workspace/audit/audit-surface';
 
 vi.mock('@inertiajs/react', () => ({
-    router: { reload: vi.fn() },
+    router: { reload: vi.fn(), post: vi.fn() },
     useForm: (initial: Record<string, unknown>) => ({
         data: initial,
         errors: {},
@@ -217,5 +219,87 @@ describe('AuditSurface', () => {
             '/operations/reports/exports/e1/download?signature=x',
         );
         expect(within(panel).getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('retries failed audit exports when authorized and polls while processing', async () => {
+        vi.useFakeTimers();
+
+        try {
+            vi.mocked(router.reload).mockClear();
+            vi.mocked(router.post).mockClear();
+
+            render(
+                <AuditSurface
+                    exports={[
+                        {
+                            id: 'a-fail',
+                            export_type: {
+                                value: 'system_audit',
+                                label: 'System audit',
+                            },
+                            format: 'CSV',
+                            status: { value: 'failed', label: 'Failed' },
+                            filters: null,
+                            file_size_bytes: null,
+                            row_count: null,
+                            error_message: 'Queue crashed.',
+                            expires_at: null,
+                            created_at: '2026-09-29T08:00:00Z',
+                            completed_at: null,
+                            is_downloadable: false,
+                            can_download: false,
+                            is_expired: false,
+                            download_url: null,
+                            can_retry: true,
+                            retry_url:
+                                '/operations/reports/exports/a-fail/retry',
+                        },
+                        {
+                            id: 'a-proc',
+                            export_type: {
+                                value: 'system_audit',
+                                label: 'System audit',
+                            },
+                            format: 'PDF',
+                            status: {
+                                value: 'processing',
+                                label: 'Processing',
+                            },
+                            filters: null,
+                            file_size_bytes: null,
+                            row_count: null,
+                            error_message: null,
+                            expires_at: null,
+                            created_at: null,
+                            completed_at: null,
+                            is_downloadable: false,
+                            can_download: false,
+                            is_expired: false,
+                            download_url: null,
+                            can_retry: false,
+                            retry_url: null,
+                        },
+                    ]}
+                />,
+            );
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Retry System audit CSV' }),
+            );
+            expect(router.post).toHaveBeenCalledWith(
+                '/operations/reports/exports/a-fail/retry',
+                {},
+                expect.objectContaining({ preserveScroll: true }),
+            );
+
+            act(() => {
+                vi.advanceTimersByTime(4000);
+            });
+            expect(router.reload).toHaveBeenCalledWith({
+                only: ['reportExports'],
+            });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

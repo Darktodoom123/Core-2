@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -20,11 +20,12 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
     BreakGlassDialog,
     Button,
     InlineNotice,
+    Modal,
     SectionCard,
 } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
@@ -181,6 +182,19 @@ export function FleetDetailPane({
     onBackToList,
     onPrimaryBlockerChange,
 }: FleetDetailPaneProps) {
+    const page = usePage<{
+        navigation?: Array<{ id?: string; key?: string }>;
+        auth?: { role?: string | null };
+    }>();
+    const navigationItems = page?.props?.navigation;
+    const reportsInNavigation = Array.isArray(navigationItems)
+        ? navigationItems.some(
+              (item) => item.id === 'reports' || item.key === 'reports',
+          )
+        : page?.props?.auth?.role !== 'system_administrator';
+    const canOpenWeeklyReport = Boolean(
+        capabilities.view_asset_reports && reportsInNavigation,
+    );
     const [activeTab, setActiveTab] = useState<DetailTab>('overview');
     const [inspectionRequest, setInspectionRequest] = useState(0);
 
@@ -195,6 +209,17 @@ export function FleetDetailPane({
         string | null
     >(null);
     const [showLockdownModal, setShowLockdownModal] = useState(false);
+    const [showReleaseUnitLinkModal, setShowReleaseUnitLinkModal] =
+        useState(false);
+    const [releaseLinkReason, setReleaseLinkReason] = useState('');
+    const [releaseLinkError, setReleaseLinkError] = useState<string | null>(
+        null,
+    );
+    const [releaseLinkBusy, setReleaseLinkBusy] = useState(false);
+    const releaseLinkReasonId = useId();
+    const releaseLinkErrorId = useId();
+    const releaseLinkTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const releaseUnitLinkTriggerRef = useRef<HTMLButtonElement | null>(null);
     const [showOverrideReleaseModal, setShowOverrideReleaseModal] =
         useState(false);
     const [overrideReleaseBusy, setOverrideReleaseBusy] = useState(false);
@@ -300,6 +325,11 @@ export function FleetDetailPane({
 
                 return {
                     label: 'Release to service',
+                    onClick: () => setActiveTab('maintenance'),
+                };
+            case 'preventive_maintenance':
+                return {
+                    label: 'View work orders',
                     onClick: () => setActiveTab('maintenance'),
                 };
             case 'permit':
@@ -479,6 +509,64 @@ export function FleetDetailPane({
         lockdownTriggerRef.current?.focus();
     };
 
+    const handleCloseReleaseUnitLinkModal = () => {
+        if (releaseLinkBusy) {
+            return;
+        }
+
+        setShowReleaseUnitLinkModal(false);
+        setReleaseLinkError(null);
+        setReleaseLinkReason('');
+        releaseUnitLinkTriggerRef.current?.focus();
+    };
+
+    const handleReleaseUnitLinkSubmit = (
+        event: React.FormEvent<HTMLFormElement>,
+    ) => {
+        event.preventDefault();
+
+        if (releaseLinkBusy) {
+            return;
+        }
+
+        const trimmed = releaseLinkReason.trim();
+
+        if (trimmed.length < 6) {
+            setReleaseLinkError('Enter a reason of at least 6 characters.');
+            releaseLinkTextareaRef.current?.focus();
+
+            return;
+        }
+
+        setReleaseLinkBusy(true);
+        setReleaseLinkError(null);
+        router.post(
+            `/operations/admin/assets/${asset.id}/release-unit-link`,
+            { reason: trimmed },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setShowReleaseUnitLinkModal(false);
+                    setReleaseLinkReason('');
+                    setReleaseLinkError(null);
+                    releaseUnitLinkTriggerRef.current?.focus();
+                },
+                onError: (errors) => {
+                    const record = errors as Record<string, string | undefined>;
+                    setReleaseLinkError(
+                        record.reason ??
+                            record.message ??
+                            Object.values(record).find(Boolean) ??
+                            'Could not force-release this unit link.',
+                    );
+                    releaseLinkTextareaRef.current?.focus();
+                },
+                onFinish: () => setReleaseLinkBusy(false),
+            },
+        );
+    };
+
     const handleTabKeyDown = (
         event: ReactKeyboardEvent<HTMLButtonElement>,
         currentTab: DetailTab,
@@ -587,6 +675,11 @@ export function FleetDetailPane({
                                     ? 's'
                                     : ''}
                             </FleetPill>
+                        ) : dispatchabilityState ===
+                          'preventive_maintenance_overdue' ? (
+                            <FleetPill tone="warning" icon={CalendarClock}>
+                                Preventive maintenance overdue
+                            </FleetPill>
                         ) : dispatchabilityState === 'inspection_required' ? (
                             <FleetPill tone="warning" icon={ShieldAlert}>
                                 Inspection required before dispatch
@@ -638,7 +731,7 @@ export function FleetDetailPane({
                         )}
                     </p>
 
-                    {capabilities.export_reports && (
+                    {canOpenWeeklyReport && (
                         <a
                             href={`/operations?view=reports&report=asset&asset_id=${asset.id}`}
                             className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-0"
@@ -661,6 +754,11 @@ export function FleetDetailPane({
                     onSelectTab={setActiveTab}
                     onOpenStatusChange={() => setShowStatusModal(true)}
                     onOpenLockdown={() => setShowLockdownModal(true)}
+                    onOpenReleaseUnitLink={() => {
+                        setReleaseLinkReason('');
+                        setReleaseLinkError(null);
+                        setShowReleaseUnitLinkModal(true);
+                    }}
                     onOpenOverrideRelease={() => {
                         setOverrideReleaseError(null);
                         setShowOverrideReleaseModal(true);
@@ -671,6 +769,7 @@ export function FleetDetailPane({
                         setShowDvirModal(true);
                     }}
                     lockdownTriggerRef={lockdownTriggerRef}
+                    releaseUnitLinkTriggerRef={releaseUnitLinkTriggerRef}
                     className="w-full @3xl:w-auto @3xl:justify-end"
                 />
             </div>
@@ -697,6 +796,106 @@ export function FleetDetailPane({
                     onClose={handleCloseLockdownModal}
                 />
             )}
+
+            <Modal
+                open={showReleaseUnitLinkModal}
+                onClose={handleCloseReleaseUnitLinkModal}
+                title={`Force-release unit link for ${asset.code}?`}
+                description="Releases the operator's active physical unit link without modifying asset status or ending active dispatches. Recorded in the audit trail."
+                size="sm"
+                closeOnBackdrop={!releaseLinkBusy}
+                closeOnEscape={!releaseLinkBusy}
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={releaseLinkBusy}
+                            onClick={handleCloseReleaseUnitLinkModal}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={`release-unit-link-form-${asset.id}`}
+                            variant="primary"
+                            disabled={releaseLinkBusy}
+                        >
+                            {releaseLinkBusy
+                                ? 'Releasing…'
+                                : 'Force-release unit link'}
+                        </Button>
+                    </div>
+                }
+            >
+                <form
+                    id={`release-unit-link-form-${asset.id}`}
+                    onSubmit={handleReleaseUnitLinkSubmit}
+                    noValidate
+                    className="space-y-3"
+                >
+                    {asset.open_unit_link && (
+                        <div className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
+                            <p className="font-semibold text-ink">
+                                Linked operator:{' '}
+                                {asset.open_unit_link.operator_name ??
+                                    `Operator #${asset.open_unit_link.user_id}`}
+                            </p>
+                            <p className="mt-1">
+                                Linked{' '}
+                                {formatRecordedAt(
+                                    asset.open_unit_link.linked_at,
+                                )}
+                                {asset.open_unit_link.dispatch_job_id !== null
+                                    ? ` · Dispatch #${asset.open_unit_link.dispatch_job_id}`
+                                    : ''}
+                            </p>
+                        </div>
+                    )}
+                    <div className="space-y-1.5">
+                        <label
+                            htmlFor={releaseLinkReasonId}
+                            className="block text-xs font-semibold text-ink"
+                        >
+                            Reason (required, min 6 characters)
+                        </label>
+                        <textarea
+                            ref={releaseLinkTextareaRef}
+                            id={releaseLinkReasonId}
+                            name="reason"
+                            rows={3}
+                            required
+                            minLength={6}
+                            maxLength={500}
+                            value={releaseLinkReason}
+                            aria-invalid={releaseLinkError ? 'true' : undefined}
+                            aria-describedby={
+                                releaseLinkError
+                                    ? releaseLinkErrorId
+                                    : undefined
+                            }
+                            onChange={(event) => {
+                                setReleaseLinkReason(event.target.value);
+
+                                if (releaseLinkError) {
+                                    setReleaseLinkError(null);
+                                }
+                            }}
+                            placeholder="Explain why this operator unit link is being released from the office…"
+                            className="w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        />
+                        {releaseLinkError && (
+                            <p
+                                id={releaseLinkErrorId}
+                                role="alert"
+                                className="text-xs font-medium text-danger"
+                            >
+                                {releaseLinkError}
+                            </p>
+                        )}
+                    </div>
+                </form>
+            </Modal>
 
             <FleetStatusModal
                 key={`status-modal-${asset.id}`}
@@ -859,6 +1058,7 @@ export function FleetDetailPane({
                         lockout={asset.lockout}
                         assetId={asset.id}
                         assetCode={asset.code}
+                        canMaintain={capabilities.maintain_asset}
                         maintenanceWorkOrders={asset.maintenance_work_orders}
                     />
                 )}
@@ -950,6 +1150,49 @@ export function FleetDetailPane({
                                                       : 'Location unavailable'}
                                             </span>
                                         </div>
+                                        {asset.open_unit_link && (
+                                            <p className="border-t border-line pt-2 text-xs text-ink-soft">
+                                                Open unit link:{' '}
+                                                <span className="font-medium text-ink">
+                                                    {asset.open_unit_link
+                                                        .operator_name ??
+                                                        `Operator #${asset.open_unit_link.user_id}`}
+                                                </span>{' '}
+                                                · Linked{' '}
+                                                {formatRecordedAt(
+                                                    asset.open_unit_link
+                                                        .linked_at,
+                                                )}
+                                                {asset.open_unit_link
+                                                    .dispatch_job_id !== null
+                                                    ? ` · Dispatch #${asset.open_unit_link.dispatch_job_id}`
+                                                    : ''}
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : asset.open_unit_link ? (
+                                    <div className="mt-2 space-y-1.5">
+                                        <p className="text-sm font-semibold text-ink">
+                                            {asset.open_unit_link
+                                                .operator_name ??
+                                                `Operator #${asset.open_unit_link.user_id}`}
+                                        </p>
+                                        <p className="text-xs text-ink-soft">
+                                            Unit link open · Linked{' '}
+                                            {formatRecordedAt(
+                                                asset.open_unit_link.linked_at,
+                                            )}
+                                            {asset.open_unit_link
+                                                .dispatch_job_id !== null
+                                                ? ` · Dispatch #${asset.open_unit_link.dispatch_job_id}`
+                                                : ''}
+                                        </p>
+                                        <p className="text-xs text-warning-strong">
+                                            No active shift running on this unit
+                                            link. Release the link from the
+                                            toolbar if the operator has left the
+                                            unit.
+                                        </p>
                                     </div>
                                 ) : (
                                     <div className="mt-2 space-y-1">

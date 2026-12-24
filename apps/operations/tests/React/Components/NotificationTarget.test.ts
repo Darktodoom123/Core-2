@@ -78,6 +78,36 @@ describe('notificationTarget', () => {
         ).toEqual({ section: 'assign', params: { assign_tab: 'hours' } });
     });
 
+    it('avoids hidden assign section for HoS cap alerts when user lacks assign navigation', () => {
+        expect(
+            notificationTarget(
+                notification('safety.hos_cap_reached', { operator_id: 5 }),
+                ['overview', 'dispatch', 'assets', 'sos'],
+            ),
+        ).toBeNull();
+
+        expect(
+            notificationTarget(
+                notification(
+                    'safety.hos_cap_reached',
+                    { operator_id: 5 },
+                    { id: 42, reference: 'DSP-42', title: 'Crane lift' },
+                ),
+                ['overview', 'dispatch', 'assets', 'sos'],
+            ),
+        ).toEqual({ section: 'dispatch', params: { dispatch_job: '42' } });
+
+        expect(
+            notificationTarget(
+                notification('safety.hos_cap_reached', {
+                    operator_id: 5,
+                    asset_code: 'CRN-09',
+                }),
+                ['overview', 'dispatch', 'assets', 'sos'],
+            ),
+        ).toEqual({ section: 'assets', params: { asset_search: 'CRN-09' } });
+    });
+
     it('opens the locked-out asset for a DVIR lockout alert', () => {
         expect(
             notificationTarget(

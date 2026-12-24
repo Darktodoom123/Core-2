@@ -35,11 +35,14 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'asset_scope',
         'asset_search',
         'asset_category',
+        'asset_free_from',
+        'asset_free_until',
         'asset_page',
         'asset_view',
         'asset',
     ],
-    assign: ['assign_tab'],
+    assign: ['assign_tab', 'operator_search', 'project', 'phase', 'crew_week'],
+    archive: ['archive_search', 'archive_page'],
     dispatch: [
         'dispatch_workspace',
         'dispatch_intake',
@@ -49,6 +52,15 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'dispatch_period',
         'dispatch_source',
         'dispatch_tab',
+        'dispatch_view',
+        'dispatch_mode',
+        'dispatch_date',
+        'dispatch_attention',
+        'dispatch_delayed',
+        'dispatch_stage',
+        'dispatch_outcome',
+        'dispatch_needs_assignment',
+        'dispatch_intake_mode',
     ],
     fuel: [
         'fuel_tab',
@@ -58,15 +70,18 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'fuel_page',
         'fuel_request',
     ],
-    'gpt-recommendations': ['selected'],
+    'gpt-recommendations': ['selected', 'gpt_history_page'],
     reports: [
         'report',
         'asset_id',
         'report_search',
         'report_page',
+        'report_meter_flagged',
+        'job_id',
         'job_report',
     ],
     sos: ['sos_tab', 'sos_incident'],
+    users: ['user_search'],
 };
 
 export interface NavigationGroup {
@@ -171,6 +186,15 @@ export function filterNavigation(
  * params that pick a sibling item's view and the section's own filters, then
  * applies the item's params. Params of other sections are left alone.
  */
+export function clearSectionFilterParams(
+    section: WorkspaceSection,
+    url: URL,
+): void {
+    (SECTION_FILTER_PARAMS[section] ?? []).forEach((name) =>
+        url.searchParams.delete(name),
+    );
+}
+
 export function navigationUrl(
     navigation: ReadonlyArray<WorkspaceNavigationItem>,
     item: WorkspaceNavigationItem,
@@ -181,9 +205,8 @@ export function navigationUrl(
         .filter((other) => other.id === item.id)
         .flatMap((other) => Object.keys(other.params ?? {}));
 
-    [...siblingParams, ...(SECTION_FILTER_PARAMS[item.id] ?? [])].forEach(
-        (name) => url.searchParams.delete(name),
-    );
+    siblingParams.forEach((name) => url.searchParams.delete(name));
+    clearSectionFilterParams(item.id, url);
     clearOtherSectionParams(navigation, item.id, url);
     url.searchParams.set('view', item.id);
     url.searchParams.delete('tab');

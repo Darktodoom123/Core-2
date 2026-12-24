@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
@@ -133,6 +133,9 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
     const [pendingDecision, setPendingDecision] = useState<
         'approved' | 'rejected' | null
     >(null);
+    const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
+    const [withdrawPending, setWithdrawPending] = useState(false);
+    const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
     const reasonId = `approval-${approval.id}-reason`;
     const errorId = `${reasonId}-error`;
@@ -151,6 +154,32 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
             onStart: () => setPendingDecision(status),
             onFinish: () => setPendingDecision(null),
         });
+    };
+
+    const withdraw = () => {
+        if (withdrawPending) {
+            return;
+        }
+
+        setWithdrawPending(true);
+        setWithdrawError(null);
+        router.post(
+            `/operations/approval-requests/${approval.id}/withdraw`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setWithdrawConfirmOpen(false),
+                onError: (errors) => {
+                    const first = Object.values(errors).find(Boolean);
+                    setWithdrawError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not withdraw this approval request.',
+                    );
+                },
+                onFinish: () => setWithdrawPending(false),
+            },
+        );
     };
 
     return (
@@ -282,6 +311,33 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
                     requestedChanges={approval.requested_changes}
                 />
 
+                {/* Stale Version Warning */}
+                {approval.is_version_stale && (
+                    <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-xl border border-warning/50 bg-warning-soft p-3.5 text-xs text-warning-strong"
+                    >
+                        <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <p className="leading-relaxed font-medium">
+                            This dispatch changed since the approval was
+                            requested
+                            {approval.requested_version !== null &&
+                            approval.requested_version !== undefined
+                                ? ` (requested for v${approval.requested_version}${
+                                      approval.subject.version !== null
+                                          ? `, now v${approval.subject.version}`
+                                          : ''
+                                  })`
+                                : ''}
+                            . Reject this request and ask for a refreshed
+                            approval request before continuing.
+                        </p>
+                    </div>
+                )}
+
                 {/* Governance or Action Form Area */}
                 {!canDecide ? (
                     <ApprovalGovernancePanel
@@ -368,6 +424,7 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
 
                         <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                             <Button
+                                type="button"
                                 variant="danger"
                                 onClick={() => decide('rejected')}
                                 disabled={
@@ -382,6 +439,7 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
                                     : 'Reject request'}
                             </Button>
                             <Button
+                                type="button"
                                 variant="primary"
                                 onClick={() => decide('approved')}
                                 disabled={
@@ -399,6 +457,65 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
                                     : 'Approve request'}
                             </Button>
                         </div>
+                    </div>
+                )}
+
+                {approval.can_withdraw && (
+                    <div className="border-t border-line pt-4">
+                        {withdrawError && (
+                            <p
+                                role="alert"
+                                className="mb-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                            >
+                                {withdrawError}
+                            </p>
+                        )}
+                        {withdrawConfirmOpen ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-subtle p-3">
+                                <p className="text-xs text-ink">
+                                    Withdraw this pending approval request?
+                                </p>
+                                <div className="flex gap-2">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={withdrawPending}
+                                        onClick={() =>
+                                            setWithdrawConfirmOpen(false)
+                                        }
+                                    >
+                                        Keep request
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="danger"
+                                        disabled={withdrawPending}
+                                        onClick={withdraw}
+                                    >
+                                        {withdrawPending
+                                            ? 'Withdrawing…'
+                                            : 'Confirm withdraw'}
+                                    </Button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="flex justify-end">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={withdrawPending}
+                                    onClick={() => {
+                                        setWithdrawError(null);
+                                        setWithdrawConfirmOpen(true);
+                                    }}
+                                >
+                                    Withdraw request
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

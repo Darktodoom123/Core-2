@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 import {
     CalendarDays,
     ChevronLeft,
@@ -33,7 +33,6 @@ import { ScheduleBoardMonthView } from '@/components/workspace/schedule-board-mo
 import { ScheduleBoardWeekView } from '@/components/workspace/schedule-board-week-view';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { localDateKey } from '@/lib/date-utils';
-import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import { DeskEmptyState, DeskJobTable, DeskPager } from './desk-job-table';
@@ -41,17 +40,14 @@ import type { DeskEmptyCause } from './desk-job-table';
 import { DeskToolbar, hasActiveFilters, ScheduleDisplay } from './desk-toolbar';
 import {
     deriveDispatchDeskConflicts,
-    dispatchDetailUrl,
     EXECUTION_STATUSES,
     formatDeskDate,
     HISTORY_STATUSES,
-    jobGroup,
     jobNeedsAssignment,
     jobOverlapsPeriod,
     PREPARATION_STATUSES,
     sourceMatches,
 } from './dispatch-desk-helpers';
-import { DispatchResources } from './dispatch-resources';
 import { DispatchReviewPanel } from './dispatch-review-panel';
 import { MonthBoard } from './month-board';
 import type {
@@ -59,6 +55,7 @@ import type {
     DispatchDeskPeriod,
     DispatchDeskProps,
     DispatchDeskView,
+    DispatchProgressStage,
 } from './types';
 import { useDispatchDeskState } from './use-dispatch-desk-state';
 import { useDispatchSearch } from './use-dispatch-search';
@@ -225,6 +222,9 @@ export function DispatchDesk({
         setQuery,
         setSource,
         setAttentionOnly,
+        setDelayedOnly,
+        setStage,
+        setOutcome,
         setNeedsAssignmentOnly,
         setSelectedJobId,
         setIntakeMode,
@@ -235,21 +235,13 @@ export function DispatchDesk({
     const search = useDispatchSearch(state, initialJobs, refreshing);
     const { jobs, contextJobs } = search;
     const [directIntakeDirty, setDirectIntakeDirty] = useState(false);
-    const [showResources, setShowResources] = useState(false);
-    // v3 T03 stage chips and T04 outcome filter narrow the list in place.
-    const [progressStage, setProgressStage] = useState<string | null>(null);
-    const [historyOutcome, setHistoryOutcome] = useState<
-        'all' | 'completed' | 'cancelled'
-    >('all');
     const [mobileReview, setMobileReview] = useState(
         state.selectedJobId !== null,
     );
     const listPosition = useRef(0);
     const selectedRow = useRef<HTMLElement | null>(null);
     const reviewRef = useRef<HTMLDivElement>(null);
-    const resourceRef = useRef<HTMLDivElement>(null);
-    const resourceTrigger = useRef<HTMLButtonElement>(null);
-    const listStorageKey = `dispatch-list:${state.view}:${state.mode}:${state.period}:${state.date}:${state.query}:${state.source}:${state.attentionOnly}:${state.needsAssignmentOnly}:${state.page}`;
+    const listStorageKey = `dispatch-list:${state.view}:${state.mode}:${state.period}:${state.date}:${state.query}:${state.source}:${state.attentionOnly}:${state.delayedOnly}:${state.stage ?? ''}:${state.outcome}:${state.needsAssignmentOnly}:${state.page}`;
     const intakeRequestId = useMemo(() => {
         if (initialServiceRequestId) {
             return initialServiceRequestId;
@@ -311,8 +303,35 @@ export function DispatchDesk({
 
             if (
                 state.attentionOnly &&
-                state.view !== 'history' &&
+                state.view === 'schedule' &&
                 !conflicts.some((conflict) => conflict.jobId === job.id)
+            ) {
+                return false;
+            }
+
+            if (
+                state.delayedOnly &&
+                state.view === 'in-progress' &&
+                !job.latest_delay
+            ) {
+                return false;
+            }
+
+            if (state.stage !== null && state.view === 'in-progress') {
+                const matchesStage =
+                    state.stage === 'dispatched'
+                        ? ['dispatched', 'accepted'].includes(job.status.value)
+                        : job.status.value === state.stage;
+
+                if (!matchesStage) {
+                    return false;
+                }
+            }
+
+            if (
+                state.outcome !== 'all' &&
+                state.view === 'history' &&
+                job.status.value !== state.outcome
             ) {
                 return false;
             }
@@ -334,43 +353,41 @@ export function DispatchDesk({
         });
     }, [conflicts, jobs, state, search.page, mode]);
 
-    const stageCounts = useMemo(
-        () =>
-            (
-                [
-                    ['dispatched', 'Dispatched'],
-                    ['en_route', 'En route'],
-                    ['arrived', 'Arrived'],
-                    ['working', 'Working'],
-                ] as const
-            ).map(([value, label]) => ({
+    const stageCounts = useMemo(() => {
+        const stages: ReadonlyArray<[DispatchProgressStage, string]> = [
+            ['dispatched', 'Dispatched'],
+            ['en_route', 'En route'],
+            ['arrived', 'Arrived'],
+            ['working', 'Working'],
+        ];
+
+        if (search.page?.stage_counts) {
+            const counts = search.page.stage_counts;
+
+            return stages.map(([value, label]) => ({
                 value,
                 label,
-                count: filteredJobs.filter((job) =>
-                    value === 'dispatched'
-                        ? ['dispatched', 'accepted'].includes(job.status.value)
-                        : job.status.value === value,
-                ).length,
-            })),
-        [filteredJobs],
-    );
-    const viewJobs = useMemo(() => {
-        if (state.view === 'in-progress' && progressStage) {
-            return filteredJobs.filter((job) =>
-                progressStage === 'dispatched'
+                count: counts[value] ?? 0,
+            }));
+        }
+
+        const snapshotInProgress = jobs.filter(
+            (job) =>
+                matchesStatus(job, 'in-progress') &&
+                (!state.delayedOnly || Boolean(job.latest_delay)),
+        );
+
+        return stages.map(([value, label]) => ({
+            value,
+            label,
+            count: snapshotInProgress.filter((job) =>
+                value === 'dispatched'
                     ? ['dispatched', 'accepted'].includes(job.status.value)
-                    : job.status.value === progressStage,
-            );
-        }
-
-        if (state.view === 'history' && historyOutcome !== 'all') {
-            return filteredJobs.filter(
-                (job) => job.status.value === historyOutcome,
-            );
-        }
-
-        return filteredJobs;
-    }, [filteredJobs, historyOutcome, progressStage, state.view]);
+                    : job.status.value === value,
+            ).length,
+        }));
+    }, [jobs, search.page, state.delayedOnly]);
+    const viewJobs = filteredJobs;
 
     const upcomingJobs = useMemo(() => {
         if (
@@ -599,6 +616,9 @@ export function DispatchDesk({
                 query: '',
                 source: 'all',
                 attentionOnly: false,
+                delayedOnly: false,
+                stage: null,
+                outcome: 'all',
                 needsAssignmentOnly: false,
             });
         });
@@ -619,6 +639,9 @@ export function DispatchDesk({
         query: state.query,
         source: state.source,
         attentionOnly: state.attentionOnly,
+        delayedOnly: state.delayedOnly,
+        stage: state.stage,
+        outcome: state.outcome,
         needsAssignmentOnly: state.needsAssignmentOnly,
     };
     const emptyCause: DeskEmptyCause = hasActiveFilters(state.view, filters)
@@ -628,7 +651,7 @@ export function DispatchDesk({
           : state.view === 'history'
             ? 'history'
             : 'day';
-    const isMobileReviewOpen = panelOpen && mobileReview && !showResources;
+    const isMobileReviewOpen = panelOpen && mobileReview;
     const hideForReview = isMobileReviewOpen && 'hidden lg:block';
 
     const review = (
@@ -649,6 +672,7 @@ export function DispatchDesk({
                 Back to results
             </Button>
             <DispatchReviewPanel
+                key={selectedJob?.id ?? 'none'}
                 job={selectedJob}
                 selectionUnavailable={panelOpen && selectedJob === null}
                 conflicts={selectedConflicts}
@@ -754,18 +778,8 @@ export function DispatchDesk({
                 </div>
             </div>
 
-            <div
-                className={cn(
-                    'grid min-w-0 items-start gap-4',
-                    showResources && 'xl:grid-cols-[minmax(0,1fr)_22rem]',
-                )}
-            >
-                <div
-                    className={cn(
-                        'min-w-0',
-                        showResources && 'hidden xl:block',
-                    )}
-                >
+            <div className="grid min-w-0 items-start gap-4">
+                <div className="min-w-0">
                     {state.view !== 'incoming' && !showList && !isBoard && (
                         <div
                             className={cn(
@@ -1066,6 +1080,11 @@ export function DispatchDesk({
                                                 setAttentionOnly(value),
                                             )
                                         }
+                                        onDelayed={(value) =>
+                                            changeDesk(() =>
+                                                setDelayedOnly(value),
+                                            )
+                                        }
                                         onNeedsAssignment={(value) =>
                                             changeDesk(() =>
                                                 setNeedsAssignmentOnly(value),
@@ -1082,11 +1101,18 @@ export function DispatchDesk({
                                             changeDesk(() => setPeriod(value))
                                         }
                                         stageCounts={stageCounts}
-                                        stage={progressStage}
-                                        onStage={setProgressStage}
-                                        outcome={historyOutcome}
-                                        onOutcome={setHistoryOutcome}
-                                        recordCount={viewJobs.length}
+                                        stage={state.stage}
+                                        onStage={(value) =>
+                                            changeDesk(() => setStage(value))
+                                        }
+                                        outcome={state.outcome}
+                                        onOutcome={(value) =>
+                                            changeDesk(() => setOutcome(value))
+                                        }
+                                        recordCount={
+                                            search.page?.total ??
+                                            viewJobs.length
+                                        }
                                     />
                                     <DeskJobTable
                                         jobs={viewJobs}
@@ -1094,6 +1120,7 @@ export function DispatchDesk({
                                         selectedJobId={state.selectedJobId}
                                         dateKey={isSchedule ? state.date : null}
                                         refreshing={refreshing}
+                                        returnTo={returnTo}
                                         onSelectJob={selectJob}
                                         variant={
                                             state.view === 'in-progress'
@@ -1152,10 +1179,10 @@ export function DispatchDesk({
                                             />
                                         }
                                     />
-                                    {filteredJobs.length > 0 && (
+                                    {viewJobs.length > 0 && (
                                         <DeskPager
                                             page={search.page ?? null}
-                                            shown={filteredJobs.length}
+                                            shown={viewJobs.length}
                                             pending={search.pending}
                                             snapshotNote={
                                                 search.page
@@ -1194,66 +1221,6 @@ export function DispatchDesk({
                         </div>
                     )}
                 </div>
-                {showResources && (
-                    <div
-                        ref={resourceRef}
-                        tabIndex={-1}
-                        className="elevation-2 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface outline-none xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto"
-                    >
-                        <div className="flex items-start justify-between gap-3 border-b border-line p-4">
-                            <div className="min-w-0">
-                                <p className="text-sm font-semibold text-ink">
-                                    {selectedJob
-                                        ? `${selectedJob.reference} · ${selectedJob.title}`
-                                        : 'Resource overview'}
-                                </p>
-                                {selectedJob && (
-                                    <p className="mt-1 text-xs text-ink-soft">
-                                        {formatWorkWindow(
-                                            selectedJob.scheduled_start,
-                                            selectedJob.scheduled_end,
-                                        )}
-                                    </p>
-                                )}
-                                {selectedJob && (
-                                    <Link
-                                        href={dispatchDetailUrl(
-                                            selectedJob,
-                                            returnTo,
-                                        )}
-                                        className="inline-flex min-h-11 items-center text-sm font-semibold text-ink underline decoration-brand underline-offset-2"
-                                    >
-                                        {jobGroup(selectedJob) === 'preparation'
-                                            ? 'Check eligibility & assign'
-                                            : 'View dispatch resources'}
-                                    </Link>
-                                )}
-                            </div>
-                            <Button
-                                variant="secondary"
-                                aria-label="Close people and assets"
-                                onClick={() => {
-                                    setShowResources(false);
-                                    requestAnimationFrame(() =>
-                                        resourceTrigger.current?.focus(),
-                                    );
-                                }}
-                            >
-                                <X className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                        </div>
-                        <DispatchResources
-                            users={users}
-                            assets={assets}
-                            jobs={contextJobs}
-                            initialDate={state.date}
-                            returnTo={returnTo}
-                            refreshing={refreshing}
-                            selectedJob={selectedJob}
-                            onSelectJob={selectJob}
-                        />
-                    </div>
-                )}
             </div>
             <DestructiveDialog
                 open={discardDraftDialogOpen}

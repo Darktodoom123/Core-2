@@ -128,6 +128,7 @@ export interface DestructiveDialogProps {
     size?: ModalProps['size'];
     hasActiveSos?: boolean;
     onSkipToSos?: () => void;
+    returnFocusTo?: HTMLElement | null;
     className?: string;
 }
 
@@ -150,6 +151,7 @@ export function DestructiveDialog({
     size = 'sm',
     hasActiveSos,
     onSkipToSos,
+    returnFocusTo,
     className,
 }: DestructiveDialogProps) {
     const lockedReasonId = useId();
@@ -164,6 +166,7 @@ export function DestructiveDialog({
             closeOnBackdrop={!busy}
             hasActiveSos={hasActiveSos}
             onSkipToSos={onSkipToSos}
+            returnFocusTo={returnFocusTo}
             className={className}
             footer={
                 <div className="flex w-full flex-wrap items-center justify-end gap-2">

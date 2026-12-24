@@ -20,7 +20,10 @@ vi.mock('@inertiajs/react', () => {
                 flash: {},
                 errors: {},
             },
-            url: '/operations',
+            url:
+                typeof window !== 'undefined'
+                    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+                    : '/operations',
             component: 'Operations',
             version: null,
         }),

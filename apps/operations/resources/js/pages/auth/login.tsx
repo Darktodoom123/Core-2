@@ -68,7 +68,12 @@ export default function Login({ status }: { status?: string }) {
         });
     };
 
-    const topError = form.errors.username || form.errors.password;
+    const formErrors = form.errors as Record<string, string | undefined>;
+    const topError =
+        formErrors.username ||
+        formErrors.password ||
+        formErrors.email ||
+        Object.values(formErrors).find(Boolean);
     const usernameDescribedBy = form.errors.username
         ? topError === form.errors.username
             ? 'auth-error'

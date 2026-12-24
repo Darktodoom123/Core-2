@@ -158,8 +158,8 @@ export function AssetCandidates({
                 ? assetCatalogAccess.fleet
                 : assetCatalogAccess.equipment,
             href: fleet
-                ? '/operations/fleet/assets'
-                : '/operations/equipment/assets',
+                ? '/?view=assets&asset_scope=fleet'
+                : '/?view=assets&asset_scope=equipment',
             label: fleet
                 ? 'Open fleet asset catalog'
                 : 'Open equipment catalog',

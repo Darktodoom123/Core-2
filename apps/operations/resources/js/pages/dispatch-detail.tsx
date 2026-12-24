@@ -1,12 +1,20 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    CalendarClock,
     Check,
     ChevronDown,
     Lock,
     MoreHorizontal,
     UserCheck,
 } from 'lucide-react';
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, {
+    Suspense,
+    lazy,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+} from 'react';
 import {
     ActivateConfirmDialog,
     ActivationBlockedBanner,
@@ -32,12 +40,22 @@ import { useActivation } from '@/components/dispatch-detail/use-activation';
 import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
 import {
     Button,
+    DateTimePicker,
     DestructiveDialog,
+    Modal,
     SectionCard,
     SectionCardHeader,
 } from '@/components/ui';
+import { DispatchAdvisoryCard } from '@/components/workspace/dispatch-advisory-card';
+import {
+    AcceptGptModal,
+    RecommendationDetails,
+    RejectGptModal,
+} from '@/components/workspace/gpt-workspace-section';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
+import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
 import { formatWorkWindow } from '@/lib/formatters';
+import { hasProposedResources, suggestionPickerUrl } from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
 import type {
@@ -45,6 +63,7 @@ import type {
     AssetCandidateViewModel,
     DispatchDetailPageProps,
     DispatchTimelineEntry,
+    GptRecommendationViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
 
@@ -66,6 +85,24 @@ const ResourceRequirementEditor = lazy(() =>
 
 const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
 
+const ASSIGN_HASHES = [
+    '#assignment-summary',
+    '#crew-candidates',
+    '#equipment-candidates',
+    '#dispatch-context',
+    '#dispatch-details',
+];
+
+function extractHash(url: string): string {
+    const hashIndex = url.indexOf('#');
+
+    if (hashIndex >= 0) {
+        return url.slice(hashIndex);
+    }
+
+    return typeof window !== 'undefined' ? window.location.hash : '';
+}
+
 export default function DispatchDetail({
     job,
     personnel_candidates: personnelCandidatePage,
@@ -75,7 +112,10 @@ export default function DispatchDetail({
     capabilities,
     project_context,
     advice_prefill,
+    suggestion_prefill,
     advice_notice,
+    pending_approval,
+    latest_gpt_recommendation,
     navigation = [],
     badges,
     timeline = [],
@@ -133,6 +173,7 @@ export default function DispatchDetail({
         togglePersonnel,
         toggleAsset,
         submit,
+        clearSelections,
         confirmAndLeave,
     } = useDispatchAssignment(
         job.id,
@@ -143,8 +184,12 @@ export default function DispatchDetail({
         2,
         job.version,
         advice_prefill,
+        suggestion_prefill,
     );
-    const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+    const [leaveTarget, setLeaveTarget] = useState<
+        'origin' | 'overview' | null
+    >(null);
+    const [reopenRequestKey, setReopenRequestKey] = useState(0);
     const activationRequest = useActivation(job);
     const [activateConfirmOpen, setActivateConfirmOpen] = useState(false);
     const activationBlocked =
@@ -153,17 +198,270 @@ export default function DispatchDetail({
     // the picker (M04) on the same page, so the assignment form is unchanged.
     const [assignMode, setAssignMode] = useState(
         () =>
-            typeof window !== 'undefined' &&
-            [
-                '#assignment-summary',
-                '#crew-candidates',
-                '#equipment-candidates',
-                '#dispatch-context',
-                '#dispatch-details',
-            ].includes(window.location.hash),
+            Boolean(advice_prefill) ||
+            Boolean(suggestion_prefill) ||
+            ASSIGN_HASHES.includes(extractHash(pageUrl)),
     );
+    const [prevJobId, setPrevJobId] = useState(job.id);
+    const [prevPageUrl, setPrevPageUrl] = useState(pageUrl);
+
+    if (job.id !== prevJobId) {
+        setPrevJobId(job.id);
+        setPrevPageUrl(pageUrl);
+        const hash = extractHash(pageUrl);
+        setAssignMode(
+            Boolean(advice_prefill) ||
+                Boolean(suggestion_prefill) ||
+                ASSIGN_HASHES.includes(hash),
+        );
+    } else if (pageUrl !== prevPageUrl) {
+        setPrevPageUrl(pageUrl);
+        const hash = extractHash(pageUrl);
+
+        if (
+            Boolean(advice_prefill) ||
+            Boolean(suggestion_prefill) ||
+            ASSIGN_HASHES.includes(hash)
+        ) {
+            if (!assignMode) {
+                setAssignMode(true);
+            }
+        }
+    }
+
+    useEffect(() => {
+        const syncFromHash = () => {
+            const hash = window.location.hash;
+            setAssignMode(
+                Boolean(advice_prefill) ||
+                    Boolean(suggestion_prefill) ||
+                    ASSIGN_HASHES.includes(hash),
+            );
+        };
+
+        window.addEventListener('hashchange', syncFromHash);
+
+        return () => window.removeEventListener('hashchange', syncFromHash);
+    }, [advice_prefill, suggestion_prefill]);
     const [pinOpen, setPinOpen] = useState(false);
     const [requirementsOpen, setRequirementsOpen] = useState(false);
+    const [rentalCancelOpen, setRentalCancelOpen] = useState(false);
+    const [rentalCancelReason, setRentalCancelReason] = useState('');
+    const [rentalCancelError, setRentalCancelError] = useState<string | null>(
+        null,
+    );
+    const [rentalCancelPending, setRentalCancelPending] = useState(false);
+    const rentalCancelReasonId = useId();
+    const rentalCancelErrorId = useId();
+    const rentalCancelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const [gptBusy, setGptBusy] = useState(false);
+    const [gptError, setGptError] = useState<string | null>(null);
+    const [gptPollingCycle, setGptPollingCycle] = useState(0);
+    const [gptPollingStoppedFor, setGptPollingStoppedFor] = useState<
+        string | null
+    >(null);
+    const [gptAcceptOpen, setGptAcceptOpen] =
+        useState<GptRecommendationViewModel | null>(null);
+    const [gptRejectOpen, setGptRejectOpen] =
+        useState<GptRecommendationViewModel | null>(null);
+    const [gptModalTrigger, setGptModalTrigger] = useState<HTMLElement | null>(
+        null,
+    );
+    const [rescheduleOpen, setRescheduleOpen] = useState(false);
+    const [rescheduleStart, setRescheduleStart] = useState('');
+    const [rescheduleEnd, setRescheduleEnd] = useState('');
+    const [rescheduleReason, setRescheduleReason] = useState('');
+    const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+    const [rescheduleFieldErrors, setRescheduleFieldErrors] = useState<
+        Record<string, string>
+    >({});
+    const [reschedulePending, setReschedulePending] = useState(false);
+    const rescheduleReasonId = useId();
+    const rescheduleStartId = useId();
+    const rescheduleEndId = useId();
+    const [anotherDispatchOpen, setAnotherDispatchOpen] = useState(false);
+    const [anotherStart, setAnotherStart] = useState('');
+    const [anotherEnd, setAnotherEnd] = useState('');
+    const [anotherError, setAnotherError] = useState<string | null>(null);
+    const [anotherFieldErrors, setAnotherFieldErrors] = useState<
+        Record<string, string>
+    >({});
+    const [anotherPending, setAnotherPending] = useState(false);
+    const anotherStartId = useId();
+    const anotherEndId = useId();
+    const canCancelRental = Boolean(
+        job.source?.type === 'rental_reservation' &&
+        job.source.can_cancel &&
+        job.source.id,
+    );
+    const canCreateAnotherDispatch = Boolean(
+        job.source?.type === 'service_request' &&
+        job.source.can_create_another_dispatch &&
+        job.source.id,
+    );
+    const openReschedule = () => {
+        setRescheduleStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
+        setRescheduleEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
+        setRescheduleReason('');
+        setRescheduleError(null);
+        setRescheduleFieldErrors({});
+        setRescheduleOpen(true);
+    };
+    const submitReschedule = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        if (reschedulePending) {
+            return;
+        }
+
+        if (rescheduleStart.trim() === '' || rescheduleEnd.trim() === '') {
+            setRescheduleError('Pick both a new start and end time.');
+
+            return;
+        }
+
+        setReschedulePending(true);
+        setRescheduleError(null);
+        setRescheduleFieldErrors({});
+        router.patch(
+            `/operations/dispatch-jobs/${job.id}/reschedule`,
+            {
+                scheduled_start: localDateTimeToIso(rescheduleStart),
+                scheduled_end: localDateTimeToIso(rescheduleEnd),
+                reason: rescheduleReason.trim() || null,
+                version: job.version,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setRescheduleOpen(false);
+                    setRescheduleReason('');
+                    setRescheduleError(null);
+                    setRescheduleFieldErrors({});
+                },
+                onError: (postErrors) => {
+                    const mapped = postErrors as Record<string, string>;
+                    setRescheduleFieldErrors(mapped);
+                    const first =
+                        mapped.version ??
+                        mapped.status ??
+                        mapped.scheduled_start ??
+                        mapped.scheduled_end ??
+                        mapped.reason ??
+                        Object.values(mapped).find(Boolean);
+                    setRescheduleError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not reschedule this dispatch.',
+                    );
+                },
+                onFinish: () => setReschedulePending(false),
+            },
+        );
+    };
+    const openCreateAnotherDispatch = () => {
+        setAnotherStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
+        setAnotherEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
+        setAnotherError(null);
+        setAnotherFieldErrors({});
+        setAnotherDispatchOpen(true);
+    };
+    const submitCreateAnotherDispatch = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        if (!job.source?.id || anotherPending) {
+            return;
+        }
+
+        if (anotherStart.trim() === '' || anotherEnd.trim() === '') {
+            setAnotherError('Pick both a start and end time.');
+
+            return;
+        }
+
+        setAnotherPending(true);
+        setAnotherError(null);
+        setAnotherFieldErrors({});
+        router.post(
+            '/operations/dispatch-jobs',
+            {
+                service_request_id: job.source.id,
+                scheduled_start: localDateTimeToIso(anotherStart),
+                scheduled_end: localDateTimeToIso(anotherEnd),
+                open_schedule: true,
+                schedule_date: anotherStart.slice(0, 10),
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setAnotherDispatchOpen(false);
+                    setAnotherError(null);
+                    setAnotherFieldErrors({});
+                },
+                onError: (postErrors) => {
+                    const mapped = postErrors as Record<string, string>;
+                    setAnotherFieldErrors(mapped);
+                    const first =
+                        mapped.service_request_id ??
+                        mapped.scheduled_start ??
+                        mapped.scheduled_end ??
+                        Object.values(mapped).find(Boolean);
+                    setAnotherError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not create another dispatch for this order.',
+                    );
+                },
+                onFinish: () => setAnotherPending(false),
+            },
+        );
+    };
+    const submitRentalCancel = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        if (!job.source?.id || rentalCancelPending) {
+            return;
+        }
+
+        const trimmed = rentalCancelReason.trim();
+
+        if (trimmed === '') {
+            setRentalCancelError(
+                'Enter a reason before cancelling this rental.',
+            );
+            rentalCancelTextareaRef.current?.focus();
+
+            return;
+        }
+
+        setRentalCancelPending(true);
+        setRentalCancelError(null);
+        router.post(
+            `/operations/rental-reservations/${job.source.id}/cancel`,
+            { reason: trimmed },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setRentalCancelOpen(false);
+                    setRentalCancelReason('');
+                    setRentalCancelError(null);
+                },
+                onError: (postErrors) => {
+                    const first =
+                        postErrors.reason ??
+                        postErrors.status ??
+                        Object.values(postErrors).find(Boolean);
+                    setRentalCancelError(
+                        typeof first === 'string' && first.trim() !== ''
+                            ? first
+                            : 'Could not cancel this rental reservation.',
+                    );
+                    rentalCancelTextareaRef.current?.focus();
+                },
+                onFinish: () => setRentalCancelPending(false),
+            },
+        );
+    };
     const openAssign = () => {
         setAssignMode(true);
         window.history.replaceState(
@@ -181,12 +479,112 @@ export default function DispatchDetail({
             window.location.pathname + window.location.search,
         );
     };
-    const requestSuggestion = () =>
-        router.post('/operations/gpt-recommendations', {
-            subject_type: 'dispatch_job',
-            subject_id: job.id,
-            purpose: 'dispatch_assignment',
+    const gptPendingKey = latest_gpt_recommendation
+        ? `${job.id}:${latest_gpt_recommendation.id}`
+        : null;
+    const isGptPending =
+        latest_gpt_recommendation?.status === 'draft' ||
+        latest_gpt_recommendation?.status === 'processing';
+    const gptPollingStopped =
+        gptPendingKey !== null && gptPollingStoppedFor === gptPendingKey;
+    const shouldPollGpt =
+        !gptBusy &&
+        isGptPending &&
+        gptPendingKey !== null &&
+        !gptPollingStopped;
+
+    useEffect(() => {
+        if (!shouldPollGpt || gptPendingKey === null) {
+            return;
+        }
+
+        let attempts = 0;
+        const maxAttempts = 15;
+        const interval = window.setInterval(() => {
+            if (attempts >= maxAttempts) {
+                window.clearInterval(interval);
+                setGptPollingStoppedFor(gptPendingKey);
+
+                return;
+            }
+
+            attempts += 1;
+            router.reload({
+                only: [
+                    'latest_gpt_recommendation',
+                    'job',
+                    'activation',
+                    'errors',
+                    'flash',
+                ],
+                preserveUrl: true,
+            });
+        }, 3500);
+
+        return () => window.clearInterval(interval);
+    }, [gptPendingKey, gptPollingCycle, shouldPollGpt]);
+
+    const refreshGptStatus = () => {
+        setGptPollingStoppedFor(null);
+        setGptPollingCycle((count) => count + 1);
+        router.reload({
+            only: [
+                'latest_gpt_recommendation',
+                'job',
+                'activation',
+                'errors',
+                'flash',
+            ],
+            preserveUrl: true,
         });
+    };
+
+    const requestSuggestion = (retry = false) => {
+        if (
+            retry &&
+            (!latest_gpt_recommendation?.is_retryable ||
+                !latest_gpt_recommendation.retry_url)
+        ) {
+            refreshGptStatus();
+
+            return;
+        }
+
+        setGptBusy(true);
+        setGptError(null);
+        setGptPollingStoppedFor(null);
+        router.post(
+            retry && latest_gpt_recommendation
+                ? latest_gpt_recommendation.retry_url
+                : '/operations/gpt-recommendations',
+            retry
+                ? {}
+                : {
+                      subject_type: 'dispatch_job',
+                      subject_id: job.id,
+                      purpose: 'dispatch_assignment',
+                  },
+            {
+                preserveScroll: true,
+                only: [
+                    'latest_gpt_recommendation',
+                    'job',
+                    'activation',
+                    'errors',
+                    'flash',
+                ],
+                onError: (postErrors) => {
+                    const msg = Object.values(postErrors)
+                        .filter(Boolean)
+                        .join(' ');
+                    setGptError(
+                        msg || 'Could not request an AI suggestion right now.',
+                    );
+                },
+                onFinish: () => setGptBusy(false),
+            },
+        );
+    };
 
     const contextKey = `dispatch-project-return:${job.id}`;
     let storedContext: string | null = null;
@@ -205,12 +603,11 @@ export default function DispatchDetail({
         contextualReturn === '/'
             ? (project_context?.return_url ?? '/')
             : contextualReturn;
-    const coverageReturnTo =
-        project_context &&
-        contextualReturn !== '/' &&
-        isResourceCoverageReturn(contextualReturn)
+    const coverageReturnTo: string | null = project_context
+        ? contextualReturn !== '/' && isResourceCoverageReturn(contextualReturn)
             ? contextualReturn
-            : (project_context?.return_url ?? backToOrigin);
+            : project_context.return_url
+        : null;
     useEffect(() => {
         if (contextualReturn !== '/') {
             try {
@@ -232,22 +629,55 @@ export default function DispatchDetail({
         ) ?? true;
     const conflictMessage = firstErrorMessage(
         errors.resources,
+        errors.resource_requirements,
+        errors.status,
+        errors.condition,
         errors.reassignment,
         errors.approval,
         errors.version,
         errors.safety,
         errors.project_plan,
+        errors.gpt,
         form.errors.personnel,
         form.errors.assets,
     );
+    const isCancelled = job.status.value === 'cancelled';
+    const isTerminal = isCancelled || job.status.value === 'completed';
+    const canSetSitePin = Boolean(capabilities.update_dispatch) && !isTerminal;
     const projectCoverageOnly = Boolean(
         project_context && !capabilities.assign_resources,
     );
     const officeExecution = execution ?? null;
-    const isAssignView =
-        officeExecution === null &&
-        job.status.value !== 'cancelled' &&
-        assignMode;
+    const isAssignView = officeExecution === null && !isCancelled && assignMode;
+    const canViewReports =
+        capabilities.view_reports ??
+        (navigation.length === 0 ||
+            navigation.some((item) => item.id === 'reports'));
+    const recVersion = latest_gpt_recommendation?.recommendation?.job_version;
+    const assignedPersonnelIds = new Set(
+        job.personnel_assignments.map((assignment) => assignment.user_id),
+    );
+    const assignedAssetIds = new Set(
+        job.asset_assignments.map(
+            (assignment) => assignment.operational_asset_id,
+        ),
+    );
+    const staleGptRecommendation = Boolean(
+        latest_gpt_recommendation &&
+        latest_gpt_recommendation.status === 'pending_review' &&
+        (typeof recVersion !== 'number' ||
+            recVersion !== job.version ||
+            (latest_gpt_recommendation.proposed_personnel ?? []).some(
+                (person) => assignedPersonnelIds.has(person.user_id),
+            ) ||
+            (latest_gpt_recommendation.proposed_assets ?? []).some((asset) =>
+                assignedAssetIds.has(asset.operational_asset_id),
+            )),
+    );
+    const visibleGptRecommendation =
+        latest_gpt_recommendation && staleGptRecommendation
+            ? { ...latest_gpt_recommendation, is_stale: true }
+            : (latest_gpt_recommendation ?? undefined);
 
     const picked = {
         personnel: selectedPersonnelCandidates.map(
@@ -304,7 +734,7 @@ export default function DispatchDetail({
                                       }
 
                                       event.preventDefault();
-                                      setLeaveConfirmOpen(true);
+                                      setLeaveTarget('origin');
                                   },
                               },
                               {
@@ -312,6 +742,13 @@ export default function DispatchDetail({
                                   href: `/operations/dispatch-jobs/${job.id}`,
                                   onClick: (event) => {
                                       event.preventDefault();
+
+                                      if (hasPendingSelections) {
+                                          setLeaveTarget('overview');
+
+                                          return;
+                                      }
+
                                       closeAssign();
                                   },
                               },
@@ -326,6 +763,13 @@ export default function DispatchDetail({
                               label: 'Back to dispatch',
                               onClick: (event) => {
                                   event.preventDefault();
+
+                                  if (hasPendingSelections) {
+                                      setLeaveTarget('overview');
+
+                                      return;
+                                  }
+
                                   closeAssign();
                               },
                           }
@@ -338,7 +782,7 @@ export default function DispatchDetail({
                                   }
 
                                   event.preventDefault();
-                                  setLeaveConfirmOpen(true);
+                                  setLeaveTarget('origin');
                               },
                           }
                 }
@@ -363,17 +807,309 @@ export default function DispatchDetail({
                 onRefreshNotifications={() => undefined}
             >
                 <DestructiveDialog
-                    open={leaveConfirmOpen}
-                    onClose={() => setLeaveConfirmOpen(false)}
+                    open={leaveTarget !== null}
+                    onClose={() => setLeaveTarget(null)}
                     title="Leave without assigning?"
                     consequence="You have unsaved resource selections. Leave without assigning them?"
                     safeLabel="Stay on dispatch"
                     confirmLabel="Leave dispatch"
                     onConfirm={() => {
-                        setLeaveConfirmOpen(false);
-                        confirmAndLeave(backToOrigin);
+                        const target = leaveTarget;
+                        setLeaveTarget(null);
+
+                        if (target === 'overview') {
+                            clearSelections();
+                            closeAssign();
+                        } else {
+                            confirmAndLeave(backToOrigin);
+                        }
                     }}
                 />
+
+                {canCancelRental && job.source?.id && (
+                    <Modal
+                        open={rentalCancelOpen}
+                        onClose={() => {
+                            if (!rentalCancelPending) {
+                                setRentalCancelOpen(false);
+                            }
+                        }}
+                        title={`Cancel rental ${job.source.reference ?? `#${job.source.id}`}?`}
+                        description="Cancels the underlying rental reservation and records your reason in the audit trail."
+                        size="sm"
+                        closeOnBackdrop={!rentalCancelPending}
+                        closeOnEscape={!rentalCancelPending}
+                        footer={
+                            <div className="flex w-full justify-end gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={rentalCancelPending}
+                                    onClick={() => setRentalCancelOpen(false)}
+                                >
+                                    Keep rental
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    form={`dispatch-cancel-rental-${job.source.id}`}
+                                    variant="danger"
+                                    disabled={rentalCancelPending}
+                                >
+                                    {rentalCancelPending
+                                        ? 'Cancelling…'
+                                        : 'Cancel rental'}
+                                </Button>
+                            </div>
+                        }
+                    >
+                        <form
+                            id={`dispatch-cancel-rental-${job.source.id}`}
+                            onSubmit={submitRentalCancel}
+                            noValidate
+                            className="space-y-2"
+                        >
+                            <label
+                                htmlFor={rentalCancelReasonId}
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Cancellation reason (required)
+                            </label>
+                            <textarea
+                                ref={rentalCancelTextareaRef}
+                                id={rentalCancelReasonId}
+                                name="reason"
+                                rows={3}
+                                required
+                                maxLength={2000}
+                                value={rentalCancelReason}
+                                aria-invalid={
+                                    rentalCancelError ? 'true' : undefined
+                                }
+                                aria-describedby={
+                                    rentalCancelError
+                                        ? rentalCancelErrorId
+                                        : undefined
+                                }
+                                onChange={(e) => {
+                                    setRentalCancelReason(e.target.value);
+
+                                    if (rentalCancelError) {
+                                        setRentalCancelError(null);
+                                    }
+                                }}
+                                placeholder="State why this rental reservation is being cancelled…"
+                                className="w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            />
+                            {rentalCancelError && (
+                                <p
+                                    id={rentalCancelErrorId}
+                                    role="alert"
+                                    className="text-xs font-medium text-danger"
+                                >
+                                    {rentalCancelError}
+                                </p>
+                            )}
+                        </form>
+                    </Modal>
+                )}
+
+                {capabilities.reschedule && !isTerminal && (
+                    <Modal
+                        open={rescheduleOpen}
+                        onClose={() => {
+                            if (!reschedulePending) {
+                                setRescheduleOpen(false);
+                            }
+                        }}
+                        title={`Reschedule ${job.reference}`}
+                        description="Updates the scheduled window for this dispatch and re-checks version conflicts."
+                        size="sm"
+                        closeOnBackdrop={!reschedulePending}
+                        closeOnEscape={!reschedulePending}
+                        footer={
+                            <div className="flex w-full justify-end gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={reschedulePending}
+                                    onClick={() => setRescheduleOpen(false)}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    form={`dispatch-reschedule-${job.id}`}
+                                    variant="primary"
+                                    disabled={reschedulePending}
+                                >
+                                    {reschedulePending
+                                        ? 'Saving…'
+                                        : 'Save schedule'}
+                                </Button>
+                            </div>
+                        }
+                    >
+                        <form
+                            id={`dispatch-reschedule-${job.id}`}
+                            onSubmit={submitReschedule}
+                            noValidate
+                            className="space-y-3"
+                        >
+                            {rescheduleError && (
+                                <p
+                                    role="alert"
+                                    className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                                >
+                                    {rescheduleError}
+                                </p>
+                            )}
+                            <DateTimePicker
+                                id={rescheduleStartId}
+                                label="Schedule start"
+                                value={rescheduleStart}
+                                error={rescheduleFieldErrors.scheduled_start}
+                                onChange={(value) => {
+                                    setRescheduleStart(value);
+                                    setRescheduleError(null);
+                                }}
+                                required
+                            />
+                            <DateTimePicker
+                                id={rescheduleEndId}
+                                label="Schedule end"
+                                value={rescheduleEnd}
+                                error={rescheduleFieldErrors.scheduled_end}
+                                onChange={(value) => {
+                                    setRescheduleEnd(value);
+                                    setRescheduleError(null);
+                                }}
+                                required
+                            />
+                            <div>
+                                <label
+                                    htmlFor={rescheduleReasonId}
+                                    className="block text-xs font-semibold text-ink"
+                                >
+                                    Reason (optional)
+                                </label>
+                                <textarea
+                                    id={rescheduleReasonId}
+                                    name="reason"
+                                    rows={2}
+                                    maxLength={1000}
+                                    value={rescheduleReason}
+                                    onChange={(e) =>
+                                        setRescheduleReason(e.target.value)
+                                    }
+                                    placeholder="Explain why the schedule window changed…"
+                                    className="mt-1 w-full rounded-lg border border-border-control bg-surface p-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                />
+                                {rescheduleFieldErrors.reason && (
+                                    <p
+                                        role="alert"
+                                        className="mt-1 text-xs font-medium text-danger"
+                                    >
+                                        {rescheduleFieldErrors.reason}
+                                    </p>
+                                )}
+                            </div>
+                        </form>
+                    </Modal>
+                )}
+
+                {canCreateAnotherDispatch && job.source?.id && (
+                    <Modal
+                        open={anotherDispatchOpen}
+                        onClose={() => {
+                            if (!anotherPending) {
+                                setAnotherDispatchOpen(false);
+                            }
+                        }}
+                        title={`Create another dispatch for ${job.source.reference ?? `Order #${job.source.id}`}`}
+                        description="Creates an additional draft dispatch linked to the same Core 1 job order."
+                        size="sm"
+                        closeOnBackdrop={!anotherPending}
+                        closeOnEscape={!anotherPending}
+                        footer={
+                            <div className="flex w-full justify-end gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={anotherPending}
+                                    onClick={() =>
+                                        setAnotherDispatchOpen(false)
+                                    }
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    form={`dispatch-create-another-${job.id}`}
+                                    variant="primary"
+                                    disabled={anotherPending}
+                                >
+                                    {anotherPending
+                                        ? 'Creating…'
+                                        : 'Create draft dispatch'}
+                                </Button>
+                            </div>
+                        }
+                    >
+                        <form
+                            id={`dispatch-create-another-${job.id}`}
+                            onSubmit={submitCreateAnotherDispatch}
+                            noValidate
+                            className="space-y-3"
+                        >
+                            {anotherError && (
+                                <p
+                                    role="alert"
+                                    className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
+                                >
+                                    {anotherError}
+                                </p>
+                            )}
+                            <DateTimePicker
+                                id={anotherStartId}
+                                label="Schedule start"
+                                value={anotherStart}
+                                error={anotherFieldErrors.scheduled_start}
+                                onChange={(value) => {
+                                    setAnotherStart(value);
+                                    setAnotherError(null);
+                                }}
+                                required
+                            />
+                            <DateTimePicker
+                                id={anotherEndId}
+                                label="Schedule end"
+                                value={anotherEnd}
+                                error={anotherFieldErrors.scheduled_end}
+                                onChange={(value) => {
+                                    setAnotherEnd(value);
+                                    setAnotherError(null);
+                                }}
+                                required
+                            />
+                        </form>
+                    </Modal>
+                )}
+
+                {gptAcceptOpen && (
+                    <AcceptGptModal
+                        rec={gptAcceptOpen}
+                        job={job}
+                        onClose={() => setGptAcceptOpen(null)}
+                        returnFocusTo={gptModalTrigger}
+                    />
+                )}
+                {gptRejectOpen && (
+                    <RejectGptModal
+                        rec={gptRejectOpen}
+                        onClose={() => setGptRejectOpen(null)}
+                        returnFocusTo={gptModalTrigger}
+                    />
+                )}
 
                 <div
                     id="dispatch-detail-main"
@@ -393,11 +1129,42 @@ export default function DispatchDetail({
                     <DispatchDetailHeader
                         job={job}
                         activationBlocked={activationBlocked}
+                        onReopen={
+                            isCancelled && capabilities.reopen
+                                ? () =>
+                                      setReopenRequestKey((count) => count + 1)
+                                : undefined
+                        }
                     />
                     <DispatchAlertBanners
                         flash={flash}
                         conflictMessage={conflictMessage}
                     />
+                    {(pending_approval ||
+                        job.status.value === 'pending_approval') && (
+                        <div
+                            role="status"
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-ink"
+                        >
+                            <p className="min-w-0">
+                                <span className="font-semibold">
+                                    Approval pending:
+                                </span>{' '}
+                                {pending_approval?.can_decide
+                                    ? 'This dispatch has a pending approval waiting for your decision.'
+                                    : 'This dispatch has a pending approval waiting for an authorized manager.'}
+                            </p>
+                            <Link
+                                href={
+                                    pending_approval?.review_url ??
+                                    '/?view=approvals'
+                                }
+                                className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                Open Approvals →
+                            </Link>
+                        </div>
+                    )}
                     {advice_notice && (
                         <p
                             role="alert"
@@ -426,12 +1193,14 @@ export default function DispatchDetail({
                                     </p>
                                 </details>
                             </div>
-                            <Link
-                                href={coverageReturnTo}
-                                className="inline-flex min-h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            >
-                                Return to resource coverage
-                            </Link>
+                            {coverageReturnTo !== null && (
+                                <Link
+                                    href={coverageReturnTo}
+                                    className="inline-flex min-h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                >
+                                    Return to resource coverage
+                                </Link>
+                            )}
                         </div>
                     )}
 
@@ -440,11 +1209,15 @@ export default function DispatchDetail({
                             <FieldExecutionWorkspace
                                 job={job}
                                 execution={officeExecution}
-                                capabilities={capabilities}
+                                capabilities={{
+                                    ...capabilities,
+                                    view_reports: canViewReports,
+                                }}
                                 personnelCandidates={personnelCandidates}
                                 assetCandidates={assetCandidates}
                                 personnelPage={personnelPage}
                                 assetPage={assetPage}
+                                advicePrefill={advice_prefill}
                             />
                             <LifecycleControlsPanel
                                 key={`lifecycle-${job.version}`}
@@ -452,12 +1225,51 @@ export default function DispatchDetail({
                                 capabilities={capabilities}
                             />
                         </Suspense>
+                    ) : isCancelled ? (
+                        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
+                            <section
+                                aria-labelledby="cancelled-record-heading"
+                                className="min-w-0 rounded-xl border border-line bg-surface px-5 pt-5 pb-6 shadow-(--shadow-panel)"
+                            >
+                                <h2
+                                    id="cancelled-record-heading"
+                                    className="text-[15px] leading-[19px] font-bold text-ink"
+                                >
+                                    Cancelled dispatch record
+                                </h2>
+                                <p className="mt-1 text-sm text-ink-soft">
+                                    Active assignments were ended when this
+                                    dispatch was cancelled. Reopen it as a draft
+                                    to reschedule or re-assign resources.
+                                </p>
+                                <RequirementFacts job={job} />
+                            </section>
+                            <div className="min-w-0 space-y-4">
+                                <DispatchTimelineCard events={timeline} />
+                                <div id="lifecycle-controls">
+                                    <Suspense
+                                        fallback={<DeferredPanelFallback />}
+                                    >
+                                        <LifecycleControlsPanel
+                                            key={`lifecycle-${job.version}`}
+                                            job={job}
+                                            capabilities={capabilities}
+                                            reopenRequestKey={reopenRequestKey}
+                                        />
+                                    </Suspense>
+                                </div>
+                            </div>
+                        </div>
                     ) : !isAssignView ? (
                         <>
                             {/* v3 M14 / M14s action bar: one gold action, the rest calm. */}
-                            <div className="flex min-h-14 flex-wrap items-center gap-2.5">
+                            <div
+                                id="activate"
+                                className="flex min-h-14 scroll-mt-24 flex-wrap items-center gap-2.5"
+                            >
                                 {capabilities.activate && activation.ready && (
                                     <Button
+                                        type="button"
                                         variant="primary"
                                         size="xl"
                                         disabled={activationRequest.processing}
@@ -475,6 +1287,7 @@ export default function DispatchDetail({
                                 )}
                                 {canAssignHere && (
                                     <Button
+                                        type="button"
                                         variant={
                                             activation.ready
                                                 ? 'secondary'
@@ -493,6 +1306,7 @@ export default function DispatchDetail({
                                 {showRequirements &&
                                     capabilities.update_requirements && (
                                         <Button
+                                            type="button"
                                             variant="quiet"
                                             size="lg"
                                             className="px-4"
@@ -503,17 +1317,35 @@ export default function DispatchDetail({
                                             Edit requirements
                                         </Button>
                                     )}
-                                <Button
-                                    variant="secondary"
-                                    size="lg"
-                                    onClick={() => setPinOpen(true)}
-                                >
-                                    Set site pin
-                                </Button>
+                                {canSetSitePin && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="lg"
+                                        onClick={() => setPinOpen(true)}
+                                    >
+                                        Set site pin
+                                    </Button>
+                                )}
+                                {capabilities.reschedule && !isTerminal && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="lg"
+                                        onClick={openReschedule}
+                                    >
+                                        <CalendarClock
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                        Reschedule
+                                    </Button>
+                                )}
                                 {capabilities.activate && (
                                     <>
                                         {!activation.ready && (
                                             <Button
+                                                type="button"
                                                 variant="secondary"
                                                 size="lg"
                                                 locked
@@ -559,18 +1391,50 @@ export default function DispatchDetail({
                                 )}
                                 <MoreMenu
                                     items={[
-                                        {
-                                            label: 'Cancel dispatch…',
-                                            danger: true,
-                                            onSelect: () =>
-                                                document
-                                                    .getElementById(
-                                                        'lifecycle-controls',
-                                                    )
-                                                    ?.scrollIntoView({
-                                                        block: 'start',
-                                                    }),
-                                        },
+                                        ...(canCreateAnotherDispatch
+                                            ? [
+                                                  {
+                                                      label: 'Create another dispatch…',
+                                                      onSelect:
+                                                          openCreateAnotherDispatch,
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(canCancelRental
+                                            ? [
+                                                  {
+                                                      label: 'Cancel rental…',
+                                                      danger: true,
+                                                      onSelect: () => {
+                                                          setRentalCancelReason(
+                                                              '',
+                                                          );
+                                                          setRentalCancelError(
+                                                              null,
+                                                          );
+                                                          setRentalCancelOpen(
+                                                              true,
+                                                          );
+                                                      },
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(capabilities.cancel && !isTerminal
+                                            ? [
+                                                  {
+                                                      label: 'Cancel dispatch…',
+                                                      danger: true,
+                                                      onSelect: () =>
+                                                          document
+                                                              .getElementById(
+                                                                  'lifecycle-controls',
+                                                              )
+                                                              ?.scrollIntoView({
+                                                                  block: 'start',
+                                                              }),
+                                                  },
+                                              ]
+                                            : []),
                                     ]}
                                 />
                             </div>
@@ -602,28 +1466,109 @@ export default function DispatchDetail({
                                     />
                                     <RequirementFacts job={job} />
                                     {capabilities.request_gpt_assistance && (
-                                        <section
-                                            aria-label="AI suggestion"
-                                            className="mt-4 rounded-xl px-3.5 py-3"
-                                        >
-                                            <span className="inline-flex h-[22px] items-center rounded-full bg-info-soft px-2 text-xs font-semibold text-info">
-                                                Suggested
-                                            </span>
-                                            <div className="mt-2.5 flex items-end justify-between gap-3">
-                                                <p className="text-xs text-ink-soft">
-                                                    Suggestion only — review and
-                                                    save in the assignment
-                                                    picker.
-                                                </p>
-                                                <button
-                                                    type="button"
-                                                    onClick={requestSuggestion}
-                                                    className="shrink-0 text-xs font-bold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                                >
-                                                    Review &amp; apply →
-                                                </button>
-                                            </div>
-                                        </section>
+                                        <div className="mt-4">
+                                            <DispatchAdvisoryCard
+                                                jobId={job.id}
+                                                recommendation={
+                                                    visibleGptRecommendation
+                                                }
+                                                embedded
+                                                automatic={false}
+                                                busy={gptBusy}
+                                                pollingStopped={
+                                                    gptPollingStopped
+                                                }
+                                                canRequest={Boolean(
+                                                    capabilities.request_gpt_assistance,
+                                                )}
+                                                canReview={Boolean(
+                                                    capabilities.decide_gpt_recommendation,
+                                                )}
+                                                canRetry={Boolean(
+                                                    capabilities.retry_gpt_recommendation,
+                                                )}
+                                                canViewHistory={Boolean(
+                                                    capabilities.view_gpt_governance,
+                                                )}
+                                                error={
+                                                    gptBusy ? null : gptError
+                                                }
+                                                onRequest={() =>
+                                                    requestSuggestion(false)
+                                                }
+                                                onRetry={() =>
+                                                    requestSuggestion(true)
+                                                }
+                                                onRefreshStatus={
+                                                    refreshGptStatus
+                                                }
+                                                onReview={(
+                                                    personnelIds,
+                                                    assetIds,
+                                                ) => {
+                                                    if (
+                                                        !latest_gpt_recommendation ||
+                                                        staleGptRecommendation
+                                                    ) {
+                                                        return;
+                                                    }
+
+                                                    if (
+                                                        hasProposedResources(
+                                                            latest_gpt_recommendation,
+                                                        )
+                                                    ) {
+                                                        router.visit(
+                                                            suggestionPickerUrl(
+                                                                job.id,
+                                                                latest_gpt_recommendation,
+                                                                personnelIds,
+                                                                assetIds,
+                                                                backToOrigin,
+                                                            ),
+                                                        );
+
+                                                        return;
+                                                    }
+
+                                                    setGptModalTrigger(
+                                                        document.activeElement instanceof
+                                                            HTMLElement
+                                                            ? document.activeElement
+                                                            : null,
+                                                    );
+                                                    setGptAcceptOpen(
+                                                        latest_gpt_recommendation,
+                                                    );
+                                                }}
+                                                onReject={() => {
+                                                    if (
+                                                        !latest_gpt_recommendation
+                                                    ) {
+                                                        return;
+                                                    }
+
+                                                    setGptModalTrigger(
+                                                        document.activeElement instanceof
+                                                            HTMLElement
+                                                            ? document.activeElement
+                                                            : null,
+                                                    );
+                                                    setGptRejectOpen(
+                                                        latest_gpt_recommendation,
+                                                    );
+                                                }}
+                                                details={
+                                                    latest_gpt_recommendation ? (
+                                                        <RecommendationDetails
+                                                            rec={
+                                                                latest_gpt_recommendation
+                                                            }
+                                                        />
+                                                    ) : undefined
+                                                }
+                                            />
+                                        </div>
                                     )}
                                 </section>
                                 <div className="min-w-0 space-y-4">
@@ -636,6 +1581,9 @@ export default function DispatchDetail({
                                                 key={`lifecycle-${job.version}`}
                                                 job={job}
                                                 capabilities={capabilities}
+                                                reopenRequestKey={
+                                                    reopenRequestKey
+                                                }
                                             />
                                         </Suspense>
                                     </div>
@@ -654,12 +1602,14 @@ export default function DispatchDetail({
                                     })
                                 }
                             />
-                            <DispatchContext
-                                job={job}
-                                modalOnly
-                                pinOpen={pinOpen}
-                                onPinOpenChange={setPinOpen}
-                            />
+                            {canSetSitePin && (
+                                <DispatchContext
+                                    job={job}
+                                    modalOnly
+                                    pinOpen={pinOpen}
+                                    onPinOpenChange={setPinOpen}
+                                />
+                            )}
                             {showRequirements &&
                                 capabilities.update_requirements && (
                                     <Suspense fallback={null}>
@@ -692,14 +1642,25 @@ export default function DispatchDetail({
                             </div>
                             <ReadinessChecks checks={readiness} />
 
+                            {suggestion_prefill && (
+                                <p
+                                    role="status"
+                                    className="rounded-lg border border-info/40 bg-info-soft px-4 py-2.5 text-sm text-info-strong"
+                                >
+                                    Prefilled from AI suggestion #
+                                    {suggestion_prefill.advice_id}. Review or
+                                    adjust crew and equipment below before
+                                    saving.
+                                </p>
+                            )}
+
                             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
                                 <div className="min-w-0 space-y-4">
                                     {projectCoverageOnly ? (
                                         <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-                                            Crew for this shift is managed in
-                                            its resource coverage record. Use
-                                            Return to resource coverage above to
-                                            change it.
+                                            {coverageReturnTo
+                                                ? 'Crew for this shift is managed in its resource coverage record. Use Return to resource coverage above to change it.'
+                                                : 'Crew for this shift is managed in its resource coverage record.'}
                                         </p>
                                     ) : !capabilities.view_assignment_candidates ? (
                                         <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
@@ -1138,7 +2099,9 @@ function isResourceCoverageReturn(returnTo: string): boolean {
 
         return (
             url.searchParams.get('dispatch_mode') === 'resources' ||
-            url.searchParams.get('dispatch_tab') === 'project-plans'
+            url.searchParams.get('dispatch_tab') === 'project-plans' ||
+            (url.searchParams.get('view') === 'assign' &&
+                url.searchParams.get('assign_tab') === 'coverage')
         );
     } catch {
         return false;

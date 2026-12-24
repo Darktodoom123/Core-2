@@ -14,6 +14,7 @@ export interface FuelExportModalProps {
     initialDataset?: FuelExportDataset;
     fuelSource?: FuelSourceValue | null;
     activeFilterSummary?: string | null;
+    hasUnexportedListFilters?: boolean;
     onClose: () => void;
     onQueued?: (dataset: FuelExportDataset, format: FuelExportFormat) => void;
 }
@@ -36,11 +37,18 @@ const FORMAT_OPTIONS: ExportFormatOption[] = [
     { value: 'pdf', label: 'PDF summary' },
 ];
 
-export function FuelExportModal({
+export function FuelExportModal(props: FuelExportModalProps) {
+    const resetKey = `${props.open ? 'open' : 'closed'}:${props.initialDataset ?? 'fuel_logs'}:${props.fuelSource ?? 'all'}`;
+
+    return <FuelExportModalInner key={resetKey} {...props} />;
+}
+
+function FuelExportModalInner({
     open,
     initialDataset = 'fuel_logs',
     fuelSource = null,
     activeFilterSummary,
+    hasUnexportedListFilters = false,
     onClose,
     onQueued,
 }: FuelExportModalProps) {
@@ -65,6 +73,11 @@ export function FuelExportModal({
                 ? 'weekly consumption & burn-rate variance'
                 : 'fuel logs, receipts & anomalies'
         }${activeFilterSummary ? ` (${activeFilterSummary})` : ''}`,
+        ...(hasUnexportedListFilters
+            ? [
+                  'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
+              ]
+            : []),
         `Generate a ${
             form.data.format === 'csv'
                 ? 'UTF-8 CSV spreadsheet'

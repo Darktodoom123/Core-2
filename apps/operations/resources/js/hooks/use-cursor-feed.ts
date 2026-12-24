@@ -5,13 +5,19 @@ export type FeedCursor = Record<string, string | number>;
 
 export interface CursorFeedResponse<T> {
     data: T[];
-    meta: { total: number; has_more: boolean; next: FeedCursor | null };
+    meta: {
+        total: number;
+        has_more: boolean;
+        next: FeedCursor | null;
+        [key: string]: unknown;
+    };
 }
 
 interface FeedState<T> {
     records: T[];
     total: number | null;
     next: FeedCursor | null;
+    meta: CursorFeedResponse<T>['meta'] | null;
     loading: boolean;
     error: string | null;
 }
@@ -45,6 +51,7 @@ function feedReducer<T extends { id: number }>(
                 records,
                 total: action.body.meta.total,
                 next: action.body.meta.next,
+                meta: action.body.meta,
                 loading: false,
                 error: null,
             };
@@ -68,6 +75,7 @@ export function useCursorFeed<T extends { id: number }>(
         records: [],
         total: null,
         next: null,
+        meta: null,
         loading: true,
         error: null,
     });

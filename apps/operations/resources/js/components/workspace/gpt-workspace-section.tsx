@@ -34,11 +34,12 @@ import {
 import { ContextBand, SectionCard } from '@/components/ui/surface';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { csrfHeaders } from '@/lib/csrf';
+import { clockTime, formatDateTime, humanize } from '@/lib/formatters';
 import {
-    formatDateTime,
-    formatResourceCount,
-    humanize,
-} from '@/lib/formatters';
+    hasProposedResources as recommendationHasProposedResources,
+    normalizeConflicts,
+    suggestionPickerUrl,
+} from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
 import type { Auth } from '@/types/auth';
 import type {
@@ -48,6 +49,63 @@ import type {
     WorkspaceCapabilities,
     WorkspaceSection,
 } from '@/types/workspace';
+
+function sentenceCase(value: string): string {
+    const text = humanize(value);
+
+    return text.length > 0 ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+function isRecommendationExpired(
+    rec: GptRecommendationViewModel,
+    now: number,
+): boolean {
+    if (rec.status === 'expired') {
+        return true;
+    }
+
+    if (rec.status !== 'pending_review') {
+        return false;
+    }
+
+    if (rec.is_expired) {
+        return true;
+    }
+
+    if (!rec.expires_at) {
+        return false;
+    }
+
+    const expiresAt = Date.parse(rec.expires_at);
+
+    return Number.isFinite(expiresAt) && expiresAt <= now;
+}
+
+function recommendationStatusLabel(
+    rec: GptRecommendationViewModel,
+    now: number,
+): string {
+    if (isRecommendationExpired(rec, now)) {
+        return 'Expired';
+    }
+
+    const label = humanize(rec.status);
+
+    return label.length > 0 ? label[0].toUpperCase() + label.slice(1) : label;
+}
+
+function isProposalContentHidden(
+    rec: GptRecommendationViewModel,
+    now: number,
+): boolean {
+    return (
+        rec.status === 'expired' ||
+        rec.status === 'stale' ||
+        rec.status === 'rejected' ||
+        Boolean(rec.is_stale) ||
+        isRecommendationExpired(rec, now)
+    );
+}
 
 interface GptGovernanceTelemetry {
     monthly_spend_usd: number;
@@ -257,12 +315,65 @@ export function GptRecommendationsSurface({
         return false;
     };
 
+    const [clockNow, setClockNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const tracked = recommendationDetails
+            ? [...recommendations, recommendationDetails]
+            : recommendations;
+        const pendingExpiries = tracked
+            .filter(
+                (r) =>
+                    r.status === 'pending_review' &&
+                    !r.is_expired &&
+                    !r.is_stale &&
+                    Boolean(r.expires_at),
+            )
+            .map((r) => Date.parse(r.expires_at!))
+            .filter((ts) => Number.isFinite(ts));
+
+        if (pendingExpiries.length === 0) {
+            return;
+        }
+
+        const hasAlreadyExpired = pendingExpiries.some(
+            (ts) => ts <= Date.now() && ts > clockNow,
+        );
+
+        if (hasAlreadyExpired) {
+            const immediate = window.setTimeout(
+                () => setClockNow(Date.now()),
+                0,
+            );
+
+            return () => window.clearTimeout(immediate);
+        }
+
+        const nextExpiry = pendingExpiries
+            .filter((ts) => ts > clockNow)
+            .sort((a, b) => a - b)[0];
+
+        if (nextExpiry === undefined) {
+            return;
+        }
+
+        const timer = window.setTimeout(
+            () => setClockNow(Date.now()),
+            Math.min(Math.max(1, nextExpiry - Date.now() + 1), 2_147_483_647),
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [clockNow, recommendationDetails, recommendations]);
+
     const pending = useMemo(
         () =>
             recommendations.filter(
-                (r) => r.status === 'pending_review' && !r.is_expired,
+                (r) =>
+                    r.status === 'pending_review' &&
+                    !r.is_stale &&
+                    !isRecommendationExpired(r, clockNow),
             ),
-        [recommendations],
+        [clockNow, recommendations],
     );
 
     const processing = useMemo(
@@ -279,9 +390,11 @@ export function GptRecommendationsSurface({
                 (r) =>
                     !['pending_review', 'draft', 'processing'].includes(
                         r.status,
-                    ) || r.is_expired,
+                    ) ||
+                    Boolean(r.is_stale) ||
+                    isRecommendationExpired(r, clockNow),
             ),
-        [recommendations],
+        [clockNow, recommendations],
     );
 
     const [historyFilter, setHistoryFilter] = useState<
@@ -298,8 +411,14 @@ export function GptRecommendationsSurface({
     );
     const expiredHistoryCount = useMemo(
         () =>
-            history.filter((r) => r.status === 'stale' || r.is_expired).length,
-        [history],
+            history.filter(
+                (r) =>
+                    r.status === 'stale' ||
+                    r.status === 'expired' ||
+                    Boolean(r.is_stale) ||
+                    isRecommendationExpired(r, clockNow),
+            ).length,
+        [clockNow, history],
     );
 
     const filteredHistory = useMemo(() => {
@@ -312,11 +431,17 @@ export function GptRecommendationsSurface({
         }
 
         if (historyFilter === 'expired') {
-            return history.filter((r) => r.status === 'stale' || r.is_expired);
+            return history.filter(
+                (r) =>
+                    r.status === 'stale' ||
+                    r.status === 'expired' ||
+                    Boolean(r.is_stale) ||
+                    isRecommendationExpired(r, clockNow),
+            );
         }
 
         return history;
-    }, [history, historyFilter]);
+    }, [clockNow, history, historyFilter]);
 
     const processingKey = processing
         .map((recommendation) => recommendation.id)
@@ -384,7 +509,7 @@ export function GptRecommendationsSurface({
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2.5">
                             <h2 className="text-xl font-semibold text-ink">
-                                GPT AI Advisory &amp; Resource Recommendations
+                                AI advice &amp; governance
                             </h2>
                             {telemetry && (
                                 <span
@@ -444,15 +569,21 @@ export function GptRecommendationsSurface({
             <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-5 lg:p-7">
                 {/* Circuit Breaker Error Notification */}
                 {circuitBreakerError && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft/60 p-4 text-xs font-medium text-danger-strong">
+                    <div
+                        role="alert"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft/60 p-4 text-xs font-medium text-danger-strong"
+                    >
                         <div className="flex items-center gap-2">
-                            <AlertCircle className="h-5 w-5 shrink-0 text-danger" />
+                            <AlertCircle
+                                className="h-5 w-5 shrink-0 text-danger"
+                                aria-hidden="true"
+                            />
                             <span>{circuitBreakerError}</span>
                         </div>
                         <button
                             type="button"
                             onClick={() => setCircuitBreakerError(null)}
-                            className="cursor-pointer text-xs font-semibold text-ink-soft hover:text-ink"
+                            className="inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-xs font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                         >
                             Dismiss
                         </button>
@@ -505,13 +636,13 @@ export function GptRecommendationsSurface({
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                             <span className="text-xs font-medium text-ink-soft">
-                                Monthly Spend / Cap
+                                Monthly spend
                             </span>
-                            <p className="mt-1 text-2xl font-bold text-ink">
+                            <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
                                 ${telemetry.monthly_spend_usd.toFixed(2)}
                             </p>
-                            <p className="mt-0.5 text-xs text-ink-soft">
-                                Limit: $
+                            <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
+                                Monthly budget: $
                                 {telemetry.monthly_budget_ceiling_usd.toFixed(
                                     2,
                                 )}{' '}
@@ -521,9 +652,9 @@ export function GptRecommendationsSurface({
 
                         <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                             <span className="text-xs font-medium text-ink-soft">
-                                Manager Acceptance
+                                Manager acceptance
                             </span>
-                            <p className="mt-1 text-2xl font-bold text-ink">
+                            <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
                                 {telemetry.acceptance_rate === null
                                     ? 'No decisions'
                                     : `${telemetry.acceptance_rate}%`}
@@ -536,21 +667,21 @@ export function GptRecommendationsSurface({
 
                         <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                             <span className="text-xs font-medium text-ink-soft">
-                                Monthly Token Vol
+                                Monthly token volume
                             </span>
-                            <p className="mt-1 text-2xl font-bold text-ink">
+                            <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
                                 {telemetry.total_tokens.toLocaleString()}
                             </p>
                             <p className="mt-0.5 text-xs text-ink-soft">
-                                Prompt & completion
+                                Prompt &amp; completion
                             </p>
                         </div>
 
                         <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                             <span className="text-xs font-medium text-ink-soft">
-                                Avg Model Latency
+                                Average model latency
                             </span>
-                            <p className="mt-1 text-2xl font-bold text-ink">
+                            <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
                                 {telemetry.avg_latency_ms} ms
                             </p>
                             <p className="mt-0.5 text-xs text-ink-soft">
@@ -612,7 +743,7 @@ export function GptRecommendationsSurface({
                                 className="h-5 w-5 text-ink-soft"
                                 aria-hidden="true"
                             />
-                            Pending Human Review ({pending.length})
+                            Pending human review ({pending.length})
                         </h3>
                     </div>
 
@@ -649,7 +780,7 @@ export function GptRecommendationsSurface({
                                                 className="mr-1.5 h-4 w-4"
                                                 aria-hidden="true"
                                             />
-                                            Open Dispatch Workspace
+                                            Open dispatch workspace
                                         </Button>
                                     </div>
                                 )}
@@ -661,6 +792,7 @@ export function GptRecommendationsSurface({
                                 <PendingRecommendationCard
                                     key={rec.id}
                                     rec={rec}
+                                    now={clockNow}
                                     capabilities={capabilities}
                                     onAccept={() => {
                                         setModalTrigger(
@@ -743,7 +875,7 @@ export function GptRecommendationsSurface({
                                 className="mr-1.5 h-3.5 w-3.5"
                                 aria-hidden="true"
                             />
-                            Refresh Recommendations
+                            Refresh recommendations
                         </Button>
                     </SectionCard>
                 )}
@@ -753,7 +885,7 @@ export function GptRecommendationsSurface({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h3 className="text-base font-semibold text-ink">
-                                Recommendation Decision History
+                                Recommendation decision history
                             </h3>
                             <p className="mt-0.5 text-xs text-ink-soft">
                                 Retained decisions are available for 90 days.
@@ -771,7 +903,7 @@ export function GptRecommendationsSurface({
                                     aria-pressed={historyFilter === 'all'}
                                     onClick={() => setHistoryFilter('all')}
                                     className={cn(
-                                        'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors',
+                                        'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                         historyFilter === 'all'
                                             ? 'bg-surface font-semibold text-ink shadow-xs'
                                             : 'text-ink-soft hover:text-ink',
@@ -789,7 +921,7 @@ export function GptRecommendationsSurface({
                                             setHistoryFilter('accepted')
                                         }
                                         className={cn(
-                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors',
+                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                             historyFilter === 'accepted'
                                                 ? 'bg-surface font-semibold text-success-strong shadow-xs'
                                                 : 'text-success-strong hover:text-ink',
@@ -808,7 +940,7 @@ export function GptRecommendationsSurface({
                                             setHistoryFilter('rejected')
                                         }
                                         className={cn(
-                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors',
+                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                             historyFilter === 'rejected'
                                                 ? 'bg-surface font-semibold text-danger shadow-xs'
                                                 : 'text-danger hover:text-danger-strong',
@@ -827,7 +959,7 @@ export function GptRecommendationsSurface({
                                             setHistoryFilter('expired')
                                         }
                                         className={cn(
-                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors',
+                                            'min-h-7 rounded-md px-2 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                             historyFilter === 'expired'
                                                 ? 'bg-surface font-semibold text-warning-strong shadow-xs'
                                                 : 'text-warning-strong hover:text-ink',
@@ -930,16 +1062,21 @@ export function GptRecommendationsSurface({
                                                                       ? 'bg-danger-soft text-danger-strong'
                                                                       : rec.status ===
                                                                               'stale' ||
-                                                                          rec.is_expired
+                                                                          Boolean(
+                                                                              rec.is_stale,
+                                                                          ) ||
+                                                                          isRecommendationExpired(
+                                                                              rec,
+                                                                              clockNow,
+                                                                          )
                                                                         ? 'bg-warning-soft text-warning-strong'
                                                                         : 'bg-surface-subtle text-ink-soft',
                                                             )}
                                                         >
-                                                            {rec.is_expired
-                                                                ? 'Expired'
-                                                                : humanize(
-                                                                      rec.status,
-                                                                  )}
+                                                            {recommendationStatusLabel(
+                                                                rec,
+                                                                clockNow,
+                                                            )}
                                                         </span>
                                                         {rec.error_message && (
                                                             <p
@@ -967,12 +1104,9 @@ export function GptRecommendationsSurface({
 
                                                 <TableCell
                                                     label="Purpose"
-                                                    className="font-medium text-ink capitalize"
+                                                    className="font-medium text-ink"
                                                 >
-                                                    {rec.purpose.replace(
-                                                        '_',
-                                                        ' ',
-                                                    )}
+                                                    {sentenceCase(rec.purpose)}
                                                 </TableCell>
 
                                                 <TableCell
@@ -1150,11 +1284,10 @@ export function GptRecommendationsSurface({
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink">
-                                    {recommendationDetails.is_expired
-                                        ? 'Expired'
-                                        : humanize(
-                                              recommendationDetails.status,
-                                          )}
+                                    {recommendationStatusLabel(
+                                        recommendationDetails,
+                                        clockNow,
+                                    )}
                                 </span>
                                 <span className="text-xs text-ink-soft">
                                     Suggested · advisory only
@@ -1168,10 +1301,7 @@ export function GptRecommendationsSurface({
                             </h2>
                             <p className="mt-0.5 text-xs text-ink-soft">
                                 Dispatch #{recommendationDetails.subject_id} ·{' '}
-                                {recommendationDetails.purpose.replace(
-                                    '_',
-                                    ' ',
-                                )}
+                                {sentenceCase(recommendationDetails.purpose)}
                             </p>
                         </div>
                         <Button
@@ -1204,12 +1334,19 @@ export function GptRecommendationsSurface({
                                     ` · valid until ${formatDateTime(recommendationDetails.expires_at)}`}
                             </p>
                         </div>
-                        {recommendationDetails.response_summary && (
-                            <p className="text-sm leading-relaxed text-ink">
-                                {recommendationDetails.response_summary}
-                            </p>
-                        )}
-                        <RecommendationDetails rec={recommendationDetails} />
+                        {!isProposalContentHidden(
+                            recommendationDetails,
+                            clockNow,
+                        ) &&
+                            recommendationDetails.response_summary && (
+                                <p className="text-sm leading-relaxed text-ink">
+                                    {recommendationDetails.response_summary}
+                                </p>
+                            )}
+                        <RecommendationDetails
+                            rec={recommendationDetails}
+                            now={clockNow}
+                        />
                     </div>
                     <footer className="flex justify-end border-t border-line bg-surface px-5 py-3 shadow-(--shadow-up-2)">
                         <Button
@@ -1256,23 +1393,35 @@ export function GptRecommendationsSurface({
 
 function PendingRecommendationCard({
     rec,
+    now,
     capabilities,
     onAccept,
     onReject,
 }: {
     rec: GptRecommendationViewModel;
+    now: number;
     capabilities: WorkspaceCapabilities;
     onAccept: () => void;
     onReject: () => void;
 }) {
     const { auth } = usePage<{ auth?: Auth }>().props;
+    const [expiredByCountdown, setExpiredByCountdown] = useState(false);
     const isAdmin =
         auth?.role === 'system_administrator' ||
         auth?.role === 'admin' ||
         auth?.prototype_role === 'system_administrator';
-    const hasProposedResources =
-        (rec.proposed_personnel?.length ?? 0) > 0 ||
-        (rec.proposed_assets?.length ?? 0) > 0;
+    const hiddenByState =
+        expiredByCountdown || isProposalContentHidden(rec, now);
+    const hasProposedResources = recommendationHasProposedResources(rec);
+    const conflicts = normalizeConflicts(rec.conflicts);
+    const eligibilityCheckedDate = rec.eligibility_checked_at
+        ? new Date(rec.eligibility_checked_at)
+        : null;
+    const validEligibilityCheckedDate =
+        eligibilityCheckedDate !== null &&
+        !Number.isNaN(eligibilityCheckedDate.getTime())
+            ? eligibilityCheckedDate
+            : null;
 
     if (rec.purpose === 'dispatch_blocker_resolution') {
         return (
@@ -1304,7 +1453,7 @@ function PendingRecommendationCard({
                 <div>
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
-                            {rec.purpose.replace('_', ' ').toUpperCase()}
+                            {sentenceCase(rec.purpose)}
                         </span>
                         <span className="text-xs text-ink-soft">
                             Suggested · advisory only
@@ -1316,7 +1465,7 @@ function PendingRecommendationCard({
                         )}
                     </div>
                     <h4 className="mt-1 text-sm font-bold text-ink">
-                        Advisory Proposal #{rec.id} · Dispatch #{rec.subject_id}
+                        Advisory proposal #{rec.id} · Dispatch #{rec.subject_id}
                     </h4>
                 </div>
 
@@ -1324,137 +1473,182 @@ function PendingRecommendationCard({
                 <Gpt15MinCountdown
                     expiresAt={rec.expires_at}
                     expiresInSeconds={rec.expires_in_seconds}
+                    onExpire={() => setExpiredByCountdown(true)}
                 />
             </div>
 
-            {/* Prompt context summary */}
-            {rec.prompt_summary && (
-                <div className="rounded-lg bg-surface-subtle p-2.5 text-xs text-ink-soft">
-                    <span className="font-semibold text-ink">
-                        Prompt Context:
-                    </span>{' '}
-                    {rec.prompt_summary}
-                </div>
-            )}
-
-            {/* Explainability & Assumptions Details */}
-            <RecommendationDetails rec={rec} />
-
-            {/* Proposed Resource Plan */}
-            <div className="space-y-2 text-xs">
-                <h5 className="font-semibold text-ink">
-                    Proposed Resource Plan:
-                </h5>
-
-                {!hasProposedResources && (
-                    <p className="rounded-lg border border-dashed border-line bg-surface p-2.5 text-ink-soft">
-                        No crew or equipment was proposed.
-                    </p>
-                )}
-
-                {rec.proposed_personnel &&
-                    rec.proposed_personnel.length > 0 && (
-                        <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
-                            <div className="flex items-center gap-1.5 font-semibold text-ink">
-                                <User
-                                    className="h-3.5 w-3.5 text-ink-soft"
-                                    aria-hidden="true"
-                                />
-                                <span>
-                                    Personnel ({rec.proposed_personnel.length}):
-                                </span>
-                            </div>
-                            <ul className="grid gap-1 pl-4 sm:grid-cols-2">
-                                {rec.proposed_personnel.map((p, idx) => (
-                                    <li key={idx} className="text-ink">
-                                        <strong className="font-medium">
-                                            {p.name || `User #${p.user_id}`}
-                                        </strong>{' '}
-                                        <span className="text-ink-soft">
-                                            ({humanize(p.assignment_type)}
-                                            {p.role &&
-                                            humanize(p.role) !==
-                                                humanize(p.assignment_type)
-                                                ? ` · ${humanize(p.role)}`
-                                                : ''}
-                                            )
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+            {hiddenByState ? (
+                <p className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
+                    This proposal is no longer active. Details are hidden;
+                    request a fresh suggestion from the dispatch workspace.
+                </p>
+            ) : (
+                <>
+                    {/* Prompt context summary */}
+                    {rec.prompt_summary && (
+                        <div className="rounded-lg bg-surface-subtle p-2.5 text-xs text-ink-soft">
+                            <span className="font-semibold text-ink">
+                                Prompt context:
+                            </span>{' '}
+                            {rec.prompt_summary}
                         </div>
                     )}
 
-                {rec.proposed_assets && rec.proposed_assets.length > 0 && (
-                    <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
-                        <div className="flex items-center gap-1.5 font-semibold text-ink">
-                            <Truck
-                                className="h-3.5 w-3.5 text-ink-soft"
+                    {/* Explainability & Assumptions Details */}
+                    <RecommendationDetails rec={rec} now={now} />
+
+                    {/* Proposed Resource Plan */}
+                    <div className="space-y-2 text-xs">
+                        <h5 className="font-semibold text-ink">
+                            Proposed resource plan:
+                        </h5>
+
+                        {!hasProposedResources && (
+                            <p className="rounded-lg border border-dashed border-line bg-surface p-2.5 text-ink-soft">
+                                No crew or equipment was proposed.
+                            </p>
+                        )}
+
+                        {rec.proposed_personnel &&
+                            rec.proposed_personnel.length > 0 && (
+                                <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
+                                    <div className="flex items-center gap-1.5 font-semibold text-ink">
+                                        <User
+                                            className="h-3.5 w-3.5 text-ink-soft"
+                                            aria-hidden="true"
+                                        />
+                                        <span>
+                                            Personnel (
+                                            {rec.proposed_personnel.length}):
+                                        </span>
+                                    </div>
+                                    <ul className="grid gap-1 pl-4 sm:grid-cols-2">
+                                        {rec.proposed_personnel.map(
+                                            (p, idx) => (
+                                                <li
+                                                    key={idx}
+                                                    className="text-ink"
+                                                >
+                                                    <strong className="font-medium">
+                                                        {p.name ||
+                                                            `User #${p.user_id}`}
+                                                    </strong>{' '}
+                                                    <span className="text-ink-soft">
+                                                        (
+                                                        {humanize(
+                                                            p.assignment_type,
+                                                        )}
+                                                        {p.role &&
+                                                        humanize(p.role) !==
+                                                            humanize(
+                                                                p.assignment_type,
+                                                            )
+                                                            ? ` · ${humanize(p.role)}`
+                                                            : ''}
+                                                        )
+                                                    </span>
+                                                </li>
+                                            ),
+                                        )}
+                                    </ul>
+                                </div>
+                            )}
+
+                        {rec.proposed_assets &&
+                            rec.proposed_assets.length > 0 && (
+                                <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
+                                    <div className="flex items-center gap-1.5 font-semibold text-ink">
+                                        <Truck
+                                            className="h-3.5 w-3.5 text-ink-soft"
+                                            aria-hidden="true"
+                                        />
+                                        <span>
+                                            Assets ({rec.proposed_assets.length}
+                                            ):
+                                        </span>
+                                    </div>
+                                    <ul className="grid gap-1 pl-4 sm:grid-cols-2">
+                                        {rec.proposed_assets.map((a, idx) => {
+                                            const assetLabel = a.name
+                                                ? a.asset_code &&
+                                                  a.asset_code !== a.name
+                                                    ? `${a.asset_code} · ${a.name}`
+                                                    : a.name
+                                                : a.asset_code ||
+                                                  `Asset #${a.operational_asset_id}`;
+
+                                            return (
+                                                <li
+                                                    key={idx}
+                                                    className="text-ink"
+                                                >
+                                                    <strong className="font-medium">
+                                                        {assetLabel}
+                                                    </strong>{' '}
+                                                    <span className="text-ink-soft">
+                                                        (
+                                                        {humanize(
+                                                            a.assignment_type,
+                                                        )}
+                                                        {a.capacity
+                                                            ? ` · ${a.capacity}`
+                                                            : ''}
+                                                        )
+                                                    </span>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                </div>
+                            )}
+                    </div>
+
+                    {/* Conflict Check Results */}
+                    {conflicts.length > 0 ? (
+                        <div className="flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-soft/40 p-3 text-xs text-danger-strong">
+                            <AlertTriangle
+                                className="mt-0.5 h-4 w-4 shrink-0"
                                 aria-hidden="true"
                             />
-                            <span>Assets ({rec.proposed_assets.length}):</span>
+                            <div>
+                                <span className="font-semibold">
+                                    Conflict warnings:
+                                </span>
+                                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                                    {conflicts.map((c, i) => (
+                                        <li key={i}>
+                                            {typeof c === 'string'
+                                                ? c
+                                                : String(
+                                                      c.reason ||
+                                                          c.message ||
+                                                          JSON.stringify(c),
+                                                  )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
                         </div>
-                        <ul className="grid gap-1 pl-4 sm:grid-cols-2">
-                            {rec.proposed_assets.map((a, idx) => {
-                                const assetLabel = a.name
-                                    ? a.asset_code && a.asset_code !== a.name
-                                        ? `${a.asset_code} · ${a.name}`
-                                        : a.name
-                                    : a.asset_code ||
-                                      `Asset #${a.operational_asset_id}`;
-
-                                return (
-                                    <li key={idx} className="text-ink">
-                                        <strong className="font-medium">
-                                            {assetLabel}
-                                        </strong>{' '}
-                                        <span className="text-ink-soft">
-                                            ({humanize(a.assignment_type)}
-                                            {a.capacity
-                                                ? ` · ${a.capacity}`
-                                                : ''}
-                                            )
-                                        </span>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
-                )}
-            </div>
-
-            {/* Conflict Check Results */}
-            {rec.conflicts && rec.conflicts.length > 0 ? (
-                <div className="flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-soft/40 p-3 text-xs text-danger-strong">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <div>
-                        <span className="font-semibold">
-                            Conflict Check Warnings:
-                        </span>
-                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                            {rec.conflicts.map((c, i) => (
-                                <li key={i}>
-                                    {typeof c === 'string'
-                                        ? c
-                                        : String(
-                                              c.reason ||
-                                                  c.message ||
-                                                  JSON.stringify(c),
-                                          )}
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                </div>
-            ) : hasProposedResources ? (
-                <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft/30 px-3 py-2 text-xs text-success-strong">
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
-                    <span>
-                        No schedule overlaps or credential conflicts were found
-                        for the proposed crew and equipment.
-                    </span>
-                </div>
-            ) : null}
+                    ) : hasProposedResources && validEligibilityCheckedDate ? (
+                        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft/30 px-3 py-2 text-xs text-success-strong">
+                            <ShieldCheck
+                                className="h-4 w-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                {`Eligible when checked at ${clockTime(validEligibilityCheckedDate)}; checked again on save.`}
+                            </span>
+                        </div>
+                    ) : hasProposedResources ? (
+                        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
+                            <span>
+                                Eligibility and schedule conflicts are checked
+                                on save.
+                            </span>
+                        </div>
+                    ) : null}
+                </>
+            )}
 
             {/* Footer / Actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs">
@@ -1467,7 +1661,7 @@ function PendingRecommendationCard({
                     </span>
                 )}
 
-                {capabilities.decide_gpt_recommendation && (
+                {capabilities.decide_gpt_recommendation && !hiddenByState && (
                     <div className="flex items-center gap-2">
                         <Button
                             size="sm"
@@ -1478,21 +1672,44 @@ function PendingRecommendationCard({
                                 className="mr-1.5 h-3.5 w-3.5 text-danger-strong"
                                 aria-hidden="true"
                             />
-                            Reject Proposal
+                            Reject proposal
                         </Button>
-                        {!isAdmin && (
-                            <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={onAccept}
-                            >
-                                <CheckCircle
-                                    className="mr-1.5 h-3.5 w-3.5 text-success-strong"
-                                    aria-hidden="true"
-                                />
-                                Accept & Apply Plan
-                            </Button>
-                        )}
+                        {!isAdmin &&
+                            (hasProposedResources ? (
+                                <Link
+                                    href={suggestionPickerUrl(
+                                        rec.subject_id,
+                                        rec,
+                                        undefined,
+                                        undefined,
+                                        '/?view=gpt-recommendations',
+                                    )}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
+                                >
+                                    <CheckCircle
+                                        className="h-3.5 w-3.5 text-success-strong"
+                                        aria-hidden="true"
+                                    />
+                                    Review &amp; apply in picker
+                                    <span className="sr-only">
+                                        {' '}
+                                        for dispatch #{rec.subject_id}
+                                    </span>
+                                </Link>
+                            ) : (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={hiddenByState}
+                                    onClick={onAccept}
+                                >
+                                    <CheckCircle
+                                        className="mr-1.5 h-3.5 w-3.5 text-success-strong"
+                                        aria-hidden="true"
+                                    />
+                                    Review advisory
+                                </Button>
+                            ))}
                     </div>
                 )}
             </div>
@@ -1502,18 +1719,31 @@ function PendingRecommendationCard({
 
 export function RecommendationDetails({
     rec,
+    now,
 }: {
     rec: GptRecommendationViewModel;
+    now?: number;
 }) {
     const { auth } = usePage<{ auth?: Auth }>().props;
+    const [mountedAt] = useState(() => Date.now());
     const isAdmin =
         auth?.role === 'system_administrator' ||
         auth?.role === 'admin' ||
         auth?.prototype_role === 'system_administrator';
+    const hideContent = isProposalContentHidden(rec, now ?? mountedAt);
 
     if (rec.purpose === 'dispatch_blocker_resolution') {
         const blocker = rec.recommendation.blocker as
             { code?: string; reasons?: string[] } | undefined;
+
+        if (hideContent) {
+            return (
+                <div className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
+                    Proposal details are hidden because this suggestion is no
+                    longer active.
+                </div>
+            );
+        }
 
         return (
             <div className="space-y-2 text-xs text-ink-soft">
@@ -1558,54 +1788,66 @@ export function RecommendationDetails({
 
     return (
         <div className="space-y-2.5 rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
-            {/* Explanation Reasons */}
-            {reasons.length > 0 && (
-                <div>
-                    <span className="font-semibold text-ink">
-                        Advisory Reasons &amp; Rationale:
-                    </span>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink">
-                        {reasons.map((r, i) => (
-                            <li key={i}>{String(r)}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
-            {/* Assumptions */}
-            {assumptions.length > 0 && (
-                <div
-                    className={cn(
-                        reasons.length > 0 && 'border-t border-line/60 pt-2',
+            {hideContent ? (
+                <p>
+                    Proposal details are hidden because this suggestion is no
+                    longer active.
+                </p>
+            ) : (
+                <>
+                    {/* Explanation Reasons */}
+                    {reasons.length > 0 && (
+                        <div>
+                            <span className="font-semibold text-ink">
+                                Advisory reasons &amp; rationale:
+                            </span>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink">
+                                {reasons.map((r, i) => (
+                                    <li key={i}>{String(r)}</li>
+                                ))}
+                            </ul>
+                        </div>
                     )}
-                >
-                    <span className="font-semibold text-ink">
-                        Operational Assumptions:
-                    </span>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-soft">
-                        {assumptions.map((a, i) => (
-                            <li key={i}>{String(a)}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
 
-            {rec.error_message && (
-                <div
-                    className="rounded border border-danger/30 bg-danger-soft p-2 text-danger-strong"
-                    role="alert"
-                >
-                    {rec.error_message}
-                </div>
-            )}
+                    {/* Assumptions */}
+                    {assumptions.length > 0 && (
+                        <div
+                            className={cn(
+                                reasons.length > 0 &&
+                                    'border-t border-line/60 pt-2',
+                            )}
+                        >
+                            <span className="font-semibold text-ink">
+                                Operational assumptions:
+                            </span>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-soft">
+                                {assumptions.map((a, i) => (
+                                    <li key={i}>{String(a)}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
 
-            {rec.response_summary && !reasons.length && (
-                <div className="border-t border-line/60 pt-2">
-                    <span className="font-semibold text-ink">
-                        Synthesis Summary:
-                    </span>{' '}
-                    <span className="text-ink">{rec.response_summary}</span>
-                </div>
+                    {rec.error_message && (
+                        <div
+                            className="rounded border border-danger/30 bg-danger-soft p-2 text-danger-strong"
+                            role="alert"
+                        >
+                            {rec.error_message}
+                        </div>
+                    )}
+
+                    {rec.response_summary && !reasons.length && (
+                        <div className="border-t border-line/60 pt-2">
+                            <span className="font-semibold text-ink">
+                                Synthesis summary:
+                            </span>{' '}
+                            <span className="text-ink">
+                                {rec.response_summary}
+                            </span>
+                        </div>
+                    )}
+                </>
             )}
 
             {/* Collapsible Telemetry & Cost Section (Admin / Developer Audit Only) */}
@@ -1614,7 +1856,7 @@ export function RecommendationDetails({
                     <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-ink-soft hover:text-ink">
                         <span className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-ink">
-                                Admin Telemetry:
+                                Admin telemetry:
                             </span>
                             <span className="font-mono">{rec.model}</span>
                             {rec.latency_ms !== null && (
@@ -1655,7 +1897,7 @@ export function RecommendationDetails({
                         </div>
                         <div>
                             <span className="font-semibold text-ink">
-                                Token Usage:
+                                Token usage:
                             </span>{' '}
                             {rec.usage
                                 ? `${rec.usage.total_tokens.toLocaleString()} tokens (${rec.usage.prompt_tokens} in / ${rec.usage.completion_tokens} out)`
@@ -1663,13 +1905,13 @@ export function RecommendationDetails({
                         </div>
                         <div>
                             <span className="font-semibold text-ink">
-                                Requested By:
+                                Requested by:
                             </span>{' '}
                             <span>{rec.requested_by.name}</span>
                         </div>
                         <div className="sm:col-span-2 lg:col-span-2">
                             <span className="font-semibold text-ink">
-                                Cost / Budget Ceiling:
+                                Cost / per-request ceiling:
                             </span>{' '}
                             <span className="font-semibold text-ink">
                                 {rec.cost_usd !== null
@@ -1690,9 +1932,11 @@ export function RecommendationDetails({
 function Gpt15MinCountdown({
     expiresAt,
     expiresInSeconds,
+    onExpire,
 }: {
     expiresAt: string | null;
     expiresInSeconds?: number;
+    onExpire?: () => void;
 }) {
     const [remainingSec, setRemainingSec] = useState<number | null>(() => {
         if (typeof expiresInSeconds === 'number') {
@@ -1713,17 +1957,31 @@ function Gpt15MinCountdown({
 
     useEffect(() => {
         if (remainingSec === null || remainingSec <= 0) {
+            if (remainingSec === 0) {
+                onExpire?.();
+            }
+
             return;
         }
 
         const interval = window.setInterval(() => {
-            setRemainingSec((prev) =>
-                prev === null ? null : Math.max(0, prev - 1),
-            );
+            setRemainingSec((prev) => {
+                if (prev === null) {
+                    return null;
+                }
+
+                const next = Math.max(0, prev - 1);
+
+                if (next === 0) {
+                    onExpire?.();
+                }
+
+                return next;
+            });
         }, 1000);
 
         return () => window.clearInterval(interval);
-    }, [remainingSec]);
+    }, [onExpire, remainingSec]);
 
     if (remainingSec === null) {
         return null;
@@ -1741,8 +1999,8 @@ function Gpt15MinCountdown({
     if (remainingSec === 0) {
         return (
             <span className="inline-flex items-center gap-1 rounded bg-danger-soft px-2 py-1 text-xs font-semibold text-danger-strong">
-                <AlertCircle className="h-3.5 w-3.5" />
-                Proposal Expired
+                <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Proposal expired
             </span>
         );
     }
@@ -1763,143 +2021,40 @@ function Gpt15MinCountdown({
     );
 }
 
-function remainingRecordedRequirements(
-    job: DispatchJobViewModel | undefined,
-    rec: GptRecommendationViewModel,
-    selectedPersonnelIds: number[],
-    selectedAssetIds: number[],
-): string[] {
-    if (!job?.resource_requirements) {
-        return [];
-    }
-
-    const counts = {
-        personnel: new Map<string, number>(),
-        assets: new Map<string, number>(),
-    };
-    const add = (kind: 'personnel' | 'assets', type: string) => {
-        counts[kind].set(type, (counts[kind].get(type) ?? 0) + 1);
-    };
-    job.personnel_assignments.forEach((assignment) =>
-        add('personnel', assignment.type),
-    );
-    job.asset_assignments.forEach((assignment) =>
-        add('assets', assignment.type),
-    );
-    const assignedPeople = new Set(
-        job.personnel_assignments.map((item) => item.user_id),
-    );
-    const assignedAssets = new Set(
-        job.asset_assignments.map((item) => item.operational_asset_id),
-    );
-    rec.proposed_personnel?.forEach((person) => {
-        if (
-            selectedPersonnelIds.includes(person.user_id) &&
-            !assignedPeople.has(person.user_id)
-        ) {
-            add('personnel', person.assignment_type);
-        }
-    });
-    rec.proposed_assets?.forEach((asset) => {
-        if (
-            selectedAssetIds.includes(asset.operational_asset_id) &&
-            !assignedAssets.has(asset.operational_asset_id)
-        ) {
-            add('assets', asset.assignment_type);
-        }
-    });
-
-    const remaining: string[] = [];
-
-    for (const kind of ['personnel', 'assets'] as const) {
-        for (const [type, required] of Object.entries(
-            job.resource_requirements[kind],
-        )) {
-            const missing = required - (counts[kind].get(type) ?? 0);
-
-            if (missing > 0) {
-                const resource = humanize(type);
-                remaining.push(
-                    `${missing} ${resource}${missing === 1 ? '' : 's'}`,
-                );
-            }
-        }
-    }
-
-    return remaining;
-}
-
 export function AcceptGptModal({
     rec,
     job,
-    manualAssignmentUrl,
     onClose,
     returnFocusTo,
-    initialPersonnelIds,
-    initialAssetIds,
     focusCancel = false,
 }: {
     rec: GptRecommendationViewModel;
     job?: DispatchJobViewModel;
-    manualAssignmentUrl?: string;
     onClose: () => void;
     returnFocusTo?: HTMLElement | null;
-    initialPersonnelIds?: number[];
-    initialAssetIds?: number[];
     focusCancel?: boolean;
 }) {
-    const [selectedPersonnelIds, setSelectedPersonnelIds] = useState<number[]>(
-        () =>
-            initialPersonnelIds ??
-            (rec.proposed_personnel ?? []).map((p) => p.user_id),
-    );
-    const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>(
-        () =>
-            initialAssetIds ??
-            (rec.proposed_assets ?? []).map((a) => a.operational_asset_id),
-    );
     const [processing, setProcessing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const togglePersonnel = (userId: number) => {
-        setSelectedPersonnelIds((prev) =>
-            prev.includes(userId)
-                ? prev.filter((id) => id !== userId)
-                : [...prev, userId],
-        );
-    };
-
-    const toggleAsset = (assetId: number) => {
-        setSelectedAssetIds((prev) =>
-            prev.includes(assetId)
-                ? prev.filter((id) => id !== assetId)
-                : [...prev, assetId],
-        );
-    };
-
-    const hasProposedResources =
-        (rec.proposed_personnel?.length ?? 0) > 0 ||
-        (rec.proposed_assets?.length ?? 0) > 0;
-    const totalSelected = selectedPersonnelIds.length + selectedAssetIds.length;
-    const remainingRequirements = remainingRecordedRequirements(
-        job,
-        rec,
-        selectedPersonnelIds,
-        selectedAssetIds,
-    );
-    const partialPlan = remainingRequirements.length > 0;
+    const modalConflicts = normalizeConflicts(rec.conflicts);
+    const expectedVersion =
+        job?.version ??
+        (typeof rec.recommendation?.job_version === 'number'
+            ? rec.recommendation.job_version
+            : undefined);
 
     function handleSubmit(e: FormEvent) {
         e.preventDefault();
+
         setError(null);
         setProcessing(true);
 
         router.post(
             `/operations/gpt-recommendations/${rec.id}/accept`,
-            {
-                selected_personnel_ids: selectedPersonnelIds,
-                selected_asset_ids: selectedAssetIds,
-            },
+            expectedVersion !== undefined
+                ? { expected_version: expectedVersion }
+                : {},
             {
                 onSuccess: () => onClose(),
                 onError: (errors) => setError(Object.values(errors).join(' ')),
@@ -1925,39 +2080,13 @@ export function AcceptGptModal({
             title={
                 <span className="flex items-center gap-3 text-success-strong">
                     <CheckCircle className="h-6 w-6" aria-hidden="true" />
-                    {partialPlan
-                        ? 'Review partial assignment'
-                        : 'Review crew & equipment'}
+                    Acknowledge advisory
                 </span>
             }
-            description={`Review selected resources for Dispatch #${rec.subject_id}. Availability and job requirements will be checked again before saving.`}
+            description={`No crew or equipment changes were proposed for Dispatch #${rec.subject_id}. Confirming records your acknowledgement without changing assignments.`}
         >
             <div className="space-y-4">
-                {partialPlan && (
-                    <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm text-ink">
-                        <p className="font-semibold">
-                            Still required after this save
-                        </p>
-                        <ul className="mt-1 list-disc pl-5">
-                            {remainingRequirements.map((requirement) => (
-                                <li key={requirement}>{requirement}</li>
-                            ))}
-                        </ul>
-                        <p className="mt-2 text-xs text-ink-soft">
-                            Saving these resources does not make the dispatch
-                            ready to activate.
-                        </p>
-                        {manualAssignmentUrl && (
-                            <Link
-                                href={manualAssignmentUrl}
-                                className="mt-2 inline-flex min-h-11 items-center rounded-sm font-medium text-ink underline focus-visible:outline-2 focus-visible:outline-focus-ring"
-                            >
-                                Find remaining resources manually
-                            </Link>
-                        )}
-                    </div>
-                )}
-                {Boolean(rec.conflicts?.length) && (
+                {modalConflicts.length > 0 && (
                     <div className="border-warning-subtle flex items-start gap-2 rounded-lg border bg-warning-soft p-3 text-xs text-warning-strong">
                         <AlertTriangle
                             className="mt-0.5 h-4 w-4 shrink-0"
@@ -1965,10 +2094,10 @@ export function AcceptGptModal({
                         />
                         <div className="min-w-0 flex-1">
                             <p className="font-semibold">
-                                Review these constraints before confirming
+                                Review these constraints before continuing
                             </p>
                             <ul className="mt-1 list-disc space-y-1 pl-4 break-words">
-                                {rec.conflicts.map((conflict, index) => (
+                                {modalConflicts.map((conflict, index) => (
                                     <li key={index}>
                                         {typeof conflict === 'string'
                                             ? conflict
@@ -1984,119 +2113,11 @@ export function AcceptGptModal({
                     </div>
                 )}
 
-                <div className="space-y-1.5 rounded-lg border border-line bg-surface-subtle p-3 text-xs">
-                    <p className="font-semibold text-ink">Resources to apply</p>
-                    <ul className="space-y-2 pt-1 text-ink-soft">
-                        {(rec.proposed_personnel ?? []).map((person) => {
-                            const isSelected = selectedPersonnelIds.includes(
-                                person.user_id,
-                            );
-                            const displayName =
-                                person.name || `Crew member #${person.user_id}`;
-
-                            return (
-                                <li
-                                    key={`${person.user_id}-${person.assignment_type}`}
-                                >
-                                    <label
-                                        className={cn(
-                                            'flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md p-2 transition-colors',
-                                            isSelected
-                                                ? 'bg-surface'
-                                                : 'bg-transparent opacity-60',
-                                        )}
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={isSelected}
-                                            onChange={() =>
-                                                togglePersonnel(person.user_id)
-                                            }
-                                            aria-label={`Select ${displayName}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                            disabled={processing}
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <span className="font-medium text-ink">
-                                                {displayName}
-                                            </span>{' '}
-                                            · {humanize(person.assignment_type)}
-                                            {person.role &&
-                                                humanize(person.role) !==
-                                                    humanize(
-                                                        person.assignment_type,
-                                                    ) && (
-                                                    <span className="text-ink-soft">
-                                                        {' '}
-                                                        ({humanize(person.role)}
-                                                        )
-                                                    </span>
-                                                )}
-                                        </div>
-                                    </label>
-                                </li>
-                            );
-                        })}
-                        {(rec.proposed_assets ?? []).map((asset) => {
-                            const isSelected = selectedAssetIds.includes(
-                                asset.operational_asset_id,
-                            );
-                            const assetLabel = asset.name
-                                ? asset.asset_code &&
-                                  asset.asset_code !== asset.name
-                                    ? `${asset.asset_code} · ${asset.name}`
-                                    : asset.name
-                                : asset.asset_code ||
-                                  `Equipment #${asset.operational_asset_id}`;
-
-                            return (
-                                <li
-                                    key={`${asset.operational_asset_id}-${asset.assignment_type}`}
-                                >
-                                    <label
-                                        className={cn(
-                                            'flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md p-2 transition-colors',
-                                            isSelected
-                                                ? 'bg-surface'
-                                                : 'bg-transparent opacity-60',
-                                        )}
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={isSelected}
-                                            onChange={() =>
-                                                toggleAsset(
-                                                    asset.operational_asset_id,
-                                                )
-                                            }
-                                            aria-label={`Select ${assetLabel}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                            disabled={processing}
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <span className="font-medium text-ink">
-                                                {assetLabel}
-                                            </span>{' '}
-                                            · {humanize(asset.assignment_type)}
-                                            {asset.capacity && (
-                                                <span className="text-ink-soft">
-                                                    {' '}
-                                                    ({asset.capacity})
-                                                </span>
-                                            )}
-                                        </div>
-                                    </label>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                    {!rec.proposed_personnel?.length &&
-                        !rec.proposed_assets?.length && (
-                            <p className="text-ink-soft">
-                                No resource changes proposed. Confirming records
-                                your acceptance of this advisory.
-                            </p>
-                        )}
+                <div className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
+                    <p>
+                        No resource changes proposed. Confirming records your
+                        acknowledgement of this advisory.
+                    </p>
                 </div>
 
                 {error && (
@@ -2121,22 +2142,11 @@ export function AcceptGptModal({
                     <Button
                         type="submit"
                         variant="primary"
-                        disabled={
-                            processing ||
-                            (hasProposedResources && totalSelected === 0)
-                        }
+                        disabled={processing}
                     >
                         {processing
-                            ? 'Applying Assignment…'
-                            : hasProposedResources
-                              ? totalSelected === 0
-                                  ? 'Confirm & Apply Selected'
-                                  : partialPlan
-                                    ? remainingRequirements.length === 1
-                                        ? `Save ${formatResourceCount(selectedPersonnelIds.length, selectedAssetIds.length)}; ${remainingRequirements[0]} still required`
-                                        : `Save ${formatResourceCount(selectedPersonnelIds.length, selectedAssetIds.length)}; requirements remain`
-                                    : `Confirm & Apply ${formatResourceCount(selectedPersonnelIds.length, selectedAssetIds.length)}`
-                              : 'Confirm & Apply Resource Plan'}
+                            ? 'Saving acknowledgement…'
+                            : 'Acknowledge advisory'}
                     </Button>
                 </form>
             </div>
@@ -2165,8 +2175,6 @@ export function RejectGptModal({
         });
     }
 
-    void returnFocusTo;
-
     return (
         <DestructiveDialog
             open
@@ -2176,6 +2184,7 @@ export function RejectGptModal({
                     onClose();
                 }
             }}
+            returnFocusTo={returnFocusTo}
             title="Reject proposal"
             consequence={`Marks Recommendation #${rec.id} as rejected and records an audit event. No dispatch data changes.`}
             confirmLabel={form.processing ? 'Rejecting…' : 'Reject proposal'}
@@ -2191,9 +2200,9 @@ export function RejectGptModal({
                 <div>
                     <label
                         htmlFor="reject-gpt-reason"
-                        className="mb-1 block text-xs font-semibold text-ink uppercase"
+                        className="mb-1 block text-xs font-semibold text-ink"
                     >
-                        Rejection Reason (Optional)
+                        Rejection reason (optional)
                     </label>
                     <input
                         id="reject-gpt-reason"

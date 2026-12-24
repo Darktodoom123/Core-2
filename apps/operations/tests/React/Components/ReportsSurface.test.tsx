@@ -117,6 +117,7 @@ function createCapabilities(
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
         view_asset_reports: true,
+        view_fuel_summary: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -724,7 +725,9 @@ describe('Completion records workbench', () => {
 
         expect(screen.getByText('Meter below current')).toBeInTheDocument();
 
-        const filterBtn = screen.getByRole('button', { name: /Meter flagged/i });
+        const filterBtn = screen.getByRole('button', {
+            name: /Meter flagged/i,
+        });
         expect(filterBtn).toHaveAttribute('aria-pressed', 'false');
         fireEvent.click(filterBtn);
         expect(router.get).toHaveBeenCalledWith(
@@ -733,9 +736,7 @@ describe('Completion records workbench', () => {
             expect.any(Object),
         );
 
-        fireEvent.click(
-            screen.getByRole('button', { name: /Job Title 41/i }),
-        );
+        fireEvent.click(screen.getByRole('button', { name: /Job Title 41/i }));
 
         const warning = screen.getByRole('region', {
             name: 'Meter reading warning',
@@ -753,5 +754,31 @@ describe('Completion records workbench', () => {
         expect(
             screen.queryByRole('button', { name: /edit|approve|reject/i }),
         ).not.toBeInTheDocument();
+    });
+
+    it('hides Fuel summary tab and ignores ?report=fuel when view_fuel_summary is false', () => {
+        window.history.replaceState({}, '', '/?view=reports&report=fuel');
+        renderReports([], {
+            capabilities: createCapabilities({ view_fuel_summary: false }),
+        });
+
+        expect(
+            screen.queryByRole('tab', { name: /Fuel summary/i }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('tab', { name: /Job reports/i }),
+        ).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('defaults to Exports tab when ?view=exports without ?report=', () => {
+        window.history.replaceState({}, '', '/?view=exports');
+        renderReports([], {
+            capabilities: createCapabilities({ export_reports: true }),
+        });
+
+        expect(screen.getByRole('tab', { name: /Exports/i })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
     });
 });

@@ -43,6 +43,27 @@ function blockerAdvisoryReducer(
     }
 }
 
+function normalizeCoverageUrl(rawUrl: string): string {
+    try {
+        const parsed = new URL(rawUrl, 'http://dispatch.local');
+
+        if (
+            parsed.searchParams.get('view') === 'dispatch' &&
+            parsed.searchParams.get('dispatch_tab') === 'project-plans'
+        ) {
+            parsed.searchParams.set('view', 'assign');
+            parsed.searchParams.delete('dispatch_tab');
+            parsed.searchParams.set('assign_tab', 'coverage');
+
+            return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+        }
+
+        return rawUrl;
+    } catch {
+        return rawUrl;
+    }
+}
+
 export function DispatchBlockerAdvisory({
     job,
     recommendations,
@@ -135,7 +156,7 @@ export function DispatchBlockerAdvisory({
             attempts += 1;
             router.reload({ only: ['gptRecommendations'] });
 
-            if (attempts >= 25) {
+            if (attempts >= 17) {
                 window.clearInterval(timer);
                 dispatchAdvisory({ type: 'POLLING_STOPPED', pendingId });
             }
@@ -167,6 +188,31 @@ export function DispatchBlockerAdvisory({
             },
         );
     };
+    const retryPending = () => {
+        if (rec?.retry_url && capabilities.retry_gpt_recommendation) {
+            dispatchAdvisory({ type: 'REQUEST_START' });
+            router.post(
+                rec.retry_url,
+                {},
+                {
+                    preserveScroll: true,
+                    errorBag: `dispatchAdvisory${job.id}`,
+                    only: ['gptRecommendations', 'errors', 'flash'],
+                    onError: (errors) =>
+                        dispatchAdvisory({
+                            type: 'REQUEST_ERROR',
+                            message: Object.values(errors).join(' '),
+                        }),
+                    onFinish: () =>
+                        dispatchAdvisory({ type: 'REQUEST_FINISH' }),
+                },
+            );
+
+            return;
+        }
+
+        request(true);
+    };
     const manualUrl = `/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: page.url })}`;
 
     return (
@@ -188,7 +234,7 @@ export function DispatchBlockerAdvisory({
                 {rec && capabilities.view_gpt_governance && (
                     <Link
                         href={`/?view=gpt-recommendations&selected=${rec.id}`}
-                        className="inline-flex min-h-11 items-center text-xs text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        className="inline-flex min-h-11 items-center text-xs text-brand-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Advice history
                     </Link>
@@ -202,8 +248,10 @@ export function DispatchBlockerAdvisory({
                     </p>
                     {capabilities.edit_project_plan ? (
                         <Link
-                            href={job.project_coverage_url}
-                            className="font-medium text-brand-strong underline"
+                            href={normalizeCoverageUrl(
+                                job.project_coverage_url,
+                            )}
+                            className="inline-flex min-h-11 items-center font-medium text-brand-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             Fill coverage
                         </Link>
@@ -263,7 +311,7 @@ export function DispatchBlockerAdvisory({
                                     </p>
                                     <ul className="space-y-2">
                                         {rec?.blocker_options?.map((option) => {
-                                            const url = `/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ advice_id: String(rec.id), option_id: String(option.id), return_to: page.url })}`;
+                                            const url = `/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ advice_id: String(rec.id), option_id: String(option.id), return_to: page.url })}#assignment-summary`;
                                             const candidateName =
                                                 option.candidate_name ??
                                                 option.candidate_code ??
@@ -366,7 +414,7 @@ export function DispatchBlockerAdvisory({
                                                     <Link
                                                         href={url}
                                                         aria-label={`Review ${candidateName} for ${humanize(option.assignment_type)}`}
-                                                        className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                        className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs font-medium text-brand-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                     >
                                                         Review {candidateName}
                                                     </Link>
@@ -414,6 +462,20 @@ export function DispatchBlockerAdvisory({
                                 Check status
                             </Button>
                         )}
+                        {pending &&
+                            rec?.is_retryable &&
+                            (capabilities.retry_gpt_recommendation ||
+                                capabilities.request_gpt_assistance) && (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="min-h-11"
+                                    disabled={requesting}
+                                    onClick={retryPending}
+                                >
+                                    Retry check
+                                </Button>
+                            )}
                         {capabilities.request_gpt_assistance && !pending && (
                             <Button
                                 size="sm"
@@ -430,7 +492,7 @@ export function DispatchBlockerAdvisory({
                         )}
                         <Link
                             href={manualUrl}
-                            className="inline-flex min-h-11 items-center text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            className="inline-flex min-h-11 items-center text-xs font-medium text-brand-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             Review assignments manually
                         </Link>

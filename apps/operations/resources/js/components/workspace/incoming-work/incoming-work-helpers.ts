@@ -15,6 +15,7 @@ export type IncomingWorkItem = {
     detail: string;
     status: string;
     sourceId: number;
+    dispatch_jobs_count?: number;
     hasEvidence?: boolean;
     evidenceSignee?: string | null;
 };

@@ -836,4 +836,30 @@ describe('UserManagementWorkspaceSection', () => {
         ).not.toBeInTheDocument();
         expect(mockFetch).not.toHaveBeenCalled();
     });
+
+    it('reads initial user_search from the URL and resyncs tab and user_search on popstate', async () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=users&user_search=Alex+Admin',
+        );
+
+        renderSection();
+
+        await waitFor(() => {
+            expect(mockFetch).toHaveBeenCalledWith(
+                '/operations/users?search=Alex+Admin&page=1',
+                expect.objectContaining({ method: 'GET' }),
+            );
+        });
+
+        window.history.replaceState({}, '', '/?view=users&tab=credentials');
+        fireEvent(window, new PopStateEvent('popstate'));
+
+        expect(
+            await screen.findByRole('heading', {
+                name: 'Compliance Credentials',
+            }),
+        ).toBeInTheDocument();
+    });
 });

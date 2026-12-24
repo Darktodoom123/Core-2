@@ -379,4 +379,47 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
             expect.objectContaining({ preserveScroll: true }),
         );
     });
+
+    it('uses accurate copy for Cancel and Restore and opens Reopen form on reopenRequestKey', () => {
+        const { rerender } = render(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'cancelled', label: 'Cancelled' },
+                })}
+                capabilities={makeCapabilities({
+                    cancel: false,
+                    reopen: true,
+                    restore: true,
+                })}
+                reopenRequestKey={0}
+            />,
+        );
+
+        const details = document.querySelector('#administrative-actions');
+        expect(details).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Restore archived job' }),
+        );
+        expect(details).toHaveTextContent(/pre-archive status/i);
+        expect(details).not.toHaveTextContent(/as a draft/i);
+
+        rerender(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'cancelled', label: 'Cancelled' },
+                })}
+                capabilities={makeCapabilities({
+                    cancel: false,
+                    reopen: true,
+                    restore: false,
+                })}
+                reopenRequestKey={1}
+            />,
+        );
+
+        expect(details).toHaveAttribute('open');
+        expect(
+            screen.getByLabelText(/Reopen reason/i),
+        ).toBeInTheDocument();
+    });
 });

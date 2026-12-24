@@ -3,6 +3,7 @@ import {
     jobNeedsAssignment,
     sourceMatches,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { isUnreviewedAnomaly } from '@/components/workspace/fuel/fuel-helpers';
 import { parseScheduleDate } from '@/lib/date-utils';
 import { humanize } from '@/lib/formatters';
 import type {
@@ -445,7 +446,7 @@ function fuelAnomalyItem(
 ): ManagerQueueItem | null {
     const anomalies = fuelRequests.flatMap((request) =>
         (request.logs ?? [])
-            .filter((log) => log.is_anomaly)
+            .filter(isUnreviewedAnomaly)
             .map((log) => ({ log, request })),
     );
 

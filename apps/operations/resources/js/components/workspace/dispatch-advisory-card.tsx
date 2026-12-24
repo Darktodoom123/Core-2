@@ -20,6 +20,7 @@ import {
     formatResourceCount,
     humanize,
 } from '@/lib/formatters';
+import { normalizeConflicts } from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
 import type { GptRecommendationViewModel } from '@/types/workspace';
 
@@ -35,7 +36,6 @@ export interface DispatchAdvisoryCardProps {
     canRetry: boolean;
     canViewHistory?: boolean;
     error: string | null;
-    assignmentUrl?: string;
     manualAssignmentUrl?: string;
     pollingStopped?: boolean;
     onRequest: () => void;
@@ -48,6 +48,34 @@ export interface DispatchAdvisoryCardProps {
     onReject: () => void;
     details?: ReactNode;
     appliedNotice?: string | null;
+    embedded?: boolean;
+}
+
+function ExpiryCountdown({ expiresAtMs }: { expiresAtMs: number }) {
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        if (expiresAtMs <= Date.now()) {
+            return;
+        }
+
+        const timer = window.setInterval(() => {
+            const current = Date.now();
+            setNow(current);
+
+            if (current >= expiresAtMs) {
+                window.clearInterval(timer);
+            }
+        }, 1000);
+
+        return () => window.clearInterval(timer);
+    }, [expiresAtMs]);
+
+    const secondsLeft = Math.max(0, Math.ceil((expiresAtMs - now) / 1000));
+
+    return (
+        <>{` (${Math.floor(secondsLeft / 60)}m ${secondsLeft % 60}s left)`}</>
+    );
 }
 
 export function DispatchAdvisoryCard({
@@ -60,7 +88,6 @@ export function DispatchAdvisoryCard({
     canRetry,
     canViewHistory = false,
     error,
-    assignmentUrl,
     manualAssignmentUrl,
     pollingStopped = false,
     onRequest,
@@ -70,8 +97,9 @@ export function DispatchAdvisoryCard({
     onReject,
     details,
     appliedNotice,
+    embedded = false,
 }: DispatchAdvisoryCardProps) {
-    const manualUrl = manualAssignmentUrl ?? assignmentUrl;
+    const manualUrl = manualAssignmentUrl;
     const queued = rec?.status === 'draft';
     const processing = rec?.status === 'processing';
     const pending = busy || queued || processing;
@@ -153,7 +181,8 @@ export function DispatchAdvisoryCard({
     const selectedPersonnelCount = selectedPersonnelIds.length;
     const selectedAssetCount = selectedAssetIds.length;
     const totalSelected = selectedPersonnelCount + selectedAssetCount;
-    const hasConflicts = Boolean(rec?.conflicts && rec.conflicts.length > 0);
+    const conflicts = normalizeConflicts(rec?.conflicts);
+    const hasConflicts = conflicts.length > 0;
 
     useEffect(() => {
         if (!pending) {
@@ -177,36 +206,54 @@ export function DispatchAdvisoryCard({
             return;
         }
 
-        const timer = window.setInterval(() => {
-            setClockNow(Date.now());
-        }, 1000);
+        const targetMs = Date.parse(rec.expires_at);
 
-        return () => window.clearInterval(timer);
+        if (!Number.isFinite(targetMs)) {
+            return;
+        }
+
+        const remainingMs = targetMs - Date.now();
+
+        if (remainingMs <= 0) {
+            const immediate = window.setTimeout(
+                () => setClockNow(Date.now()),
+                0,
+            );
+
+            return () => window.clearTimeout(immediate);
+        }
+
+        const timer = window.setTimeout(
+            () => setClockNow(Date.now()),
+            Math.min(remainingMs + 1, 2_147_483_647),
+        );
+
+        return () => window.clearTimeout(timer);
     }, [rec?.expires_at, rec?.status]);
 
+    const isDecided =
+        rec?.status === 'accepted' ||
+        rec?.status === 'rejected' ||
+        rec?.status === 'failed';
     const isProlonged = pending && elapsedSeconds >= 25;
     const expiresAt = rec?.expires_at ? Date.parse(rec.expires_at) : null;
     const expired =
-        rec?.status !== 'accepted' &&
+        !isDecided &&
         (rec?.is_expired ||
             rec?.status === 'expired' ||
             (expiresAt !== null &&
                 Number.isFinite(expiresAt) &&
                 expiresAt <= clockNow));
-    const secondsUntilExpiry =
-        expiresAt !== null && Number.isFinite(expiresAt)
-            ? Math.max(0, Math.ceil((expiresAt - clockNow) / 1000))
-            : null;
-    const stale =
-        rec?.status !== 'accepted' &&
-        (rec?.is_stale || rec?.status === 'stale');
+    const stale = !isDecided && (rec?.is_stale || rec?.status === 'stale');
     const ready =
         rec?.status === 'pending_review' && !expired && !stale && !pending;
     const accepted = rec?.status === 'accepted';
     const personnel = rec?.proposed_personnel ?? [];
     const assets = rec?.proposed_assets ?? [];
     const hasResources = personnel.length > 0 || assets.length > 0;
-    const showResources = !pending && hasResources && !expired && !stale;
+    const hideProposalContent =
+        pending || expired || stale || rec?.status === 'rejected';
+    const showResources = !hideProposalContent && hasResources;
     const status = pending
         ? processing
             ? 'Checking resources'
@@ -258,7 +305,7 @@ export function DispatchAdvisoryCard({
                 ? 'This suggestion was confirmed. Review current assignments in the job details.'
                 : ready
                   ? hasResources
-                      ? 'Review the proposed crew and equipment before confirming.'
+                      ? 'Review the proposed crew and equipment in the assignment picker.'
                       : 'Review the advisory notes or choose resources in the assignment workspace.'
                   : automatic
                     ? 'Eligible jobs are checked automatically. Crew and equipment suggestions will appear here when ready.'
@@ -299,10 +346,22 @@ export function DispatchAdvisoryCard({
 
     return (
         <section
-            className="min-w-0 overflow-hidden rounded-xl border border-line bg-surface shadow-xs transition-colors"
+            className={cn(
+                'min-w-0 overflow-hidden transition-colors',
+                embedded
+                    ? 'border-t border-line pt-4'
+                    : 'rounded-xl border border-line bg-surface shadow-xs',
+            )}
             aria-labelledby={`dispatch-gpt-advisory-${jobId}`}
         >
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3.5">
+            <header
+                className={cn(
+                    'flex flex-wrap items-center justify-between gap-3',
+                    embedded
+                        ? 'pb-3'
+                        : 'border-b border-line bg-surface px-4 py-3.5',
+                )}
+            >
                 <div className="min-w-0">
                     <h3
                         id={`dispatch-gpt-advisory-${jobId}`}
@@ -327,7 +386,7 @@ export function DispatchAdvisoryCard({
                             </span>
                             <Link
                                 href={`/?view=gpt-recommendations&selected=${rec.id}`}
-                                className="font-medium text-ink underline decoration-brand underline-offset-2 hover:text-brand-strong"
+                                className="font-medium text-brand-link underline underline-offset-2 hover:underline"
                             >
                                 View full advisory
                             </Link>
@@ -345,11 +404,8 @@ export function DispatchAdvisoryCard({
                 </span>
             </header>
 
-            <div className="space-y-4 p-4">
+            <div className={cn('space-y-4', embedded ? 'pt-1' : 'p-4')}>
                 <div
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
                     className={cn(
                         'transition-all duration-150',
                         expired || stale
@@ -365,24 +421,45 @@ export function DispatchAdvisoryCard({
                             />
                         )}
                         <div className="min-w-0 flex-1">
-                            <h4 className="text-xs font-semibold text-ink">
-                                {title}
-                            </h4>
-                            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-                                {description}
-                            </p>
+                            <div
+                                role="status"
+                                aria-live="polite"
+                                aria-atomic="true"
+                            >
+                                <h4 className="text-xs font-semibold text-ink">
+                                    {title}
+                                </h4>
+                                <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+                                    {description}
+                                </p>
+                            </div>
                             {rec && (rec.generated_at || rec.expires_at) && (
-                                <p className="mt-2 text-[11px] text-ink-soft">
+                                <p className="mt-2 text-[11px] text-ink-soft tabular-nums">
                                     {rec.generated_at
                                         ? `Generated ${formatDateTime(rec.generated_at)}`
                                         : 'Generation time unavailable'}
                                     {rec.expires_at &&
-                                        rec.status !== 'accepted' && (
+                                        (rec.status === 'pending_review' ||
+                                            rec.status === 'expired') && (
                                             <>
                                                 {' · '}
-                                                {expired
-                                                    ? `Expired ${formatDateTime(rec.expires_at)}`
-                                                    : `Expires ${formatDateTime(rec.expires_at)} (${Math.floor((secondsUntilExpiry ?? 0) / 60)}m ${(secondsUntilExpiry ?? 0) % 60}s left)`}
+                                                {expired ? (
+                                                    `Expired ${formatDateTime(rec.expires_at)}`
+                                                ) : (
+                                                    <>
+                                                        {`Expires ${formatDateTime(rec.expires_at)}`}
+                                                        {expiresAt !== null &&
+                                                            Number.isFinite(
+                                                                expiresAt,
+                                                            ) && (
+                                                                <ExpiryCountdown
+                                                                    expiresAtMs={
+                                                                        expiresAt
+                                                                    }
+                                                                />
+                                                            )}
+                                                    </>
+                                                )}
                                             </>
                                         )}
                                 </p>
@@ -410,7 +487,7 @@ export function DispatchAdvisoryCard({
                                     {manualUrl && (
                                         <Link
                                             href={manualUrl}
-                                            className="mt-2 inline-flex min-h-11 items-center font-medium text-brand-strong underline"
+                                            className="mt-2 inline-flex min-h-11 items-center font-medium text-brand-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                         >
                                             Assign resources manually
                                         </Link>
@@ -441,8 +518,9 @@ export function DispatchAdvisoryCard({
                                     resources manually.
                                 </p>
                                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                                    {canRetry && (
+                                    {retry ? (
                                         <Button
+                                            type="button"
                                             variant="secondary"
                                             size="sm"
                                             onClick={onRetry}
@@ -459,6 +537,28 @@ export function DispatchAdvisoryCard({
                                             />
                                             Retry check
                                         </Button>
+                                    ) : (
+                                        onRefreshStatus &&
+                                        !pollingStopped && (
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={onRefreshStatus}
+                                                disabled={busy}
+                                                className="gap-1.5"
+                                            >
+                                                <RefreshCw
+                                                    className={cn(
+                                                        'h-3.5 w-3.5',
+                                                        busy &&
+                                                            'motion-safe:animate-spin',
+                                                    )}
+                                                    aria-hidden="true"
+                                                />
+                                                Check status
+                                            </Button>
+                                        )
                                     )}
                                     {manualUrl && (
                                         <Link
@@ -805,7 +905,7 @@ export function DispatchAdvisoryCard({
                             <div className="mt-2">
                                 <Link
                                     href={manualUrl}
-                                    className="inline-flex items-center gap-1 font-medium text-brand-strong hover:underline"
+                                    className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                 >
                                     Assign resources manually
                                     <ArrowUpRight
@@ -837,7 +937,7 @@ export function DispatchAdvisoryCard({
                     </div>
                 )}
 
-                {!pending && Boolean(rec?.conflicts.length) && (
+                {!hideProposalContent && conflicts.length > 0 && (
                     <div className="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-xs text-warning-strong">
                         <AlertTriangle
                             className="mt-0.5 h-4 w-4 shrink-0"
@@ -848,7 +948,7 @@ export function DispatchAdvisoryCard({
                                 Review these constraints
                             </p>
                             <ul className="mt-1 list-disc space-y-1 pl-4 break-words">
-                                {rec?.conflicts.map((conflict, index) => (
+                                {conflicts.map((conflict, index) => (
                                     <li key={index}>
                                         {typeof conflict === 'string'
                                             ? conflict
@@ -864,40 +964,32 @@ export function DispatchAdvisoryCard({
                     </div>
                 )}
 
-                {!pending && rec && (rec.response_summary || details) && (
-                    <details className="group text-xs">
-                        <summary className="cursor-pointer rounded py-2 font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
-                            Why this suggestion?
-                        </summary>
-                        <div className="space-y-3 pt-1 leading-relaxed break-words text-ink-soft">
-                            <p>
-                                AI-generated explanation. Verify site, lifting,
-                                and safety requirements before assigning.
-                            </p>
-                            {rec.response_summary && (
-                                <p>{rec.response_summary}</p>
-                            )}
-                            {details}
-                        </div>
-                    </details>
-                )}
+                {!hideProposalContent &&
+                    rec &&
+                    (rec.response_summary || details) && (
+                        <details className="group text-xs">
+                            <summary className="cursor-pointer rounded py-2 font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
+                                Why this suggestion?
+                            </summary>
+                            <div className="space-y-3 pt-1 leading-relaxed break-words text-ink-soft">
+                                <p>
+                                    AI-generated explanation. Verify site,
+                                    lifting, and safety requirements before
+                                    assigning.
+                                </p>
+                                {rec.response_summary && (
+                                    <p>{rec.response_summary}</p>
+                                )}
+                                {details}
+                            </div>
+                        </details>
+                    )}
 
                 {ready && canReview && (
                     <div className="space-y-2 pt-1">
-                        {assignmentUrl ? (
-                            <Link
-                                href={assignmentUrl}
-                                className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-3 py-2 text-center text-sm font-semibold text-ink shadow-xs transition-all duration-150 hover:bg-brand-strong hover:text-white active:scale-[0.98] dark:text-brand-contrast dark:hover:text-brand-contrast"
-                            >
-                                Review in assignment workspace{' '}
-                                <ArrowUpRight
-                                    className="h-4 w-4 shrink-0"
-                                    aria-hidden="true"
-                                />
-                            </Link>
-                        ) : !hasResources ? (
+                        {!hasResources ? (
                             <Button
-                                variant="primary"
+                                variant={embedded ? 'secondary' : 'primary'}
                                 className="w-full whitespace-normal shadow-xs transition-transform duration-150 ease-out active:scale-[0.98]"
                                 onClick={() =>
                                     onReview(
@@ -910,7 +1002,7 @@ export function DispatchAdvisoryCard({
                             </Button>
                         ) : hasConflicts ? (
                             <Button
-                                variant="primary"
+                                variant={embedded ? 'secondary' : 'primary'}
                                 className="w-full whitespace-normal shadow-xs transition-transform duration-150 ease-out active:scale-[0.98]"
                                 onClick={() =>
                                     onReview(
@@ -922,37 +1014,21 @@ export function DispatchAdvisoryCard({
                                 Review suggested assignments
                             </Button>
                         ) : (
-                            <>
-                                <Button
-                                    variant="primary"
-                                    className="w-full whitespace-normal shadow-xs transition-transform duration-150 ease-out active:scale-[0.98]"
-                                    disabled={totalSelected === 0 || busy}
-                                    onClick={() => {
-                                        onReview(
-                                            selectedPersonnelIds,
-                                            selectedAssetIds,
-                                        );
-                                    }}
-                                >
-                                    {totalSelected === 0
-                                        ? 'Review & apply selected'
-                                        : `Review & apply ${formatResourceCount(selectedPersonnelCount, selectedAssetCount)}`}
-                                </Button>
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    className="w-full shadow-2xs transition-transform duration-150 ease-out active:scale-[0.98]"
-                                    disabled={busy}
-                                    onClick={() =>
-                                        onReview(
-                                            selectedPersonnelIds,
-                                            selectedAssetIds,
-                                        )
-                                    }
-                                >
-                                    Review details
-                                </Button>
-                            </>
+                            <Button
+                                variant={embedded ? 'secondary' : 'primary'}
+                                className="w-full whitespace-normal shadow-xs transition-transform duration-150 ease-out active:scale-[0.98]"
+                                disabled={totalSelected === 0 || busy}
+                                onClick={() => {
+                                    onReview(
+                                        selectedPersonnelIds,
+                                        selectedAssetIds,
+                                    );
+                                }}
+                            >
+                                {totalSelected === 0
+                                    ? 'Review & apply selected'
+                                    : `Review & apply ${formatResourceCount(selectedPersonnelCount, selectedAssetCount)}`}
+                            </Button>
                         )}
                         <Button
                             variant="quiet"
@@ -1021,7 +1097,7 @@ export function DispatchAdvisoryCard({
                         <div>
                             <Link
                                 href={manualUrl}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-brand-strong hover:underline"
+                                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
                                 Assign resources manually
                                 <ArrowUpRight

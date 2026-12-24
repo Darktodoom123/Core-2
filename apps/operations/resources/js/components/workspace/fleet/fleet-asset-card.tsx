@@ -166,6 +166,11 @@ export function FleetAssetCard({
                         {asset.blocking_work_orders_count} blocking work order
                         {asset.blocking_work_orders_count > 1 ? 's' : ''}
                     </div>
+                ) : dispatchabilityState ===
+                  'preventive_maintenance_overdue' ? (
+                    <div className="text-xs font-medium text-warning-strong">
+                        Preventive maintenance overdue
+                    </div>
                 ) : dispatchabilityState === 'inspection_required' ? (
                     <div className="text-xs font-medium text-warning-strong">
                         Inspection required before dispatch

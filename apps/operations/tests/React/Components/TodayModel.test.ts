@@ -240,6 +240,57 @@ describe('manager Do now', () => {
         ).toEqual([]);
     });
 
+    it('excludes AI suggestions expired by expires_at clock or stale against today job version', () => {
+        expect(
+            buildManagerDoNow(
+                input({
+                    gptRecommendations: [
+                        {
+                            ...ai,
+                            is_expired: false,
+                            expires_at: at(13, 13), // 13:00 < now (14:00)
+                        },
+                    ],
+                }),
+                now,
+            ),
+        ).toEqual([]);
+
+        expect(
+            buildManagerDoNow(
+                input({
+                    todayJobs: [job(2, { version: 3 })],
+                    gptRecommendations: [
+                        {
+                            ...ai,
+                            is_expired: false,
+                            expires_at: at(13, 15),
+                            recommendation: { job_version: 2 },
+                        },
+                    ],
+                }),
+                now,
+            ).filter((item) => item.icon === 'ai'),
+        ).toEqual([]);
+
+        expect(
+            buildManagerDoNow(
+                input({
+                    todayJobs: [job(2, { version: 3 })],
+                    gptRecommendations: [
+                        {
+                            ...ai,
+                            is_expired: false,
+                            expires_at: at(13, 15),
+                            recommendation: {},
+                        },
+                    ],
+                }),
+                now,
+            ).filter((item) => item.icon === 'ai'),
+        ).toEqual([]);
+    });
+
     it('names a dispatch that already started yesterday as started', () => {
         const [item] = buildManagerDoNow(
             input({
@@ -434,5 +485,69 @@ describe('handledTodayTarget', () => {
             params: { fuel_request: '7' },
         });
         expect(handledTodayTarget(fuelItem, ['overview'])).toBeNull();
+
+        const approvalItem: HandledTodayItemViewModel = {
+            id: 3,
+            action: 'approval.decided',
+            label: 'Reassignment approval decided',
+            subject_type: 'App\\Modules\\Dispatch\\Models\\ApprovalRequest',
+            subject_id: 19,
+            summary: 'DSP-19 · Approved',
+            occurred_at: '2026-11-19T08:10:00Z',
+        };
+        expect(
+            handledTodayTarget(approvalItem, ['overview', 'approvals']),
+        ).toEqual({
+            kind: 'section',
+            section: 'approvals',
+        });
+        expect(handledTodayTarget(approvalItem, ['overview'])).toBeNull();
+    });
+
+    it('routes actionable Review approval items to the approvals section when permitted', () => {
+        const items = buildManagerDoNow(
+            input({
+                availableSections: ['overview', 'dispatch', 'approvals'],
+                approvals: [
+                    {
+                        id: 501,
+                        kind: 'reassignment_override',
+                        status: { value: 'pending', label: 'Pending' },
+                        subject: {
+                            id: 42,
+                            reference: 'DSP-42',
+                            title: 'Tower lift',
+                            site: 'Berth 2',
+                            site_notes: null,
+                            scheduled_start: at(13, 15),
+                            scheduled_end: at(13, 18),
+                            priority: { value: 'routine', label: 'Routine' },
+                            status: {
+                                value: 'dispatched',
+                                label: 'Dispatched',
+                            },
+                            version: 1,
+                        },
+                        requester: { id: 2, name: 'Dispatcher' },
+                        requested_changes: {
+                            personnel: [],
+                            assets: [],
+                            ended_personnel: [],
+                            ended_assets: [],
+                        },
+                        can_decide: true,
+                        decision_blocker: null,
+                        created_at: at(13, 12),
+                    },
+                ],
+            }),
+            now,
+        );
+
+        expect(items[0]?.action).toEqual({
+            kind: 'section',
+            label: 'Review approval',
+            section: 'approvals',
+        });
     });
 });

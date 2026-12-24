@@ -14,6 +14,7 @@ import {
     burnRateVariancePercent,
     formatDisplayBurnRate,
     formatLitres,
+    isUnreviewedAnomaly,
     meterReading,
     receiptState,
 } from './fuel-helpers';
@@ -78,10 +79,10 @@ export function FuelLogTable({
 }: RecordTableProps) {
     const panelOpen = selectedId !== null;
     const attentionRecords = records.filter(
-        ({ log }) => log.requires_receipt_review || log.is_anomaly,
+        ({ log }) => log.requires_receipt_review || isUnreviewedAnomaly(log),
     );
     const normalRecords = records.filter(
-        ({ log }) => !log.requires_receipt_review && !log.is_anomaly,
+        ({ log }) => !log.requires_receipt_review && !isUnreviewedAnomaly(log),
     );
     const orderedRecords = [...attentionRecords, ...normalRecords];
 
@@ -108,9 +109,9 @@ export function FuelLogTable({
                         record.request.fuel_source?.value,
                     );
                     const selected = record.request.id === selectedId;
+                    const unreviewedAnomaly = isUnreviewedAnomaly(record.log);
                     const needsAttention = Boolean(
-                        record.log.requires_receipt_review ||
-                        record.log.is_anomaly,
+                        record.log.requires_receipt_review || unreviewedAnomaly,
                     );
 
                     return (
@@ -121,7 +122,7 @@ export function FuelLogTable({
                                 'cursor-pointer align-top',
                                 needsAttention &&
                                     !selected &&
-                                    (record.log.is_anomaly
+                                    (unreviewedAnomaly
                                         ? 'bg-danger-soft/20'
                                         : 'bg-warning-soft/25'),
                             )}
@@ -177,7 +178,9 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
     const evaluated = records.filter(
         ({ log }) => formatDisplayBurnRate(log) !== null,
     ).length;
-    const anomalies = records.filter(({ log }) => log.is_anomaly).length;
+    const anomalies = records.filter(({ log }) =>
+        isUnreviewedAnomaly(log),
+    ).length;
     const unevaluated = records.length - evaluated;
 
     if (anomalies > 0) {
@@ -302,7 +305,7 @@ export function FuelConsumptionTable({
                                 label="Qty vs requested"
                                 className={cn(
                                     'text-sm tabular-nums',
-                                    log.is_anomaly
+                                    isUnreviewedAnomaly(log)
                                         ? 'font-medium text-danger'
                                         : 'text-ink',
                                 )}
@@ -311,7 +314,11 @@ export function FuelConsumptionTable({
                                 Number.isFinite(variancePct)
                                     ? `${variancePct > 0 ? '+' : ''}${variancePct.toFixed(1)}% vs requested`
                                     : 'Not evaluated'}
-                                {log.is_anomaly && ' · Flagged'}
+                                {isUnreviewedAnomaly(log)
+                                    ? ' · Flagged'
+                                    : log.is_anomaly && log.anomaly_reviewed_at
+                                      ? ' · Reviewed'
+                                      : ''}
                             </TableCell>
                         </TableRow>
                     );
@@ -532,6 +539,7 @@ export function WeeklyFuelSummaryPanel({
                             const variance = burnRateVariancePercent(
                                 asset.average_burn_rate,
                                 asset.baseline_burn_rate,
+                                asset.burn_rate_unit,
                             );
                             const unitSuffix = asset.burn_rate_unit
                                 ? ` ${asset.burn_rate_unit}`
