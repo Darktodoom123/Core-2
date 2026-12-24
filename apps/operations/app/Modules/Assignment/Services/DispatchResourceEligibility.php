@@ -362,6 +362,7 @@ final class DispatchResourceEligibility
         }
 
         $conflicts = $this->scheduleConflicts($assignments, $job);
+        $rentalConflicts = [];
 
         foreach ($rentalAssignments as $rentalAssignment) {
             $reservation = $rentalAssignment->reservation;
@@ -382,7 +383,7 @@ final class DispatchResourceEligibility
                 continue;
             }
 
-            $conflicts['rental:'.$reservation->id] = [
+            $rentalConflicts['rental:'.$reservation->id] = [
                 'id' => (int) $reservation->getKey(),
                 'source' => 'rental',
                 'reference' => (string) $reservation->reference,
@@ -391,7 +392,7 @@ final class DispatchResourceEligibility
             ];
         }
 
-        return array_values($conflicts);
+        return [...array_values($conflicts), ...array_values($rentalConflicts)];
     }
 
     /**

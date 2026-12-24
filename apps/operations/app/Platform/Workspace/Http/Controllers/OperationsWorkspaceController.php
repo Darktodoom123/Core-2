@@ -882,8 +882,9 @@ final class OperationsWorkspaceController extends Controller
             $assignment = $activeAssignments->get($asset->id);
             $latestDto = $latestByAsset->get($asset->id);
 
-            $jobModel = $assignment !== null ? $assignment->job : null;
-            if ($jobModel === null && $latestDto?->dispatchJobId !== null) {
+            // A soft-deleted job leaves the relation null despite its non-null PHPDoc type.
+            $jobModel = $assignment?->getRelationValue('job');
+            if (! $jobModel instanceof DispatchJob && $latestDto?->dispatchJobId !== null) {
                 $jobModel = $telemetryJobs->get($latestDto->dispatchJobId);
             }
 
@@ -911,7 +912,7 @@ final class OperationsWorkspaceController extends Controller
                 'location' => $asset->location,
             ];
 
-            $jobPayload = $isAssigned && $jobModel !== null ? [
+            $jobPayload = $isAssigned && $jobModel instanceof DispatchJob ? [
                 'id' => (int) $jobModel->id,
                 'reference' => $jobModel->reference,
                 'title' => $jobModel->title,

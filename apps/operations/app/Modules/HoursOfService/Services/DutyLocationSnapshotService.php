@@ -43,7 +43,7 @@ final class DutyLocationSnapshotService
             ]);
         }
 
-        if (! $hasLatitude && ! $hasLongitude) {
+        if (! $hasLatitude) {
             if ($observedAt !== null || $accuracyMetres !== null) {
                 throw ValidationException::withMessages([
                     'location_observed_at' => 'A location observation timestamp and accuracy require coordinates.',
