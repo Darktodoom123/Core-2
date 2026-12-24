@@ -704,4 +704,72 @@ describe('F34 ActivateConfirmDialog and F34b ActivationBlockedBanner', () => {
             option_id: undefined,
         });
     });
+
+    it('keeps the assignment form mounted while deferred candidates load so Save assignment submits prefilled AI suggestions', () => {
+        const op21: PersonnelCandidateViewModel = {
+            id: 21,
+            name: 'Carlo Operator',
+            assignment_type: 'crane_operator',
+            assignment_label: 'Crane operator',
+            already_assigned: false,
+            eligible: true,
+            reasons: [],
+            account_status: { value: 'active', label: 'Active' },
+            availability: { value: 'available', label: 'Available' },
+            credential: {
+                kind: 'operator_certification',
+                status: 'valid',
+                label: 'Valid',
+                expires_at: null,
+            },
+            schedule_conflicts: [],
+        };
+
+        render(
+            <DispatchDetail
+                job={sampleJob({ id: 10, version: 4 })}
+                personnel_candidates={undefined}
+                asset_candidates={undefined}
+                activation={{ ready: false, blockers: ['Assign crew'] }}
+                execution={null}
+                suggestion_prefill={{
+                    advice_id: 99,
+                    expected_version: 4,
+                    personnel: [op21],
+                    assets: [],
+                }}
+                capabilities={{
+                    assign_resources: true,
+                    reassign_resources: false,
+                    view_assignment_candidates: true,
+                    activate: false,
+                    cancel: false,
+                    reopen: false,
+                    archive: false,
+                    restore: false,
+                    request_gpt_assistance: true,
+                    decide_gpt_recommendation: true,
+                    retry_gpt_recommendation: true,
+                }}
+            />,
+        );
+
+        const summary = screen.getByRole('region', {
+            name: 'Assignment summary',
+        });
+        const saveButton = within(summary).getByRole('button', {
+            name: 'Save assignment',
+        });
+        expect(saveButton).toBeEnabled();
+
+        const formId = saveButton.getAttribute('form');
+        expect(formId).toBeTruthy();
+        const formEl = document.getElementById(formId!);
+        expect(formEl).toBeInstanceOf(HTMLFormElement);
+
+        const onSubmitSpy = vi.fn();
+        formEl?.addEventListener('submit', onSubmitSpy);
+        fireEvent.click(saveButton);
+        expect(onSubmitSpy).toHaveBeenCalledTimes(1);
+    });
 });

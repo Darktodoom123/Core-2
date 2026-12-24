@@ -455,4 +455,41 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
             mockEchoInstance = null;
         }
     });
+
+    it('posts mark-all-as-read even if the header button is clicked before the lazy notifications surface registers its listener', () => {
+        mockPageUrl = '/?view=notifications';
+        window.history.replaceState({}, '', mockPageUrl);
+        vi.mocked(router.post).mockReset();
+
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    initial_section: 'notifications',
+                    notifications: [],
+                    notifications_total: 3,
+                    notifications_has_more: false,
+                    badges: {
+                        jobs: 0,
+                        pending_approvals: 0,
+                        unread_notifications: 3,
+                        blocking_assets: 0,
+                    },
+                })}
+            />,
+        );
+
+        const markAllButton = screen.getByRole('button', {
+            name: 'Mark all as read',
+        });
+        fireEvent.click(markAllButton);
+
+        expect(router.post).toHaveBeenCalledWith(
+            '/operations/notifications/read-all',
+            {},
+            expect.objectContaining({
+                preserveScroll: true,
+                preserveState: true,
+            }),
+        );
+    });
 });

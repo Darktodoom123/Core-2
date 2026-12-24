@@ -1352,17 +1352,30 @@ export default function Workspace(props: WorkspacePageProps) {
                             },
                         }
                       : availableSection === 'notifications' &&
+                          sectionReady &&
                           unreadNotificationCount > 0
                         ? {
                               id: 'notifications-mark-all-trigger',
                               label: 'Mark all as read',
                               variant: 'secondary' as const,
                               onClick: () => {
-                                  window.dispatchEvent(
-                                      new CustomEvent(
-                                          'core2:notifications-mark-all',
-                                      ),
+                                  const event = new CustomEvent(
+                                      'core2:notifications-mark-all',
+                                      { cancelable: true },
                                   );
+
+                                  window.dispatchEvent(event);
+
+                                  if (!event.defaultPrevented) {
+                                      router.post(
+                                          '/operations/notifications/read-all',
+                                          {},
+                                          {
+                                              preserveScroll: true,
+                                              preserveState: true,
+                                          },
+                                      );
+                                  }
                               },
                           }
                         : availableSection === 'reports' &&

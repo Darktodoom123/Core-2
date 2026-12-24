@@ -272,7 +272,10 @@ export function NotificationsSurface({
 
     // The header's "Mark all as read" (v3 M13) asks the surface to act.
     useEffect(() => {
-        const handler = () => markAllAsRead();
+        const handler = (event: Event) => {
+            event.preventDefault();
+            markAllAsRead();
+        };
         window.addEventListener('core2:notifications-mark-all', handler);
 
         return () =>

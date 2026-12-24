@@ -35,7 +35,7 @@ async function requestFreshDispatchRecommendation(
         .first();
     await expect(recommendation).toBeVisible();
     await expect(
-        recommendation.getByRole('button', { name: 'Reject Proposal' }),
+        recommendation.getByRole('button', { name: 'Reject proposal' }),
     ).toBeVisible();
 
     return recommendation;
@@ -321,14 +321,14 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await page.goto('/?view=gpt-recommendations');
         await expect(
             page.getByRole('heading', {
-                name: 'GPT AI Advisory & Resource Recommendations',
+                name: 'AI advice & governance',
             }),
         ).toBeVisible();
         await expect(
             page.getByText('GPT generation failed. Please retry.'),
         ).toBeVisible();
         await expect(
-            page.getByText('stale', { exact: true }).first(),
+            page.getByText('Stale', { exact: true }).first(),
         ).toBeVisible();
 
         const stalePendingCard = page.getByTestId(
@@ -361,7 +361,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                 response.request().method() === 'POST',
         );
         await freshRejectCard
-            .getByRole('button', { name: 'Reject Proposal' })
+            .getByRole('button', { name: 'Reject proposal' })
             .click();
         const rejectDialog = page.getByRole('dialog', {
             name: 'Reject proposal',
@@ -397,7 +397,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             .click();
         await (await retryResponse).finished();
         await expect(
-            page.getByText('Recommendation Decision History'),
+            page.getByText('Recommendation decision history'),
         ).toBeVisible();
         const retriedRecommendation = page
             .locator('[data-testid^="gpt-recommendation-card-"]')

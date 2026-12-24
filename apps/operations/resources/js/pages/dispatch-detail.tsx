@@ -1667,11 +1667,6 @@ export default function DispatchDetail({
                                             You can view this dispatch but not
                                             choose its crew or equipment.
                                         </p>
-                                    ) : !candidatesReady ? (
-                                        <CandidateDeferredState
-                                            error={candidateError}
-                                            onRetry={reloadCandidates}
-                                        />
                                     ) : (
                                         <form
                                             id={ASSIGNMENT_FORM_ID}
@@ -1680,79 +1675,98 @@ export default function DispatchDetail({
                                             noValidate
                                             aria-busy={form.processing}
                                         >
-                                            {candidatesStale && (
-                                                <div
-                                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-strong"
-                                                    role="alert"
-                                                >
-                                                    <span>
-                                                        Availability was checked
-                                                        for version{' '}
-                                                        {evaluatedVersion}; this
-                                                        dispatch is now version{' '}
-                                                        {job.version}.
-                                                    </span>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="secondary"
-                                                        onClick={
-                                                            reloadCandidates
-                                                        }
-                                                    >
-                                                        Refresh
-                                                    </Button>
-                                                </div>
+                                            {!candidatesReady ? (
+                                                <CandidateDeferredState
+                                                    error={candidateError}
+                                                    onRetry={reloadCandidates}
+                                                />
+                                            ) : (
+                                                <>
+                                                    {candidatesStale && (
+                                                        <div
+                                                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-strong"
+                                                            role="alert"
+                                                        >
+                                                            <span>
+                                                                Availability was
+                                                                checked for
+                                                                version{' '}
+                                                                {
+                                                                    evaluatedVersion
+                                                                }
+                                                                ; this dispatch
+                                                                is now version{' '}
+                                                                {job.version}.
+                                                            </span>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="secondary"
+                                                                onClick={
+                                                                    reloadCandidates
+                                                                }
+                                                            >
+                                                                Refresh
+                                                            </Button>
+                                                        </div>
+                                                    )}
+                                                    <SectionCard id="crew-candidates">
+                                                        <SectionCardHeader
+                                                            title="People"
+                                                            description={`This job needs ${describeNeeds(job, 'personnel')}`}
+                                                        />
+                                                        <PersonnelCandidates
+                                                            candidates={
+                                                                personnelCandidates
+                                                            }
+                                                            onCandidatesSeen={
+                                                                rememberPersonnelCandidates
+                                                            }
+                                                            selectedIds={form.data.personnel.map(
+                                                                (assignment) =>
+                                                                    assignment.user_id,
+                                                            )}
+                                                            canAssign={
+                                                                capabilities.assign_resources
+                                                            }
+                                                            onToggle={
+                                                                togglePersonnel
+                                                            }
+                                                            page={personnelPage}
+                                                        />
+                                                    </SectionCard>
+                                                    <SectionCard id="equipment-candidates">
+                                                        <SectionCardHeader
+                                                            title="Equipment"
+                                                            description={`This job needs ${describeNeeds(job, 'assets')}`}
+                                                        />
+                                                        <AssetCandidates
+                                                            candidates={
+                                                                assetCandidates
+                                                            }
+                                                            onCandidatesSeen={
+                                                                rememberAssetCandidates
+                                                            }
+                                                            selectedIds={form.data.assets.map(
+                                                                (assignment) =>
+                                                                    assignment.operational_asset_id,
+                                                            )}
+                                                            canAssign={
+                                                                capabilities.assign_resources
+                                                            }
+                                                            onToggle={
+                                                                toggleAsset
+                                                            }
+                                                            assetCatalogAccess={{
+                                                                fleet: canViewFleetAssets,
+                                                                equipment:
+                                                                    canViewEquipmentAssets,
+                                                            }}
+                                                            page={assetPage}
+                                                        />
+                                                    </SectionCard>
+                                                </>
                                             )}
-                                            <SectionCard id="crew-candidates">
-                                                <SectionCardHeader
-                                                    title="People"
-                                                    description={`This job needs ${describeNeeds(job, 'personnel')}`}
-                                                />
-                                                <PersonnelCandidates
-                                                    candidates={
-                                                        personnelCandidates
-                                                    }
-                                                    onCandidatesSeen={
-                                                        rememberPersonnelCandidates
-                                                    }
-                                                    selectedIds={form.data.personnel.map(
-                                                        (assignment) =>
-                                                            assignment.user_id,
-                                                    )}
-                                                    canAssign={
-                                                        capabilities.assign_resources
-                                                    }
-                                                    onToggle={togglePersonnel}
-                                                    page={personnelPage}
-                                                />
-                                            </SectionCard>
-                                            <SectionCard id="equipment-candidates">
-                                                <SectionCardHeader
-                                                    title="Equipment"
-                                                    description={`This job needs ${describeNeeds(job, 'assets')}`}
-                                                />
-                                                <AssetCandidates
-                                                    candidates={assetCandidates}
-                                                    onCandidatesSeen={
-                                                        rememberAssetCandidates
-                                                    }
-                                                    selectedIds={form.data.assets.map(
-                                                        (assignment) =>
-                                                            assignment.operational_asset_id,
-                                                    )}
-                                                    canAssign={
-                                                        capabilities.assign_resources
-                                                    }
-                                                    onToggle={toggleAsset}
-                                                    assetCatalogAccess={{
-                                                        fleet: canViewFleetAssets,
-                                                        equipment:
-                                                            canViewEquipmentAssets,
-                                                    }}
-                                                    page={assetPage}
-                                                />
-                                            </SectionCard>
                                         </form>
                                     )}
 
