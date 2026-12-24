@@ -34,6 +34,21 @@ tmp
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
+infra/hostforge/
+scratch/
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.dump
+**/*.sqlite
+**/*.sqlite-journal
+**/*.bak
 
 # Nested service contexts must never send runtime credentials, dependencies,
 # persistent storage, generated caches, or development SQLite files to Docker.
