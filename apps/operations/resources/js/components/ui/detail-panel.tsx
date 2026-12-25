@@ -1,130 +1,13 @@
 import { MoreHorizontal, RefreshCw, X } from 'lucide-react';
-import {
-    useCallback,
-    useEffect,
-    useId,
-    useRef,
-    useState,
-    useSyncExternalStore,
-} from 'react';
-import type { KeyboardEvent, PropsWithChildren, ReactNode, RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import type { KeyboardEvent, PropsWithChildren } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { cn } from '@/lib/utils';
+import type { DetailPanelProps, ResolvedDetailPanelMode } from './detail-panel/detail-panel-types';
+import { getServerModeSnapshot, getViewportModeSnapshot, subscribeViewportMode } from './detail-panel/detail-panel-viewport';
+export type { DetailPanelMode, ResolvedDetailPanelMode, DetailPanelState, DetailPanelPrimaryAction, DetailPanelSecondaryAction, DetailPanelMoreAction, DetailPanelTab, DetailPanelProps } from './detail-panel/detail-panel-types';
 
-export type DetailPanelMode = 'auto' | 'docked' | 'overlay' | 'sheet';
-export type ResolvedDetailPanelMode = 'docked' | 'overlay' | 'sheet';
-export type DetailPanelState = 'ready' | 'dirty' | 'loading' | 'empty' | 'error';
-
-export interface DetailPanelPrimaryAction {
-    label: string;
-    onClick: () => void;
-    icon?: ReactNode;
-    locked?: boolean;
-    lockedReason?: string;
-    busy?: boolean;
-    variant?: 'primary' | 'secondary' | 'danger';
-}
-
-export interface DetailPanelSecondaryAction {
-    id: string;
-    label: string;
-    onClick: () => void;
-    icon?: ReactNode;
-    locked?: boolean;
-    lockedReason?: string;
-    busy?: boolean;
-}
-
-export interface DetailPanelMoreAction {
-    id: string;
-    label: string;
-    onClick: () => void;
-    icon?: ReactNode;
-    disabled?: boolean;
-    section?: 'default' | 'break-glass';
-    tone?: 'default' | 'danger';
-}
-
-export interface DetailPanelTab {
-    id: string;
-    label: string;
-    count?: number;
-    content: ReactNode;
-}
-
-export interface DetailPanelProps {
-    open?: boolean;
-    mode?: DetailPanelMode;
-    state?: DetailPanelState;
-    'aria-label'?: string;
-    /** v3 small label above the reference ("From Core 1 · Read-only"). */
-    eyebrow?: ReactNode;
-    referenceId?: string;
-    status?: ReactNode;
-    flags?: ReactNode;
-    title: string;
-    subtitle?: ReactNode;
-    closeLabel?: string;
-    onClose?: () => void;
-    onRequestClose?: () => boolean;
-    returnFocusTo?: HTMLElement | null;
-    headingRef?: RefObject<HTMLHeadingElement | null>;
-    primaryAction?: DetailPanelPrimaryAction | null;
-    secondaryActions?: DetailPanelSecondaryAction[];
-    moreActions?: DetailPanelMoreAction[];
-    moreButtonLabel?: string;
-    /** Custom action bar node rendered directly under the header title when specialized links/controls are needed. */
-    customActions?: ReactNode;
-    /** Optional helper note rendered under the action bar inside the header. */
-    actionNote?: ReactNode;
-    /** Optional banner shown at the top of the panel when unsaved edits exist. */
-    dirtyBanner?: ReactNode;
-    readiness?: ReactNode;
-    tabs?: DetailPanelTab[];
-    activeTabId?: string;
-    onTabChange?: (tabId: string) => void;
-    tabsLabel?: string;
-    auditFooter?: ReactNode;
-    emptyTitle?: string;
-    emptyMessage?: string;
-    emptyAction?: ReactNode;
-    errorTitle?: string;
-    errorMessage?: string;
-    onRetry?: () => void;
-    children?: ReactNode;
-    className?: string;
-}
-
-function subscribeViewportMode(callback: () => void): () => void {
-    if (typeof window === 'undefined') {
-        return () => undefined;
-    }
-
-    window.addEventListener('resize', callback);
-
-    return () => window.removeEventListener('resize', callback);
-}
-
-function getViewportModeSnapshot(): ResolvedDetailPanelMode {
-    if (typeof window === 'undefined') {
-        return 'docked';
-    }
-
-    const width = window.innerWidth;
-    if (width >= 1024) {
-        return 'docked';
-    }
-    if (width >= 768) {
-        return 'overlay';
-    }
-
-    return 'sheet';
-}
-
-function getServerModeSnapshot(): ResolvedDetailPanelMode {
-    return 'docked';
-}
 
 export function DetailLayoutContainer({
     children,
