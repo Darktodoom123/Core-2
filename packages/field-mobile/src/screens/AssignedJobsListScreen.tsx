@@ -3,7 +3,6 @@ import {
     Pressable,
     RefreshControl,
     ScrollView,
-    StyleSheet,
     Text,
     View,
 } from 'react-native';
@@ -22,16 +21,14 @@ import { NoUnitCard } from '../components/home/no-unit-card';
 import { ShiftCard } from '../components/home/shift-card';
 import { TapNoticeBanner } from '../components/home/tap-notice-banner';
 import { UnitActions } from '../components/home/unit-actions';
-import type { DvirReadinessStatus } from '../components/home/unit-card';
 import { UnitCard } from '../components/home/unit-card';
 import { WeatherRow } from '../components/home/weather-row';
 import { FieldBottomNav } from '../components/layout/field-bottom-nav';
 import type { FieldNavItem } from '../components/layout/field-bottom-nav';
 import type { FieldScreen } from '../components/layout/field-bottom-nav';
-import type { HomeTile } from '../components/layout/home-tile-grid';
 import { HomeTileGrid } from '../components/layout/home-tile-grid';
 import type { SyncTone } from '../components/layout/sync-chip';
-import { colors, shadows } from '../components/nativeStyles';
+import { colors } from '../components/nativeStyles';
 import { SyncStatusPanel } from '../components/panels/sync-status-panel';
 import { DeclineReasonSheet } from '../components/sheets/DeclineReasonSheet';
 import { DispatchIntakeSheet } from '../components/sheets/DispatchIntakeSheet';
@@ -44,111 +41,21 @@ import { ReplacementRequestSheet } from '../components/sheets/replacement-reques
 import { ReportDelayModal } from '../components/sheets/ReportDelayModal';
 import { isFetchError } from '../connectivity/networkMonitor';
 import { useHosCompliance } from '../hooks/useHosCompliance';
-import type { FieldApiClient } from '../services/apiClient';
-import type { TapNotice } from '../services/notification-tap-notice';
 import { projectOutbox } from '../services/outboxProjection';
 import { useTheme } from '../theme';
 import type {
     DispatchJob,
     EquipmentHandoverClaimResponse,
-    DispatchStatus,
     DutyStatus,
-    OutboxCommand,
-    ReportDelayPayload,
-    ShiftInfo,
-    StandbyReason,
-    WeatherTelemetry,
 } from '../types/index';
+import { styles } from './assigned-jobs/assigned-jobs-styles';
+import type {
+    AssignedJobsListScreenProps,
+    TileId,
+    TileItem,
+} from './assigned-jobs/assigned-jobs-types';
 import { DOLE_CAP_HOURS, formatHoursMinutes } from './hos/hos-constants';
-
-export interface AssignedJobsListScreenProps {
-    jobs: DispatchJob[];
-    selectedJobId?: number | null;
-    outboxCommands: OutboxCommand[];
-    isLoading: boolean;
-    isOnline?: boolean | null;
-    userName?: string | null;
-    userRole?: string | null;
-    shiftInfo?: ShiftInfo;
-    locationSharingActive?: boolean;
-    /** Set while home shows a saved view after an offline start. */
-    lastServerViewAt?: string | null;
-    locationTrackingError?: string | null;
-    error?: string | null;
-    /** Why a tapped notification could not open its job. */
-    tapNotice?: TapNotice | null;
-    onDismissTapNotice?: () => void;
-    onSosHoldComplete: () => void;
-    sosDisabled?: boolean;
-    onRefresh: () => void;
-    onSelectJob?: (jobId: number) => void;
-    onAcceptAssignment?: (
-        jobId: number,
-        assignmentId: number,
-        version: number,
-    ) => void;
-    onRejectAssignment?: (
-        jobId: number,
-        assignmentId: number,
-        reason: string,
-        version: number,
-    ) => void;
-    onTransitionStatus?: (
-        jobId: number,
-        nextStatus: DispatchStatus,
-        version: number,
-    ) => void;
-    onChangeDutyStatus?: (
-        dutyStatus: DutyStatus,
-        standbyReason?: StandbyReason,
-        remarks?: string,
-    ) => void;
-    onOpenDvir?: (mode?: 'pre_trip' | 'post_trip') => void;
-    onOpenHos?: () => void;
-    onOpenDocuments?: () => void;
-    onOpenVehicle?: () => void;
-    onOpenFuel?: () => void;
-    onOpenForms?: () => void;
-    onReleaseUnit?: (assetCode: string) => void;
-    isUnitLinked?: boolean;
-    linkedAssetCode?: string | null;
-    linkedAssetName?: string | null;
-    onLinkUnit?: (assetCode: string) => void;
-    dvirStatus?: DvirReadinessStatus | 'passed';
-    /** Asks dispatch for a replacement; the phone never switches units itself. */
-    onRequestReplacement?: (note: string) => void;
-    /** False when there is no job to send a replacement request with. */
-    canRequestReplacement?: boolean;
-    preTripDefectLockout?: boolean;
-    onOpenRental?: () => void;
-    onToggleLocationSharing?: () => void;
-    onLogout?: () => void;
-    onSyncNow?: () => void;
-    onRetryCommand?: (commandId: string) => void;
-    onDiscardCommand?: (commandId: string) => void;
-    onAcknowledgeUnresolved?: (commandId: string) => void;
-    onAcceptServerState?: (commandId: string) => void;
-    onRetryNewVersion?: (commandId: string, newVersion: number) => void;
-    onReportDelay?: (
-        jobId: number,
-        payload: ReportDelayPayload,
-    ) => Promise<void> | void;
-    weather?: WeatherTelemetry | null;
-    isLoadingWeather?: boolean;
-    weatherError?: string | null;
-    onRefreshWeather?: () => void;
-    apiClient?: FieldApiClient;
-    onOpenProfile?: () => void;
-    onOpenAccountSettings?: () => void;
-    lastSuccessfulSyncAt?: string | null;
-    isAuthenticated?: boolean;
-    onRecaptureAttachment?: (commandId: string, oldUri: string) => void;
-}
-
-type TileId =
-    'hos' | 'dvir' | 'documents' | 'vehicle' | 'fuel' | 'forms' | 'rental';
-
-type TileItem = HomeTile<TileId>;
+export type { AssignedJobsListScreenProps } from './assigned-jobs/assigned-jobs-types';
 
 export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     jobs: allJobs = [],
@@ -1192,253 +1099,3 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
         </View>
     );
 };
-
-const styles = StyleSheet.create({
-    screenRoot: {
-        backgroundColor: colors.background,
-        flex: 1,
-    },
-    darkScreenRoot: {
-        backgroundColor: '#090D16',
-    },
-    scrollView: {
-        flex: 1,
-    },
-    content: {
-        alignSelf: 'center',
-        maxWidth: 720,
-        padding: 16,
-        paddingBottom: 20,
-        width: '100%',
-    },
-    errorBox: {
-        alignItems: 'center',
-        backgroundColor: colors.redSoft,
-        borderColor: colors.redBorder,
-        borderRadius: 12,
-        borderWidth: 1,
-        flexDirection: 'row',
-        gap: 8,
-        marginBottom: 16,
-        padding: 12,
-    },
-    errorText: {
-        color: colors.red,
-        flex: 1,
-        fontSize: 14,
-        lineHeight: 20,
-    },
-    darkErrorBox: {
-        backgroundColor: 'rgba(127, 29, 29, 0.28)',
-        borderColor: '#7F1D1D',
-    },
-    darkErrorText: {
-        color: '#FCA5A5',
-    },
-    pressed: {
-        opacity: 0.78,
-        transform: [{ scale: 0.985 }],
-    },
-    doleContinuousRestBanner: {
-        backgroundColor: '#FEF3C7',
-        borderColor: '#F59E0B',
-        borderRadius: 12,
-        borderWidth: 1.5,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        marginBottom: 12,
-        gap: 10,
-        ...shadows.sm,
-    },
-    doleContinuousRestRequiredBanner: {
-        backgroundColor: '#FFFBEB',
-        borderColor: '#D97706',
-    },
-    darkDoleContinuousRestBanner: {
-        backgroundColor: '#1E293B',
-        borderColor: '#F59E0B',
-    },
-    doleContinuousRestContent: {
-        flex: 1,
-        gap: 4,
-    },
-    doleContinuousRestHeader: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 6,
-    },
-    doleContinuousRestTitle: {
-        color: '#92400E',
-        fontSize: 12,
-        fontWeight: '800',
-        letterSpacing: 0.2,
-    },
-    darkDoleContinuousRestTitle: {
-        color: '#FBBF24',
-    },
-    continuousPill: {
-        backgroundColor: '#FDE68A',
-        borderColor: '#F59E0B',
-        borderRadius: 6,
-        borderWidth: 1,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-    },
-    darkContinuousPill: {
-        backgroundColor: 'rgba(245, 158, 11, 0.2)',
-        borderColor: '#F59E0B',
-    },
-    continuousPillText: {
-        color: '#78350F',
-        fontFamily: 'monospace',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    darkContinuousPillText: {
-        color: '#FDE68A',
-    },
-    doleContinuousRestMessage: {
-        color: '#92400E',
-        fontSize: 12,
-        fontWeight: '600',
-        lineHeight: 16,
-    },
-    darkDoleContinuousRestMessage: {
-        color: '#FCD34D',
-    },
-    doleContinuousRestBtn: {
-        backgroundColor: '#D97706',
-        borderRadius: 8,
-        minHeight: 48,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    darkDoleContinuousRestBtn: {
-        backgroundColor: '#F59E0B',
-    },
-    doleContinuousRestBtnText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    darkDoleContinuousRestBtnText: {
-        color: '#0F172A',
-    },
-    // State 2: DVIR Pending Banner
-    // State 3: Operating Mode Container
-    // State 4: Defect Lockout Banner
-    defectLockoutBanner: {
-        backgroundColor: '#FEF2F2',
-        borderColor: '#EF4444',
-        borderWidth: 1.5,
-        borderRadius: 14,
-        padding: 16,
-        marginBottom: 14,
-        marginTop: 6,
-        ...shadows.sm,
-    },
-    darkDefectLockoutBanner: {
-        backgroundColor: '#451A1A30',
-        borderColor: '#DC2626',
-    },
-    defectLockoutHeaderRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 8,
-    },
-    defectLockoutBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: '#DC2626',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 8,
-    },
-    defectLockoutBadgeText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: '#FFFFFF',
-        letterSpacing: 0.5,
-    },
-    defectUnitCode: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: '#991B1B',
-    },
-    darkDefectUnitCode: {
-        color: '#F87171',
-    },
-    defectLockoutNotice: {
-        fontSize: 13,
-        lineHeight: 18,
-        color: '#7F1D1D',
-        marginBottom: 12,
-    },
-    darkDefectLockoutNotice: {
-        color: '#FECACA',
-    },
-    fallbackActionsRow: {
-        flexDirection: 'row',
-        gap: 10,
-    },
-    fallbackSwapBtn: {
-        flex: 1.2,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        backgroundColor: '#2563EB',
-        minHeight: 48,
-        paddingVertical: 12,
-        paddingHorizontal: 10,
-        borderRadius: 8,
-        ...shadows.sm,
-    },
-    darkFallbackSwapBtn: {
-        backgroundColor: '#3B82F6',
-    },
-    fallbackSwapBtnText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    fallbackStandbyBtn: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        backgroundColor: '#FFF3C4',
-        borderColor: '#FFBF00',
-        borderWidth: 1,
-        minHeight: 48,
-        paddingVertical: 12,
-        paddingHorizontal: 10,
-        borderRadius: 8,
-    },
-    darkFallbackStandbyBtn: {
-        backgroundColor: '#33280025',
-        borderColor: '#FFBF00',
-    },
-    fallbackStandbyBtnText: {
-        color: '#806000',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    darkFallbackStandbyBtnText: {
-        color: '#FFBF00',
-    },
-    accessibleOutbox: {
-        height: 1,
-        opacity: 0.01,
-        overflow: 'hidden',
-    },
-});
