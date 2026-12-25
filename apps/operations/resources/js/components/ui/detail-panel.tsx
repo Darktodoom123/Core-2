@@ -40,6 +40,11 @@ export function DetailLayoutContainer({
     );
 }
 
+/**
+ * Shared DS4 / X2 DetailPanel: fixed header, action bar directly under the title
+ * (primary gold / locked reason, secondary actions, More ⋯ menu with Break-glass group),
+ * readiness block, non-wrapping horizontal tabs, all 5 states, and read-only audit footer.
+ */
 export function DetailPanel(props: DetailPanelProps) {
     const detail = useDetailPanel(props);
     const {
