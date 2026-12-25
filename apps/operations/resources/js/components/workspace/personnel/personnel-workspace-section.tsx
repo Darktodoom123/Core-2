@@ -14,7 +14,7 @@ import {
     User as UserIcon,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
     Button,
     DestructiveDialog,
@@ -42,83 +42,22 @@ import { formatDate } from '@/lib/formatters';
 import { resolveSafeAttachmentUrl } from '@/lib/safe-url';
 import { cn } from '@/lib/utils';
 import type {
-    AuditEventViewModel,
     PersonnelCredentialViewModel,
-    WorkspaceCapabilities,
     WorkspaceUserViewModel,
 } from '@/types/workspace';
-
-export interface PersonnelWorkspaceSectionProps {
-    users: WorkspaceUserViewModel[];
-    capabilities: WorkspaceCapabilities;
-    auditEvents?: AuditEventViewModel[];
-    embedded?: boolean;
-}
-
-type CredentialStatusFilter =
-    'all' | 'needs_attention' | 'expiring_soon' | 'valid';
-
-interface ComplianceMatrixEntry {
-    key: string;
-    user: WorkspaceUserViewModel;
-    cred: PersonnelCredentialViewModel | null;
-    group: 'needs_attention' | 'current';
-    statusRank: number;
-}
-
-interface CredentialRowTarget {
-    user: WorkspaceUserViewModel;
-    cred: PersonnelCredentialViewModel;
-}
-
-const CREDENTIAL_KINDS = [
-    { value: 'driver_license', label: 'Driver License (LTO Professional)' },
-    {
-        value: 'operator_certification',
-        label: 'Operator Certification (TESDA NC-II/NC-III)',
-    },
-    { value: 'qualification', label: 'Safety / Medical / DPWH Qualification' },
-];
-
-function FieldError({ id, message }: { id: string; message?: string }) {
-    if (!message) {
-        return null;
-    }
-
-    return (
-        <p
-            id={id}
-            role="alert"
-            className="mt-1 text-xs font-medium text-danger"
-        >
-            {message}
-        </p>
-    );
-}
-
-function isNeedsAttentionCred(cred: PersonnelCredentialViewModel): boolean {
-    return (
-        cred.validity_status === 'expired' || cred.validity_status === 'revoked'
-    );
-}
-
-function credStatusRank(cred: PersonnelCredentialViewModel): number {
-    switch (cred.validity_status) {
-        case 'expired':
-            return 0;
-        case 'revoked':
-            return 2;
-        case 'expiring_soon':
-            return 3;
-        case 'valid':
-            return 4;
-        case 'no_expiration':
-            return 5;
-        case 'superseded':
-        default:
-            return 6;
-    }
-}
+import {
+    CREDENTIAL_KINDS,
+    FieldError,
+    credStatusRank,
+    isNeedsAttentionCred,
+} from './personnel-workspace/personnel-credential-helpers';
+import type {
+    ComplianceMatrixEntry,
+    CredentialRowTarget,
+    CredentialStatusFilter,
+    PersonnelWorkspaceSectionProps,
+} from './personnel-workspace/personnel-credential-types';
+export type { PersonnelWorkspaceSectionProps } from './personnel-workspace/personnel-credential-types';
 
 export function PersonnelWorkspaceSection({
     users,
