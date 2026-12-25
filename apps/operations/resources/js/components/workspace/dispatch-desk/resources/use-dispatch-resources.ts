@@ -263,3 +263,7 @@ export function useDispatchResources({
 }
 
 export type DispatchResourcesState = ReturnType<typeof useDispatchResources>;
+
+export interface DispatchResourcesFullPageProps {
+    state: DispatchResourcesState;
+}

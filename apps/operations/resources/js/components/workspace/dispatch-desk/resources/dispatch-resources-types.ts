@@ -3,7 +3,6 @@ import type {
     DispatchJobViewModel,
     DispatchResourceUserViewModel,
 } from '@/types/workspace';
-import type { DispatchResourcesState } from './use-dispatch-resources';
 
 export interface ResourceRow {
     id: number;
@@ -32,8 +31,4 @@ export interface DispatchResourcesProps {
     controlledKind?: 'people' | 'assets';
     /** On its own page (Assign) renders the Penpot M15 table + docked 400px inspector. */
     fullPage?: boolean;
-}
-
-export interface DispatchResourcesFullPageProps {
-    state: DispatchResourcesState;
 }
