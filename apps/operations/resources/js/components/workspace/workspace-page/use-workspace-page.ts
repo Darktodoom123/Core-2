@@ -53,13 +53,13 @@ export function useWorkspacePage(props: WorkspacePageProps) {
     useEffect(() => {
         wsStateRef.current = wsState;
     }, [wsState]);
-    const activeRefreshes = useRef(
+    const activeRefreshesRef = useRef(
         new Map<RefreshScope, { mode: RefreshMode; completed: boolean }>(),
     );
-    const navigationPending = useRef(false);
-    const navigationSequence = useRef(0);
-    const handledServerRefresh = useRef<string | null>(null);
-    const observedServerRefresh = useRef(props.workspace.refreshed_at);
+    const navigationPendingRef = useRef(false);
+    const navigationSequenceRef = useRef(0);
+    const handledServerRefreshRef = useRef<string | null>(null);
+    const observedServerRefreshRef = useRef(props.workspace.refreshed_at);
     const notificationsAbortRef = useRef<AbortController | null>(null);
     const notificationsSequenceRef = useRef(0);
     const [dismissedRefreshedAt, setDismissedRefreshedAt] = useState<
@@ -117,12 +117,12 @@ export function useWorkspacePage(props: WorkspacePageProps) {
 
     const beginRefresh = useCallback(
         (scope: RefreshScope, mode: RefreshMode) => {
-            if (activeRefreshes.current.size > 0) {
+            if (activeRefreshesRef.current.size > 0) {
                 return false;
             }
 
             const attemptedAt = new Date().toISOString();
-            activeRefreshes.current.set(scope, {
+            activeRefreshesRef.current.set(scope, {
                 mode,
                 completed: false,
             });
@@ -140,7 +140,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
 
     const markRefreshSuccess = useCallback(
         (scope: RefreshScope, page?: unknown) => {
-            const active = activeRefreshes.current.get(scope);
+            const active = activeRefreshesRef.current.get(scope);
 
             if (!active) {
                 return;
@@ -149,7 +149,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
             active.completed = true;
             const freshness = getPageWorkspaceFreshness(page, props.workspace);
             const now = new Date().toISOString();
-            handledServerRefresh.current = freshness.refreshed_at;
+            handledServerRefreshRef.current = freshness.refreshed_at;
 
             dispatchCoordinator({
                 type: 'REFRESH_SUCCESS',
@@ -164,7 +164,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
 
     const markRefreshFailure = useCallback(
         (scope: RefreshScope, message: string) => {
-            const active = activeRefreshes.current.get(scope);
+            const active = activeRefreshesRef.current.get(scope);
 
             if (!active) {
                 return;
@@ -182,7 +182,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
 
     const finishRefresh = useCallback(
         (scope: RefreshScope) => {
-            const active = activeRefreshes.current.get(scope);
+            const active = activeRefreshesRef.current.get(scope);
 
             if (!active) {
                 return;
@@ -192,7 +192,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                 markRefreshFailure(scope, 'The refresh was cancelled.');
             }
 
-            activeRefreshes.current.delete(scope);
+            activeRefreshesRef.current.delete(scope);
         },
         [markRefreshFailure],
     );
@@ -204,7 +204,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
             includeNotifications = false,
             gptOnly = false,
         ) => {
-            if (navigationPending.current) {
+            if (navigationPendingRef.current) {
                 return;
             }
 
@@ -375,10 +375,10 @@ export function useWorkspacePage(props: WorkspacePageProps) {
             mode: 'rest',
         },
     );
-    const fallbackPollControls = useRef(fallbackPoll);
+    const fallbackPollControlsRef = useRef(fallbackPoll);
 
     useEffect(() => {
-        fallbackPollControls.current = fallbackPoll;
+        fallbackPollControlsRef.current = fallbackPoll;
     }, [fallbackPoll]);
     const refreshing = refreshState.workspace.status === 'refreshing';
     const usingPollingFallback = wsState !== 'connected';
@@ -401,7 +401,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
     }, []);
 
     useEffect(() => {
-        const poll = fallbackPollControls.current;
+        const poll = fallbackPollControlsRef.current;
 
         if (usingPollingFallback) {
             poll.start();
@@ -501,14 +501,14 @@ export function useWorkspacePage(props: WorkspacePageProps) {
     }, [refreshState.workspace]);
 
     useEffect(() => {
-        if (observedServerRefresh.current === props.workspace.refreshed_at) {
+        if (observedServerRefreshRef.current === props.workspace.refreshed_at) {
             return;
         }
 
-        observedServerRefresh.current = props.workspace.refreshed_at;
+        observedServerRefreshRef.current = props.workspace.refreshed_at;
 
-        if (handledServerRefresh.current === props.workspace.refreshed_at) {
-            handledServerRefresh.current = null;
+        if (handledServerRefreshRef.current === props.workspace.refreshed_at) {
+            handledServerRefreshRef.current = null;
 
             return;
         }
@@ -597,9 +597,9 @@ export function useWorkspacePage(props: WorkspacePageProps) {
         setPendingDispatchView(null);
         setDispatchDetailOpen(url.searchParams.has('dispatch_job'));
 
-        const navigationId = ++navigationSequence.current;
-        navigationPending.current = true;
-        fallbackPollControls.current.stop();
+        const navigationId = ++navigationSequenceRef.current;
+        navigationPendingRef.current = true;
+        fallbackPollControlsRef.current.stop();
         router.cancelAll?.({ async: true, prefetch: false, sync: false });
         router.visit(targetUrl, {
             only: [
@@ -612,14 +612,14 @@ export function useWorkspacePage(props: WorkspacePageProps) {
             preserveScroll: true,
             preserveErrors: true,
             onSuccess: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
                 setPendingVisit(null);
             },
             onError: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
@@ -633,7 +633,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                 );
             },
             onHttpException: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
@@ -647,7 +647,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                 );
             },
             onNetworkError: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
@@ -661,7 +661,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                 );
             },
             onCancel: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
@@ -675,14 +675,14 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                 );
             },
             onFinish: () => {
-                if (navigationId !== navigationSequence.current) {
+                if (navigationId !== navigationSequenceRef.current) {
                     return;
                 }
 
-                navigationPending.current = false;
+                navigationPendingRef.current = false;
 
                 if (wsStateRef.current !== 'connected') {
-                    fallbackPollControls.current.start();
+                    fallbackPollControlsRef.current.start();
                 }
             },
         });
@@ -767,9 +767,9 @@ export function useWorkspacePage(props: WorkspacePageProps) {
             setSection(nextSection);
 
             if (nextSection) {
-                const navigationId = ++navigationSequence.current;
-                navigationPending.current = true;
-                fallbackPollControls.current.stop();
+                const navigationId = ++navigationSequenceRef.current;
+                navigationPendingRef.current = true;
+                fallbackPollControlsRef.current.stop();
                 router.cancelAll?.({
                     async: true,
                     prefetch: false,
@@ -793,14 +793,14 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                     ],
                     preserveErrors: true,
                     onSuccess: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
                         setPendingVisit(null);
                     },
                     onError: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
@@ -814,7 +814,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                         );
                     },
                     onHttpException: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
@@ -828,7 +828,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                         );
                     },
                     onNetworkError: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
@@ -842,7 +842,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                         );
                     },
                     onCancel: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
@@ -856,14 +856,14 @@ export function useWorkspacePage(props: WorkspacePageProps) {
                         );
                     },
                     onFinish: () => {
-                        if (navigationId !== navigationSequence.current) {
+                        if (navigationId !== navigationSequenceRef.current) {
                             return;
                         }
 
-                        navigationPending.current = false;
+                        navigationPendingRef.current = false;
 
                         if (wsStateRef.current !== 'connected') {
-                            fallbackPollControls.current.start();
+                            fallbackPollControlsRef.current.start();
                         }
                     },
                 });
@@ -1197,11 +1197,11 @@ export function useWorkspacePage(props: WorkspacePageProps) {
         refreshState,
         notificationsLoading,
         wsStateRef,
-        activeRefreshes,
-        navigationPending,
-        navigationSequence,
-        handledServerRefresh,
-        observedServerRefresh,
+        activeRefreshesRef,
+        navigationPendingRef,
+        navigationSequenceRef,
+        handledServerRefreshRef,
+        observedServerRefreshRef,
         notificationsAbortRef,
         notificationsSequenceRef,
         dismissedRefreshedAt,
@@ -1229,7 +1229,7 @@ export function useWorkspacePage(props: WorkspacePageProps) {
         refreshNotifications,
         refreshRef,
         fallbackPoll,
-        fallbackPollControls,
+        fallbackPollControlsRef,
         refreshing,
         usingPollingFallback,
         timeStale,
