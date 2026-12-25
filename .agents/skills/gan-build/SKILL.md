@@ -37,6 +37,8 @@ Unless `--skip-planner` is set:
 4. Proceed to Phase 2
 
 ### Phase 2: Generator-Evaluator Loop
+`NNN` is the iteration number padded to three digits (`001`, `002`, ...).
+
 ```
 iteration = 1
 while iteration <= max_iterations:
@@ -44,7 +46,7 @@ while iteration <= max_iterations:
     # GENERATE
     Run the gan-generator role:
     - Read spec.md
-    - If iteration > 1: read feedback/feedback-{iteration-1}.md
+    - If iteration > 1: read the previous feedback/feedback-NNN.md
     - Build/improve the feature in the existing codebase
     - Run the relevant validation commands
     - Update generator-state.md (no commit)
@@ -54,10 +56,10 @@ while iteration <= max_iterations:
     - Read eval-rubric.md and spec.md
     - Test the change (mode: playwright/screenshot/code-only)
     - Score against rubric
-    - Write feedback to feedback/feedback-{iteration}.md
+    - Write feedback to feedback/feedback-NNN.md
 
     # CHECK SCORE
-    Read feedback/feedback-{iteration}.md
+    Read feedback/feedback-NNN.md
     Extract weighted total score
 
     if score >= pass_threshold and validation commands pass:

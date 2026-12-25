@@ -9,7 +9,7 @@ Safely identify and remove dead code with test verification at every step.
 
 ## Step 1: Detect Dead Code
 
-Run analysis tools for the web and mobile TypeScript (none of them is a repo dependency; `npx` fetches them, so ask before the first network run):
+Run analysis tools for the web and mobile TypeScript (only ESLint is a repo dependency; `npx` downloads the others, so ask before the first network run):
 
 | Tool | What It Finds | Command |
 |------|--------------|---------|

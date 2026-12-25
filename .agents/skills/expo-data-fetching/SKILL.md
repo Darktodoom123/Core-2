@@ -16,10 +16,14 @@ Check `packages/field-mobile/package.json` before following any section.
   data loaders. None is installed and the client does not use expo-router.
   Sections about them are kept for reference only; do not add these libraries.
 - **What Core-2 uses:** `fetch` through `src/services/apiClient.ts`; the
-  offline command outbox in `src/services/commandOutbox.ts`,
+  offline command outbox in `src/services/commandOutbox.ts` (its layers are in
+  `src/services/outbox/`),
   `src/services/outboxStateMachine.ts`, and `src/storage/outboxRepository.ts`
   (Expo SQLite); `@react-native-community/netinfo` for connectivity; and
   `expo-secure-store` for tokens. Extend these instead of adding new layers.
+- **Tokens and config:** use `src/auth/tokenStorage.ts` and
+  `src/auth/config.ts` (`EXPO_PUBLIC_API_BASE_URL`), not the generic token
+  store, token refresh or `EXPO_PUBLIC_API_URL` examples below.
 - **Server contract:** mutating calls carry an idempotency command ID, as the
   root `AGENTS.md` "Idempotency" rule requires. Offline, sync, and retry rules
   live in `Docs/srs/` (`non-functional.md` and `interfaces.md`); read them
@@ -48,7 +52,7 @@ Use this skill when:
 
 ## Preferences
 
-- Avoid axios, prefer expo/fetch
+- Avoid axios; use the global `fetch` through `apiClient.ts` (Core-2 does not use `expo/fetch`)
 
 ## Common Issues & Solutions
 

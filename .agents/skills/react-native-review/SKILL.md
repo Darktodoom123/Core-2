@@ -9,7 +9,7 @@ Review `packages/field-mobile/` changes (React Native 0.86, Expo 57, Expo SQLite
 
 ## Workflow
 
-1. **Gather context.** Run `git diff --staged` and `git diff` (or `gh pr diff <n>`). If there is no diff, check `git log --oneline -5`. Pick out changed JS/TS/TSX, `app.json`/`app.config.*`, `package.json`, and native config.
+1. **Gather context.** Run `git diff HEAD` and `git ls-files --others --exclude-standard` for new files (or `gh pr diff <n>`). If there are no changes, check `git log --oneline -5`. Pick out changed JS/TS/TSX, `app.json`/`app.config.*`, `package.json`, and native config.
 2. **Inspect the project.** Check `packages/field-mobile/package.json` for React Native, Expo and navigation versions, and whether config or native modules changed (New Architecture: TurboModules, Fabric).
 3. **Security pre-scan.**
    - Tokens, passwords and keys never go in plain `AsyncStorage` or unencrypted SQLite; use `expo-secure-store`.
@@ -29,8 +29,8 @@ Review `packages/field-mobile/` changes (React Native 0.86, Expo 57, Expo SQLite
 
 ### Performance and threading (CRITICAL)
 
-- **JS thread blocking**: heavy calculations, large JSON parsing or array work on the JS thread; defer with `InteractionManager` or move it off the JS thread.
-- **Bridge overuse**: frequent or large payloads across the bridge (scroll events, high-frequency updates).
+- **JS thread blocking**: heavy calculations, large JSON parsing or array work on the JS thread; split it into chunks, defer it with `requestIdleCallback`, or move it off the JS thread (`InteractionManager` is deprecated in React Native 0.86).
+- **Chatty native calls**: frequent or large payloads between JS and native modules (scroll events, high-frequency updates).
 - **Animations on the JS thread**: `Animated` without `useNativeDriver: true` for non-layout properties; for gesture-driven motion follow `animate-expo` and do not add an animation library the change does not need.
 - **Images**: large uncompressed images or no resizing/caching in list views.
 
@@ -51,7 +51,7 @@ Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }).
 // BAD - new renderItem on every parent render
 <FlatList data={data} renderItem={({ item }) => <ListItem item={item} onPress={() => handlePress(item.id)} />} />
 // GOOD - stable callback
-const renderItem = useCallback(({ item }) => <ListItem item={item} onPress={handlePress} />, []);
+const renderItem = useCallback(({ item }) => <ListItem item={item} onPress={handlePress} />, [handlePress]);
 ```
 
 ### Offline and data integrity (HIGH)

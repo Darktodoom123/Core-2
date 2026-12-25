@@ -36,7 +36,7 @@ Use compound components when related UI shares state and interaction semantics:
 
 ## State Management
 
-Treat these separately:
+Treat these separately. The tools are examples: Core-2 declares none of these libraries and uses Inertia props and forms, React hooks and context. Do not add one without a clear need.
 
 | Concern | Tooling |
 |---------|---------|
