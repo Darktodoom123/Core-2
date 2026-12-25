@@ -1,13 +1,12 @@
-import * as ImagePicker from 'expo-image-picker';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { fuelDraftStore } from '../../storage/fuelDraftStore';
 import type {
     FuelDraftStore,
     FuelLogDraft,
 } from '../../storage/fuelDraftStore';
 import { useTheme } from '../../theme';
-import { fuelNoReceiptReasons, fuelSourceShortLabels } from '../../types/fuel';
+import { fuelNoReceiptReasons } from '../../types/fuel';
 import type {
     FuelNoReceiptReason,
     FuelReceiptUpload,
@@ -29,93 +28,14 @@ import {
     fuelStyles,
 } from './fuel-controls';
 import { ExpiredPoPill, FuelStatusPill } from './fuel-request-detail';
-
-type LogFieldErrors = Partial<
-    Record<'receipt' | 'quantity' | 'meter' | 'cost' | 'note', string>
->;
-
-const MAX_RECEIPT_BYTES = 15 * 1024 * 1024;
-
-async function pickReceipt(
-    source: 'camera' | 'gallery',
-): Promise<PhotoAttachment | null> {
-    const permission =
-        source === 'camera'
-            ? await ImagePicker.requestCameraPermissionsAsync()
-            : await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (permission.status !== 'granted') {
-        Alert.alert(
-            source === 'camera'
-                ? 'Camera permission required'
-                : 'Photo permission required',
-            'Allow access in device settings to attach the fuel receipt.',
-        );
-
-        return null;
-    }
-
-    const launch =
-        source === 'camera'
-            ? ImagePicker.launchCameraAsync
-            : ImagePicker.launchImageLibraryAsync;
-    const result = await launch({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        quality: 0.7,
-    });
-    const asset = result.canceled ? undefined : result.assets?.[0];
-
-    if (!asset) {
-        return null;
-    }
-
-    return {
-        uri: asset.uri,
-        fileName: asset.fileName || `fuel-receipt-${Date.now()}.jpg`,
-        fileSize: asset.fileSize,
-    };
-}
-
-function mimeFor(name: string): string {
-    const extension = name.split('.').pop()?.toLowerCase();
-
-    return extension === 'png'
-        ? 'image/png'
-        : extension === 'webp'
-          ? 'image/webp'
-          : 'image/jpeg';
-}
-
-function buildContextHeader(request: MobileFuelRequest): string {
-    const sourceShort =
-        request.fuel_source_short_label ??
-        (request.fuel_source
-            ? fuelSourceShortLabels[request.fuel_source]
-            : null);
-
-    if (request.po_number && request.authorized_station_name) {
-        return `${request.po_number} · ${request.authorized_station_name}`;
-    }
-
-    if (request.po_number) {
-        return request.po_number;
-    }
-
-    if (sourceShort && request.authorized_station_name) {
-        return `${sourceShort} · ${request.authorized_station_name}`;
-    }
-
-    if (request.authorized_station_name) {
-        return request.authorized_station_name;
-    }
-
-    if (sourceShort) {
-        return sourceShort;
-    }
-
-    return 'Approved request';
-}
+import {
+    MAX_RECEIPT_BYTES,
+    buildContextHeader,
+    mimeFor,
+    pickReceipt,
+} from './log-form/fuel-log-form-helpers';
+import type { LogFieldErrors } from './log-form/fuel-log-form-helpers';
+import { SmallAction, styles } from './log-form/fuel-log-form-parts';
 
 export function FuelLogForm({
     request,
@@ -1146,77 +1066,3 @@ export function FuelLogForm({
         </View>
     );
 }
-
-function SmallAction({
-    icon,
-    title,
-    onPress,
-    disabled,
-    testID,
-}: {
-    icon: 'camera' | 'trash';
-    title: string;
-    onPress: () => void;
-    disabled: boolean;
-    testID: string;
-}) {
-    const { theme } = useTheme();
-
-    return (
-        <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${title} receipt photo`}
-            accessibilityState={{ disabled }}
-            onPress={onPress}
-            disabled={disabled}
-            testID={testID}
-            style={({ pressed }) => [
-                styles.smallAction,
-                { borderColor: theme.borderStrong },
-                (pressed || disabled) && { opacity: disabled ? 0.5 : 0.8 },
-            ]}
-        >
-            <Icon name={icon} size={16} color={theme.textPrimary} />
-            <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                {title}
-            </Text>
-        </Pressable>
-    );
-}
-
-const styles = StyleSheet.create({
-    moreRow: {
-        alignItems: 'center',
-        borderBottomWidth: 1,
-        borderTopWidth: 1,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        minHeight: 56,
-    },
-    moreText: {
-        fontSize: 16,
-        fontWeight: '500',
-    },
-    context: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    reference: { fontSize: 18, fontWeight: '700' },
-    referenceCode: { fontSize: 12, fontWeight: '500' },
-    group: { fontSize: 15, fontWeight: '700' },
-    attached: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-    thumb: { width: 72, height: 88, borderRadius: 8 },
-    reasonRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: 48,
-        borderTopWidth: 1,
-        paddingTop: 6,
-    },
-    smallAction: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        minHeight: 48,
-        paddingHorizontal: 12,
-        borderRadius: 8,
-        borderWidth: 1,
-    },
-});
