@@ -4,17 +4,9 @@ import {
     Check,
     ChevronDown,
     Lock,
-    MoreHorizontal,
     UserCheck,
 } from 'lucide-react';
-import React, {
-    Suspense,
-    lazy,
-    useEffect,
-    useId,
-    useRef,
-    useState,
-} from 'react';
+import React, { Suspense, useEffect, useId, useRef, useState } from 'react';
 import {
     ActivateConfirmDialog,
     ActivationBlockedBanner,
@@ -54,54 +46,39 @@ import {
 } from '@/components/workspace/gpt-workspace-section';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
-import { formatWorkWindow } from '@/lib/formatters';
 import { hasProposedResources, suggestionPickerUrl } from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
 import type {
-    CandidatePageViewModel,
     AssetCandidateViewModel,
     DispatchDetailPageProps,
-    DispatchTimelineEntry,
     GptRecommendationViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-
-const FieldExecutionWorkspace = lazy(() =>
-    import('@/components/dispatch-detail/field-execution-workspace').then(
-        (m) => ({ default: m.FieldExecutionWorkspace }),
-    ),
-);
-const LifecycleControlsPanel = lazy(() =>
-    import('@/components/dispatch-detail/lifecycle-controls-panel').then(
-        (m) => ({ default: m.LifecycleControlsPanel }),
-    ),
-);
-const ResourceRequirementEditor = lazy(() =>
-    import('@/components/dispatch-resource-requirements/requirement-editor').then(
-        (m) => ({ default: m.ResourceRequirementEditor }),
-    ),
-);
-
-const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
-
-const ASSIGN_HASHES = [
-    '#assignment-summary',
-    '#crew-candidates',
-    '#equipment-candidates',
-    '#dispatch-context',
-    '#dispatch-details',
-];
-
-function extractHash(url: string): string {
-    const hashIndex = url.indexOf('#');
-
-    if (hashIndex >= 0) {
-        return url.slice(hashIndex);
-    }
-
-    return typeof window !== 'undefined' ? window.location.hash : '';
-}
+import {
+    FieldExecutionWorkspace,
+    LifecycleControlsPanel,
+    ResourceRequirementEditor,
+} from '../components/dispatch-detail/page/dispatch-detail-lazy-panels';
+import {
+    ACTIVATE_LOCK_REASON,
+    ASSIGNMENT_FORM_ID,
+    ASSIGN_HASHES,
+    candidateData,
+    candidatePageError,
+    candidatePageVersion,
+    extractHash,
+    hasCandidateData,
+    isCandidatePage,
+    isResourceCoverageReturn,
+} from '../components/dispatch-detail/page/dispatch-detail-page-helpers';
+import {
+    CandidateDeferredState,
+    DeferredPanelFallback,
+    DispatchTimelineCard,
+    MoreMenu,
+    RequirementFacts,
+} from '../components/dispatch-detail/page/dispatch-detail-page-parts';
 
 export default function DispatchDetail({
     job,
@@ -1860,352 +1837,5 @@ export default function DispatchDetail({
                 </div>
             </LiveWorkspaceShell>
         </>
-    );
-}
-
-/** Shown on the v3 M14 overview when nothing better is known about the lock. */
-const ACTIVATE_LOCK_REASON =
-    'Activate is locked until crew and crane are saved';
-
-const TIMELINE_DAY = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-});
-const TIMELINE_TIME = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-});
-
-function timelineWhen(value: string | null): string {
-    const date = value ? new Date(value) : null;
-
-    return date && !Number.isNaN(date.getTime())
-        ? `${TIMELINE_DAY.format(date)} · ${TIMELINE_TIME.format(date)}`
-        : '—';
-}
-
-/** v3 M14 "Timeline & audit": what happened to this job, oldest first. */
-function DispatchTimelineCard({ events }: { events: DispatchTimelineEntry[] }) {
-    return (
-        <section
-            aria-labelledby="dispatch-timeline-heading"
-            className="rounded-xl border border-line bg-surface px-5 pt-[18px] pb-5 shadow-(--shadow-card)"
-        >
-            <h2
-                id="dispatch-timeline-heading"
-                className="text-[15px] leading-[18px] font-bold text-ink"
-            >
-                Timeline &amp; audit
-            </h2>
-            {events.length === 0 ? (
-                <p className="mt-4 text-[13px] text-ink-soft">
-                    Nothing recorded yet.
-                </p>
-            ) : (
-                <ol className="relative mt-5 space-y-3">
-                    {events.map((event, index) => (
-                        <li key={event.id} className="relative flex gap-3">
-                            <span
-                                aria-hidden="true"
-                                className="relative mt-[5px] flex w-2.5 shrink-0 justify-center"
-                            >
-                                <span
-                                    className={cn(
-                                        'h-2.5 w-2.5 rounded-full',
-                                        timelineDotTone(event.label),
-                                    )}
-                                />
-                                {index < events.length - 1 && (
-                                    <span className="absolute top-[13px] h-[30px] w-0.5 bg-divider" />
-                                )}
-                            </span>
-                            <span className="min-w-0">
-                                <span className="block text-[13px] leading-4 font-semibold text-ink">
-                                    {event.label}
-                                </span>
-                                <span className="mt-0.5 block text-xs text-muted">
-                                    {timelineWhen(event.occurred_at)} ·{' '}
-                                    {event.actor}
-                                </span>
-                            </span>
-                        </li>
-                    ))}
-                </ol>
-            )}
-        </section>
-    );
-}
-
-/** v3 M14 "Requirements · From Core 1" facts under the readiness box. */
-function RequirementFacts({ job }: { job: DispatchDetailPageProps['job'] }) {
-    const personnel = job.resource_requirements?.personnel ?? {};
-    const crewCount = (personnel.crane_operator ?? 0) + (personnel.driver ?? 0);
-    const start = job.scheduled_start ? new Date(job.scheduled_start) : null;
-    const end = job.scheduled_end ? new Date(job.scheduled_end) : null;
-    const hours =
-        start && end
-            ? Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 10) /
-              10
-            : null;
-    const rows: Array<[string, string]> = [
-        [
-            'Source',
-            job.source?.reference
-                ? `${job.source.reference} · ${job.client}`
-                : job.client,
-        ],
-        ...job.requirements.map((requirement, index): [string, string] => [
-            index === 0 ? 'Needs' : '',
-            requirement,
-        ]),
-        ...(crewCount > 0
-            ? [
-                  [
-                      'Crew',
-                      `${crewCount} ${crewCount === 1 ? 'Operator' : 'Operators'}`,
-                  ] as [string, string],
-              ]
-            : []),
-        [
-            'Window',
-            `${formatWorkWindow(job.scheduled_start, job.scheduled_end)}${hours ? ` (${hours} h)` : ''}`,
-        ],
-    ];
-
-    const sourceHeading =
-        job.source?.type === 'service_request'
-            ? 'Job requirements · Job order'
-            : job.source?.type === 'rental_reservation'
-              ? 'Job requirements · Rental order'
-              : 'Job requirements';
-
-    return (
-        <section aria-labelledby="requirements-heading" className="mt-3.5">
-            <h3
-                id="requirements-heading"
-                className="text-xs font-bold text-muted"
-            >
-                {sourceHeading}
-            </h3>
-            <dl className="mt-[7px] space-y-2.5">
-                {rows.map(([label, value], index) => (
-                    <div
-                        key={`${label}-${index}`}
-                        className="grid grid-cols-[140px_minmax(0,1fr)] text-[13px] leading-4"
-                    >
-                        <dt className="text-muted">{label}</dt>
-                        <dd className="font-medium text-ink">{value}</dd>
-                    </div>
-                ))}
-            </dl>
-        </section>
-    );
-}
-
-function timelineDotTone(label: string): string {
-    if (/refused|cancel|abort|block/i.test(label)) {
-        return 'bg-danger';
-    }
-
-    if (/activat|saved|complete/i.test(label)) {
-        return 'bg-success';
-    }
-
-    if (/assign|accept|en route|arrived|reopen/i.test(label)) {
-        return 'bg-info';
-    }
-
-    if (/delay|warn/i.test(label)) {
-        return 'bg-warning';
-    }
-
-    return 'bg-muted';
-}
-
-/** The More ⋯ menu on the M14 action bar. */
-function MoreMenu({
-    items,
-}: {
-    items: Array<{ label: string; onSelect: () => void; danger?: boolean }>;
-}) {
-    const [open, setOpen] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const triggerRef = useRef<HTMLButtonElement>(null);
-
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const handlePointerDown = (event: PointerEvent) => {
-            if (
-                containerRef.current &&
-                !containerRef.current.contains(event.target as Node)
-            ) {
-                setOpen(false);
-            }
-        };
-
-        document.addEventListener('pointerdown', handlePointerDown);
-
-        return () =>
-            document.removeEventListener('pointerdown', handlePointerDown);
-    }, [open]);
-
-    if (items.length === 0) {
-        return null;
-    }
-
-    return (
-        <div ref={containerRef} className="relative ml-auto">
-            <Button
-                ref={triggerRef}
-                variant="secondary"
-                size="icon"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                aria-label="More dispatch actions"
-                onClick={() => setOpen((value) => !value)}
-            >
-                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-            </Button>
-            {open && (
-                <div
-                    role="menu"
-                    aria-label="More dispatch actions"
-                    className="absolute right-0 z-30 mt-1.5 min-w-56 rounded-lg border border-line bg-surface py-1 shadow-(--shadow-hero)"
-                    onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                            event.preventDefault();
-                            setOpen(false);
-                            triggerRef.current?.focus();
-                        }
-                    }}
-                >
-                    {items.map((item) => (
-                        <button
-                            key={item.label}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                                setOpen(false);
-                                item.onSelect();
-                            }}
-                            className={cn(
-                                'flex w-full px-3 py-2 text-left text-sm hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none',
-                                item.danger ? 'text-danger' : 'text-ink',
-                            )}
-                        >
-                            {item.label}
-                        </button>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
-}
-
-function isResourceCoverageReturn(returnTo: string): boolean {
-    try {
-        const url = new URL(returnTo, 'http://dispatch.local');
-
-        return (
-            url.searchParams.get('dispatch_mode') === 'resources' ||
-            url.searchParams.get('dispatch_tab') === 'project-plans' ||
-            (url.searchParams.get('view') === 'assign' &&
-                url.searchParams.get('assign_tab') === 'coverage')
-        );
-    } catch {
-        return false;
-    }
-}
-
-function isCandidatePage<T>(
-    value: unknown,
-): value is CandidatePageViewModel<T> {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        'data' in value &&
-        Array.isArray(value.data)
-    );
-}
-
-function hasCandidateData(value: unknown): boolean {
-    return (
-        (isCandidatePage(value) && value.error === null) || Array.isArray(value)
-    );
-}
-
-function candidatePageVersion(value: unknown): number | null {
-    return isCandidatePage(value) && typeof value.job_version === 'number'
-        ? value.job_version
-        : null;
-}
-
-function candidateData<T>(value: unknown): T[] {
-    return isCandidatePage<T>(value)
-        ? value.data
-        : Array.isArray(value)
-          ? value
-          : [];
-}
-
-function candidatePageError(value: unknown): string | null {
-    return isCandidatePage(value) && typeof value.error === 'string'
-        ? value.error
-        : null;
-}
-
-function CandidateDeferredState({
-    error,
-    onRetry,
-}: {
-    error: string | null;
-    onRetry: () => void;
-}) {
-    if (error !== null) {
-        return (
-            <div
-                role="alert"
-                className="space-y-2 rounded-xl border border-danger/30 bg-surface p-4"
-            >
-                <p className="font-semibold text-danger">
-                    Couldn't load candidates. Nothing you saved is lost.
-                </p>
-                <p className="text-sm text-ink-soft">{error}</p>
-                <Button type="button" variant="secondary" onClick={onRetry}>
-                    Retry
-                </Button>
-            </div>
-        );
-    }
-
-    return (
-        <div
-            className="space-y-2 rounded-xl border border-line bg-surface p-4"
-            aria-busy="true"
-            aria-live="polite"
-        >
-            {[0, 1, 2, 3].map((row) => (
-                <div
-                    key={row}
-                    className="h-row animate-pulse rounded-lg bg-surface-subtle motion-reduce:animate-none"
-                />
-            ))}
-            <p className="sr-only">Loading candidates…</p>
-        </div>
-    );
-}
-
-function DeferredPanelFallback() {
-    return (
-        <div
-            className="h-32 animate-pulse rounded-xl border border-line bg-surface motion-reduce:animate-none"
-            aria-busy="true"
-            aria-live="polite"
-        />
     );
 }
