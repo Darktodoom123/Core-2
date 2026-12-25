@@ -75,12 +75,12 @@ export function useFuelManagement(
     const [outboxCommands, setOutboxCommands] = useState<OutboxCommand[]>(() =>
         commandOutbox.getCommands(),
     );
-    const mounted = useRef(true);
-    const requestVersion = useRef(0);
-    const mutationLock = useRef(false);
+    const mountedRef = useRef(true);
+    const requestVersionRef = useRef(0);
+    const mutationLockRef = useRef(false);
 
     useEffect(() => {
-        mounted.current = true;
+        mountedRef.current = true;
         let ignore = false;
 
         void store
@@ -135,8 +135,8 @@ export function useFuelManagement(
 
         return () => {
             ignore = true;
-            mounted.current = false;
-            requestVersion.current += 1;
+            mountedRef.current = false;
+            requestVersionRef.current += 1;
         };
     }, [actorId, store]);
 
@@ -255,7 +255,7 @@ export function useFuelManagement(
             return;
         }
 
-        const version = ++requestVersion.current;
+        const version = ++requestVersionRef.current;
         setLoading(true);
 
         try {
@@ -264,7 +264,7 @@ export function useFuelManagement(
                 api.fetchFuelOptions(),
             ]);
 
-            if (mounted.current && version === requestVersion.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setRequests(page.items);
                 setNextPage(page.nextPage);
                 setOptions(available);
@@ -273,11 +273,11 @@ export function useFuelManagement(
                 setError(null);
             }
         } catch (e) {
-            if (mounted.current && version === requestVersion.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setError(fuelErrorMessage(e));
             }
         } finally {
-            if (mounted.current && version === requestVersion.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setLoading(false);
             }
         }
@@ -325,7 +325,7 @@ export function useFuelManagement(
                 }
             }
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setOutboxCommands(commands);
 
                 if (shouldRefresh) {
@@ -353,7 +353,7 @@ export function useFuelManagement(
             try {
                 const fetched = await api.fetchFuelRequest(id);
 
-                if (mounted.current && fetched) {
+                if (mountedRef.current && fetched) {
                     setRequests((items) => {
                         const exists = items.some(
                             (item) => item.id === fetched.id,
@@ -369,7 +369,7 @@ export function useFuelManagement(
 
                 return fetched;
             } catch (e) {
-                if (mounted.current) {
+                if (mountedRef.current) {
                     setError(fuelErrorMessage(e));
                 }
 
@@ -384,13 +384,13 @@ export function useFuelManagement(
             return;
         }
 
-        const version = ++requestVersion.current;
+        const version = ++requestVersionRef.current;
         setLoading(true);
 
         try {
             const page = await api.fetchFuelRequests(nextPage);
 
-            if (mounted.current && version === requestVersion.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setRequests((items) => [
                     ...items,
                     ...page.items.filter(
@@ -401,18 +401,18 @@ export function useFuelManagement(
                 setNextPage(page.nextPage);
             }
         } catch (e) {
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setError(fuelErrorMessage(e));
             }
         } finally {
-            if (mounted.current && version === requestVersion.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setLoading(false);
             }
         }
     };
 
     const updateDraft = (patch: Partial<FuelDraft>) => {
-        if (mutationLock.current || draft.pending) {
+        if (mutationLockRef.current || draft.pending) {
             return;
         }
 
@@ -429,7 +429,7 @@ export function useFuelManagement(
     };
 
     const discardDraft = async () => {
-        if (mutationLock.current || draft.pending) {
+        if (mutationLockRef.current || draft.pending) {
             return;
         }
 
@@ -474,7 +474,7 @@ export function useFuelManagement(
 
     const submit = async (): Promise<FuelSubmitResult | null> => {
         if (
-            mutationLock.current ||
+            mutationLockRef.current ||
             !draftReady ||
             !isOutboxReady ||
             !canRequest
@@ -493,7 +493,7 @@ export function useFuelManagement(
             }
         }
 
-        mutationLock.current = true;
+        mutationLockRef.current = true;
         setBusy(true);
         setError(null);
         setFieldErrors({});
@@ -525,7 +525,7 @@ export function useFuelManagement(
             };
             await store.write(actorId, snapshot);
 
-            if (!mounted.current) {
+            if (!mountedRef.current) {
                 return null;
             }
 
@@ -536,7 +536,7 @@ export function useFuelManagement(
             enqueued = true;
             await store.remove(actorId);
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 const defaults = defaultFuelContext(options);
                 setDraft({
                     ...emptyFuelDraft(),
@@ -584,7 +584,7 @@ export function useFuelManagement(
                 } catch {
                     // The durable command remains queued for the normal retry loop.
                 }
-            } else if (mounted.current) {
+            } else if (mountedRef.current) {
                 setNotice(
                     'Fuel request saved on this device. It will sync when the connection returns.',
                 );
@@ -599,20 +599,20 @@ export function useFuelManagement(
                 snapshot = { ...snapshot, pending: null };
                 await store.write(actorId, snapshot).catch(() => undefined);
 
-                if (mounted.current) {
+                if (mountedRef.current) {
                     setDraft(snapshot);
                 }
             }
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setError(fuelErrorMessage(e));
             }
 
             return null;
         } finally {
-            mutationLock.current = false;
+            mutationLockRef.current = false;
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setBusy(false);
             }
         }
@@ -623,7 +623,7 @@ export function useFuelManagement(
         payload: RecordFuelPayload,
         receipt?: FuelReceiptUpload,
     ): Promise<boolean> => {
-        if (mutationLock.current || !isOutboxReady) {
+        if (mutationLockRef.current || !isOutboxReady) {
             return false;
         }
 
@@ -649,7 +649,7 @@ export function useFuelManagement(
             return false;
         }
 
-        mutationLock.current = true;
+        mutationLockRef.current = true;
         setBusy(true);
         setError(null);
         setNotice(null);
@@ -676,7 +676,7 @@ export function useFuelManagement(
             });
             await store.clearFuelLogDraft?.(actorId, id).catch(() => undefined);
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setNotice(
                     isOnline === true
                         ? 'Fuel log queued for synchronization.'
@@ -727,15 +727,15 @@ export function useFuelManagement(
                 );
             }
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setError(fuelErrorMessage(e));
             }
 
             return false;
         } finally {
-            mutationLock.current = false;
+            mutationLockRef.current = false;
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setBusy(false);
             }
         }
@@ -743,7 +743,7 @@ export function useFuelManagement(
 
     const withdraw = async (id: number, reason?: string): Promise<boolean> => {
         if (
-            mutationLock.current ||
+            mutationLockRef.current ||
             !isOutboxReady ||
             !commandOutbox.enqueueWithdrawFuelRequest
         ) {
@@ -760,7 +760,7 @@ export function useFuelManagement(
             return false;
         }
 
-        mutationLock.current = true;
+        mutationLockRef.current = true;
         setBusy(true);
         setError(null);
         setNotice(null);
@@ -793,7 +793,7 @@ export function useFuelManagement(
                 } catch {
                     // The durable command remains queued for the normal retry loop.
                 }
-            } else if (mounted.current) {
+            } else if (mountedRef.current) {
                 setNotice(
                     'Withdrawal saved on this device. It will sync when the connection returns.',
                 );
@@ -801,15 +801,15 @@ export function useFuelManagement(
 
             return true;
         } catch (e) {
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setError(fuelErrorMessage(e));
             }
 
             return false;
         } finally {
-            mutationLock.current = false;
+            mutationLockRef.current = false;
 
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setBusy(false);
             }
         }
