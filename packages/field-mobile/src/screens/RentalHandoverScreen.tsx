@@ -1,24 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { PhotoAttachment } from '../components/attachments/PhotoAttachmentPicker';
 import { PhotoAttachmentPicker } from '../components/attachments/PhotoAttachmentPicker';
 import { createSelectionStyles } from '../components/common/selection';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { DigitalSignatureModal } from '../components/signature/DigitalSignatureModal';
 import { signaturePngDataUri } from '../components/signature/signature-png';
-import type { FieldApiClient } from '../services/apiClient';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { useTheme, useThemedStyles } from '../theme';
-import type { ThemeColors } from '../theme';
-import type { AssetAssignment, DispatchJob } from '../types';
+import type { DispatchJob } from '../types';
 import { checkHandoverForm } from './rental/handover-form';
+import {
+    MAX_PHOTOS,
+    parseReservationId,
+    toReservationOption,
+} from './rental/handover-options';
+import type { RentalReservationOption } from './rental/handover-options';
 import {
     HandoverSyncBanner,
     ReadingField,
@@ -27,121 +24,13 @@ import {
     SignOffFields,
     UnitClientRow,
 } from './rental/handover-sections';
-
-const MAX_PHOTOS = 4;
-
-type HandoverAssetOption = Pick<
-    AssetAssignment,
-    'operational_asset_id' | 'asset_code' | 'asset_name'
->;
-
-interface RentalReservationOption {
-    reservationId: number;
-    jobId: number;
-    reference: string;
-    client: string;
-    statusLabel: string;
-    isCompleted: boolean;
-    suggestedMode: 'checkout' | 'return';
-    assets: HandoverAssetOption[];
-}
-
-function parseReservationId(value: string | number | undefined): number | null {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return value;
-    }
-
-    if (typeof value === 'string' && value.trim().length > 0) {
-        const parsed = parseInt(value, 10);
-
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-
-    return null;
-}
-
-function toReservationOption(job: DispatchJob): RentalReservationOption | null {
-    if (
-        job.source?.type !== 'rental_reservation' ||
-        typeof job.source.id !== 'number' ||
-        job.status?.value === 'cancelled'
-    ) {
-        return null;
-    }
-
-    const isCompleted =
-        job.status?.value === 'completed' || Boolean(job.completed_at);
-
-    return {
-        reservationId: job.source.id,
-        jobId: job.id,
-        reference: job.source.reference || job.reference,
-        client: job.client,
-        statusLabel:
-            job.status?.label || (isCompleted ? 'Completed' : 'Active'),
-        isCompleted,
-        suggestedMode: isCompleted ? 'return' : 'checkout',
-        assets: (job.asset_assignments ?? []).map((asset) => ({
-            operational_asset_id: asset.operational_asset_id,
-            asset_code: asset.asset_code,
-            asset_name: asset.asset_name,
-        })),
-    };
-}
-
-export interface RentalHandoverScreenProps {
-    jobId?: number;
-    reservationId?: string | number;
-    reservationReference?: string;
-    clientName?: string;
-    assetId?: number;
-    assetName?: string;
-    assetCode?: string;
-    assignedAssets?: HandoverAssetOption[];
-    rentalJobs?: DispatchJob[];
-    apiClient?: Pick<FieldApiClient, 'fetchJobHistory'>;
-    actorId?: number | string;
-    mode?: 'checkout' | 'return';
-    syncStatus?:
-        'idle' | 'saving' | 'queued' | 'submitting' | 'success' | 'failed';
-    syncErrorMessage?: string | null;
-    onBack?: () => void;
-    onCompleteCheckout?: (data: RentalCheckoutData) => void | Promise<void>;
-    onCompleteReturn?: (data: RentalReturnData) => void | Promise<void>;
-    onRetrySync?: () => void;
-}
-
-export interface RentalCheckoutData {
-    jobId?: number;
-    reservationId?: number;
-    assetId?: number;
-    hourMeter: number;
-    fuelLevelPercent: number;
-    conditionAssessment?: 'excellent' | 'good' | 'fair' | 'poor';
-    conditionNotes?: string;
-    damageNoted?: boolean;
-    damageNotes?: string;
-    photos: PhotoAttachment[];
-    signatureBase64?: string;
-    signeeName: string;
-    signeeRole?: string;
-}
-
-export interface RentalReturnData {
-    jobId?: number;
-    reservationId?: number;
-    assetId?: number;
-    hourMeter: number;
-    fuelLevelPercent: number;
-    conditionAssessment?: 'excellent' | 'good' | 'fair' | 'poor';
-    conditionNotes?: string;
-    damageNoted: boolean;
-    damageNotes?: string;
-    photos: PhotoAttachment[];
-    signatureBase64?: string;
-    signeeName: string;
-    signeeRole?: string;
-}
+import { createStyles } from './rental/handover-styles';
+import type { RentalHandoverScreenProps } from './rental/handover-types';
+export type {
+    RentalHandoverScreenProps,
+    RentalCheckoutData,
+    RentalReturnData,
+} from './rental/handover-types';
 
 export const RentalHandoverScreen: React.FC<RentalHandoverScreenProps> = ({
     jobId,
@@ -916,115 +805,3 @@ export const RentalHandoverScreen: React.FC<RentalHandoverScreenProps> = ({
         </View>
     );
 };
-
-const createStyles = (theme: ThemeColors) =>
-    StyleSheet.create({
-        screen: {
-            backgroundColor: theme.canvas,
-            flex: 1,
-        },
-        scrollContent: {
-            paddingBottom: 32,
-            paddingHorizontal: 16,
-        },
-        flex: {
-            flex: 1,
-        },
-        helper: {
-            color: theme.textSecondary,
-            fontSize: 14,
-            lineHeight: 20,
-        },
-        helperGap: {
-            marginTop: 8,
-        },
-        readings: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            gap: 16,
-            padding: 16,
-        },
-        assetList: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            marginTop: 8,
-            overflow: 'hidden',
-        },
-        assetRow: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 16,
-            minHeight: 64,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-        },
-        assetDivider: {
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-        },
-        assetCode: {
-            color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '700',
-        },
-        assetName: {
-            color: theme.textSecondary,
-            fontSize: 14,
-        },
-        notes: {
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 12,
-            borderWidth: 1,
-            color: theme.textPrimary,
-            fontSize: 16,
-            minHeight: 96,
-            padding: 12,
-            textAlignVertical: 'top',
-        },
-        problems: {
-            gap: 4,
-            marginTop: 16,
-        },
-        error: {
-            color: theme.hazardRedText,
-            fontSize: 14,
-            fontWeight: '500',
-            marginTop: 8,
-        },
-        bar: {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-            gap: 8,
-            paddingBottom: 16,
-            paddingHorizontal: 16,
-            paddingTop: 12,
-        },
-        barNote: {
-            color: theme.textSecondary,
-            fontSize: 12,
-        },
-        save: {
-            alignItems: 'center',
-            backgroundColor: theme.brandAmber,
-            borderRadius: 12,
-            justifyContent: 'center',
-            minHeight: 56,
-        },
-        saveBusy: {
-            opacity: 0.6,
-        },
-        saveText: {
-            color: theme.surfaceDark,
-            fontSize: 16,
-            fontWeight: '700',
-        },
-        pressed: {
-            opacity: 0.85,
-        },
-    });
