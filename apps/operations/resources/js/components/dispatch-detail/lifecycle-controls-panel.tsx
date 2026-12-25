@@ -38,16 +38,18 @@ function lifecyclePanelReducer(
     }
 }
 
-export function LifecycleControlsPanel({
-    job,
-    capabilities,
-    reopenRequestKey = 0,
-}: {
+export interface LifecycleControlsPanelProps {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
     /** Increment to open the Reopen as Draft form from an external button (e.g. cancelled header banner). */
     reopenRequestKey?: number;
-}) {
+}
+
+export function LifecycleControlsPanel({
+    job,
+    capabilities,
+    reopenRequestKey = 0,
+}: LifecycleControlsPanelProps) {
     const [activeAction, dispatchAction] = useReducer(
         lifecyclePanelReducer,
         null,
