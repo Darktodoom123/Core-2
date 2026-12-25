@@ -1,100 +1,19 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
-import {
-    AlertTriangle,
-    Check,
-    Download,
-    Info,
-    LockKeyhole,
-    Plus,
-    X,
-} from 'lucide-react';
+import { Download, LockKeyhole, Plus } from 'lucide-react';
 import {
     Suspense,
-    lazy,
     useCallback,
     useEffect,
     useReducer,
     useRef,
     useState,
 } from 'react';
-import type { ReactNode } from 'react';
 import { Button, EmptyState, Panel } from '@/components/ui';
 import type { DispatchDeskView } from '@/components/workspace/dispatch-desk/types';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
-import {
-    SuccessToast,
-    successToastKey,
-} from '@/components/workspace/success-toast';
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
-
-const OperationsOverviewDashboard = lazy(() =>
-    import('@/components/dashboards/operations-overview-dashboard').then(
-        (m) => ({ default: m.OperationsOverviewDashboard }),
-    ),
-);
-const SosResponseQueue = lazy(() =>
-    import('@/components/sos/sos-response-queue').then((m) => ({
-        default: m.SosResponseQueue,
-    })),
-);
-const AssignWorkspace = lazy(() =>
-    import('@/components/workspace/assign/assign-workspace').then((m) => ({
-        default: m.AssignWorkspace,
-    })),
-);
-const DispatchWorkspaceEntry = lazy(() =>
-    import('@/components/workspace/dispatch-workspace-entry').then((m) => ({
-        default: m.DispatchWorkspaceEntry,
-    })),
-);
-const FleetSurface = lazy(() =>
-    import('@/components/workspace/fleet').then((m) => ({
-        default: m.FleetSurface,
-    })),
-);
-const FuelSurface = lazy(() =>
-    import('@/components/workspace/fuel').then((m) => ({
-        default: m.FuelSurface,
-    })),
-);
-const ApprovalsSurface = lazy(() =>
-    import('@/components/approvals').then((m) => ({
-        default: m.ApprovalsSurface,
-    })),
-);
-const ReportsSurface = lazy(() =>
-    import('@/components/workspace/reports-workspace-section').then((m) => ({
-        default: m.ReportsSurface,
-    })),
-);
-const NotificationsSurface = lazy(() =>
-    import('@/components/workspace/notifications-workspace-section').then(
-        (m) => ({ default: m.NotificationsSurface }),
-    ),
-);
-const ArchiveSurface = lazy(() =>
-    import('@/components/workspace/archive-workspace-section').then((m) => ({
-        default: m.ArchiveSurface,
-    })),
-);
-const GptRecommendationsSurface = lazy(() =>
-    import('@/components/workspace/gpt-workspace-section').then((m) => ({
-        default: m.GptRecommendationsSurface,
-    })),
-);
-const UserManagementWorkspaceSection = lazy(() =>
-    import('@/components/workspace/personnel/user-management-workspace-section').then(
-        (m) => ({ default: m.UserManagementWorkspaceSection }),
-    ),
-);
-const AuditSurface = lazy(() =>
-    import('@/components/workspace/audit/audit-surface').then((m) => ({
-        default: m.AuditSurface,
-    })),
-);
-import { cn } from '@/lib/utils';
 import {
     clearOtherSectionParams,
     clearSectionFilterParams,
@@ -104,237 +23,45 @@ import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
     RefreshScope,
-    ScopeRefreshState,
-    WorkspaceFlash,
     WorkspacePageProps,
-    WorkspaceFreshness,
-    WorkspaceScopeFreshness,
     WorkspaceNavigationItem,
-    WorkspaceRefreshState,
     WorkspaceSection,
 } from '@/types/workspace';
-
-const FALLBACK_POLL_INTERVAL_MS = 15_000;
-const DEFAULT_REFRESH_ERROR =
-    'The workspace could not be refreshed. Review the current data before continuing.';
-
-const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
-    overview: [
-        'jobs',
-        'clients',
-        'serviceRequests',
-        'assets',
-        'assets_total',
-        'fuelRequests',
-        'locations',
-        'approvals',
-        'users',
-        'gptRecommendations',
-        'handledToday',
-    ],
-    dispatch: [
-        'projectPlanning',
-        'jobs',
-        'clients',
-        'serviceRequests',
-        'rentalHandoffs',
-        'incoming_total',
-        'dispatch_desk_counts',
-        'assets',
-        'assets_total',
-        'approvals',
-        'dispatchResourceUsers',
-        'gptRecommendations',
-    ],
-    assign: [
-        'projectPlanning',
-        'jobs',
-        'assets',
-        'assets_total',
-        'dispatchResourceUsers',
-    ],
-    assets: [
-        'assets',
-        'assets_total',
-        'assets_pagination',
-        'selectedAsset',
-        'locations',
-    ],
-    tracking: [
-        'assets',
-        'assets_total',
-        'assets_pagination',
-        'selectedAsset',
-        'locations',
-    ],
-    fuel: [
-        'fuelRequests',
-        'fuelRequests_total',
-        'fuelRequests_stats',
-        'fuelRequests_pagination',
-        'fuel_config',
-        'assets',
-        'assets_total',
-        'reportExports',
-    ],
-    approvals: ['approvals'],
-    reports: [
-        'jobReports',
-        'jobReports_total',
-        'jobReports_pagination',
-        'reportExports',
-        'jobs',
-        'sosHistory',
-    ],
-    notifications: [
-        'notifications',
-        'notifications_total',
-        'notifications_has_more',
-    ],
-    archive: ['archivedJobs', 'archivedJobs_total', 'archivedJobs_pagination'],
-    'gpt-recommendations': [
-        'gptRecommendations',
-        'gptRecommendationHistory_pagination',
-        'gptSelectedRecommendation',
-        'jobs',
-    ],
-    users: ['users'],
-    audit: ['reportExports'],
-    sos: ['sosHistory', 'sosEmergencyContacts'],
-};
-
-function urlSearchOf(url: string): string {
-    const index = url.indexOf('?');
-
-    return index === -1 ? '' : url.slice(index);
-}
-
-function hasSectionProps(
-    props: WorkspacePageProps,
-    section: WorkspaceSection,
-): boolean {
-    return SECTION_PROPS[section].every((prop) => prop in props);
-}
-
-interface WorkspaceCoordinatorState {
-    wsState: ConnectionStatus;
-    refreshState: WorkspaceRefreshState;
-    notificationsLoading: boolean;
-}
-
-type WorkspaceCoordinatorAction =
-    | { type: 'WS_STATE_CHANGED'; status: ConnectionStatus }
-    | { type: 'CHANNEL_ERROR' }
-    | {
-          type: 'REFRESH_BEGIN';
-          scope: RefreshScope;
-          mode: RefreshMode;
-          attemptedAt: string;
-      }
-    | {
-          type: 'REFRESH_SUCCESS';
-          scope: RefreshScope;
-          mode: RefreshMode;
-          freshness: WorkspaceFreshness;
-          now: string;
-      }
-    | { type: 'REFRESH_FAILURE'; scope: RefreshScope; message: string }
-    | { type: 'SERVER_REFRESH_SYNC'; workspace: WorkspaceFreshness }
-    | { type: 'NOTIFICATIONS_START' }
-    | { type: 'NOTIFICATIONS_END' };
-
-function workspaceCoordinatorReducer(
-    state: WorkspaceCoordinatorState,
-    action: WorkspaceCoordinatorAction,
-): WorkspaceCoordinatorState {
-    switch (action.type) {
-        case 'WS_STATE_CHANGED':
-            return state.wsState === action.status
-                ? state
-                : { ...state, wsState: action.status };
-        case 'CHANNEL_ERROR':
-            return state.wsState === 'failed'
-                ? state
-                : { ...state, wsState: 'failed' };
-        case 'REFRESH_BEGIN':
-            return {
-                ...state,
-                refreshState: {
-                    ...state.refreshState,
-                    [action.scope]: {
-                        ...state.refreshState[action.scope],
-                        status: 'refreshing',
-                        mode: action.mode,
-                        last_attempt_at: action.attemptedAt,
-                        error: null,
-                    },
-                },
-            };
-        case 'REFRESH_SUCCESS': {
-            const refreshedScope = scopeFreshness(
-                action.freshness,
-                action.scope,
-            );
-            const updatedScope = successfulRefreshState(
-                state.refreshState[action.scope],
-                refreshedScope,
-                action.mode,
-                action.now,
-            );
-
-            if (action.scope === 'workspace') {
-                return {
-                    ...state,
-                    refreshState: {
-                        workspace: updatedScope,
-                        tracking: successfulRefreshState(
-                            state.refreshState.tracking,
-                            scopeFreshness(action.freshness, 'tracking'),
-                            action.mode,
-                            action.now,
-                        ),
-                    },
-                };
-            }
-
-            return {
-                ...state,
-                refreshState: {
-                    ...state.refreshState,
-                    tracking: updatedScope,
-                },
-            };
-        }
-        case 'REFRESH_FAILURE':
-            return {
-                ...state,
-                refreshState: {
-                    ...state.refreshState,
-                    [action.scope]: {
-                        ...state.refreshState[action.scope],
-                        status: 'failed',
-                        error: action.message,
-                    },
-                },
-            };
-        case 'SERVER_REFRESH_SYNC':
-            return {
-                ...state,
-                refreshState: applyFullRefreshFreshness(
-                    state.refreshState,
-                    action.workspace,
-                ),
-            };
-        case 'NOTIFICATIONS_START':
-            return state.notificationsLoading
-                ? state
-                : { ...state, notificationsLoading: true };
-        case 'NOTIFICATIONS_END':
-            return !state.notificationsLoading
-                ? state
-                : { ...state, notificationsLoading: false };
-    }
-}
+import {
+    DEFAULT_REFRESH_ERROR,
+    FALLBACK_POLL_INTERVAL_MS,
+    SECTION_PROPS,
+    hasSectionProps,
+    urlSearchOf,
+    workspaceCoordinatorReducer,
+} from '../components/workspace/workspace-page/workspace-coordinator';
+import type { WorkspaceCoordinatorState } from '../components/workspace/workspace-page/workspace-coordinator';
+import {
+    createInitialRefreshState,
+    getInitialWsState,
+    getPageWorkspaceFreshness,
+    isStale,
+} from '../components/workspace/workspace-page/workspace-freshness';
+import {
+    ApprovalsSurface,
+    ArchiveSurface,
+    AssignWorkspace,
+    AuditSurface,
+    DispatchWorkspaceEntry,
+    FleetSurface,
+    FuelSurface,
+    GptRecommendationsSurface,
+    NotificationsSurface,
+    OperationsOverviewDashboard,
+    ReportsSurface,
+    SosResponseQueue,
+    UserManagementWorkspaceSection,
+} from '../components/workspace/workspace-page/workspace-lazy-sections';
+import {
+    FlashNotice,
+    StateNotice,
+    WorkspaceSectionLoading,
+} from '../components/workspace/workspace-page/workspace-page-parts';
 
 export default function Workspace(props: WorkspacePageProps) {
     const page = usePage();
@@ -1821,190 +1548,4 @@ export default function Workspace(props: WorkspacePageProps) {
             </LiveWorkspaceShell>
         </>
     );
-}
-
-function WorkspaceSectionLoading({ section }: { section: WorkspaceSection }) {
-    return (
-        <section
-            className="space-y-4 p-4 md:p-6"
-            aria-busy="true"
-            aria-live="polite"
-            aria-label={`${section} section loading`}
-        >
-            <div className="h-8 w-56 animate-pulse rounded-lg bg-surface-subtle" />
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {[1, 2, 3].map((item) => (
-                    <div
-                        key={item}
-                        className="h-32 animate-pulse rounded-xl border border-line bg-surface"
-                    />
-                ))}
-            </div>
-            <p className="sr-only">Loading {section} data.</p>
-        </section>
-    );
-}
-
-function FlashNotice({ flash }: { flash: WorkspaceFlash }) {
-    if (flash.tone === 'success') {
-        return <SuccessToast key={successToastKey(flash)} flash={flash} />;
-    }
-
-    return <StateNotice tone={flash.tone} message={flash.message} />;
-}
-
-function StateNotice({
-    tone,
-    message,
-    onDismiss,
-    action,
-}: {
-    tone: WorkspaceFlash['tone'];
-    message: string;
-    onDismiss?: () => void;
-    action?: ReactNode;
-}) {
-    const Icon =
-        tone === 'success'
-            ? Check
-            : tone === 'warning'
-              ? AlertTriangle
-              : tone === 'error'
-                ? X
-                : Info;
-
-    return (
-        <div
-            className={cn(
-                'flex items-start gap-3 rounded-lg px-3 py-2.5 text-sm',
-                tone === 'success' && 'bg-success-soft text-success-strong',
-                tone === 'warning' && 'bg-warning-soft text-warning-strong',
-                tone === 'error' && 'bg-danger-soft text-danger',
-                tone === 'info' && 'bg-info-soft text-info-strong',
-            )}
-            role={tone === 'error' ? 'alert' : 'status'}
-        >
-            <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p className="min-w-0 flex-1 leading-5">{message}</p>
-            {action}
-            {onDismiss && (
-                <button
-                    type="button"
-                    onClick={onDismiss}
-                    className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
-                    aria-label="Dismiss message"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-            )}
-        </div>
-    );
-}
-
-function isStale(
-    refreshedAt: string,
-    staleAfterSeconds: number,
-    currentTime: number,
-) {
-    return (
-        currentTime - new Date(refreshedAt).getTime() > staleAfterSeconds * 1000
-    );
-}
-
-function getInitialWsState(): ConnectionStatus {
-    // Keep the server render and the first client render deterministic. The
-    // realtime connection state is synchronized after hydration in the effect
-    // above, so reading Echo during initial render can cause a mismatch.
-    return 'disconnected';
-}
-
-function createInitialRefreshState(
-    freshness: WorkspaceFreshness,
-): WorkspaceRefreshState {
-    return {
-        workspace: createInitialScopeRefreshState(freshness, 'workspace'),
-        tracking: createInitialScopeRefreshState(freshness, 'tracking'),
-    };
-}
-
-function createInitialScopeRefreshState(
-    freshness: WorkspaceFreshness,
-    scope: RefreshScope,
-): ScopeRefreshState {
-    const scopedFreshness = scopeFreshness(freshness, scope);
-
-    return {
-        ...scopedFreshness,
-        status: 'idle',
-        mode: 'initial',
-        last_attempt_at: null,
-        last_success_at: null,
-        error: null,
-    };
-}
-
-function getPageWorkspaceFreshness(
-    page: unknown,
-    fallback: WorkspaceFreshness,
-): WorkspaceFreshness {
-    if (
-        typeof page === 'object' &&
-        page !== null &&
-        'props' in page &&
-        typeof page.props === 'object' &&
-        page.props !== null &&
-        'workspace' in page.props &&
-        typeof page.props.workspace === 'object' &&
-        page.props.workspace !== null
-    ) {
-        return page.props.workspace as WorkspaceFreshness;
-    }
-
-    return fallback;
-}
-
-function scopeFreshness(
-    freshness: WorkspaceFreshness,
-    scope: RefreshScope,
-): WorkspaceScopeFreshness {
-    if (scope === 'tracking' && freshness.tracking) {
-        return freshness.tracking;
-    }
-
-    return {
-        refreshed_at: freshness.refreshed_at,
-        stale_after_seconds: freshness.stale_after_seconds,
-    };
-}
-
-function successfulRefreshState(
-    current: ScopeRefreshState,
-    freshness: WorkspaceScopeFreshness,
-    mode: RefreshMode,
-    completedAt: string,
-): ScopeRefreshState {
-    return {
-        ...current,
-        ...freshness,
-        status: 'succeeded',
-        mode,
-        last_success_at: completedAt,
-        error: null,
-    };
-}
-
-function applyFullRefreshFreshness(
-    current: WorkspaceRefreshState,
-    freshness: WorkspaceFreshness,
-): WorkspaceRefreshState {
-    return {
-        workspace: {
-            ...current.workspace,
-            ...scopeFreshness(freshness, 'workspace'),
-        },
-        tracking: {
-            ...current.tracking,
-            ...scopeFreshness(freshness, 'tracking'),
-        },
-    };
 }
