@@ -127,9 +127,8 @@ Desktop.ini
 !/Docs/plans/
 /Docs/plans/*
 !/Docs/plans/Roadmap.md
-# Keep only the shareable Graphify report; rebuild and local state stay untracked.
+# Graphify output is generated locally by the git hooks; none of it is tracked.
 /graphify-out/*
-!/graphify-out/GRAPH_REPORT.md
 .ai-reports/
 !.ai-reports/
 .ai-reports/*
