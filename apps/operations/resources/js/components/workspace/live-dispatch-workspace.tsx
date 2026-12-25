@@ -67,6 +67,21 @@ import {
 export type { DerivedConflict } from './live-dispatch/live-dispatch-helpers';
 export { ScheduleBoardTable } from './live-dispatch/schedule-board-table';
 
+export interface LiveDispatchWorkspaceProps {
+    jobs: DispatchJobViewModel[];
+    clients: ClientViewModel[];
+    serviceRequests: ServiceRequestViewModel[];
+    rentalHandoffs: RentalDispatchHandoffViewModel[];
+    assets?: AssetViewModel[];
+    approvals?: ApprovalViewModel[];
+    users?: DispatchResourceUserViewModel[];
+    gptRecommendations?: GptRecommendationViewModel[];
+    capabilities: WorkspaceCapabilities;
+    canCreate: boolean;
+    refreshing: boolean;
+    initialServiceRequestId?: number | null;
+}
+
 export function LiveDispatchWorkspace({
     jobs,
     clients,
@@ -80,20 +95,7 @@ export function LiveDispatchWorkspace({
     canCreate,
     refreshing,
     initialServiceRequestId,
-}: {
-    jobs: DispatchJobViewModel[];
-    clients: ClientViewModel[];
-    serviceRequests: ServiceRequestViewModel[];
-    rentalHandoffs: RentalDispatchHandoffViewModel[];
-    assets?: AssetViewModel[];
-    approvals?: ApprovalViewModel[];
-    users?: DispatchResourceUserViewModel[];
-    gptRecommendations?: GptRecommendationViewModel[];
-    capabilities: WorkspaceCapabilities;
-    canCreate: boolean;
-    refreshing: boolean;
-    initialServiceRequestId?: number | null;
-}) {
+}: LiveDispatchWorkspaceProps) {
     const { url: currentWorkspaceUrl } = usePage();
     const returnTo = currentWorkspaceUrl || '/?view=dispatch';
     const [query, setQuery] = useState('');
