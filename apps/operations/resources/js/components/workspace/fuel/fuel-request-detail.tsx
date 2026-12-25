@@ -16,6 +16,11 @@ export type {
     FuelRequestDetailProps,
 } from './request-detail/fuel-request-detail-types';
 
+/**
+ * The selected fuel request beside the list: authorization inset, what was asked
+ * for, the action it is waiting for (rendered in DetailPanel's DS4 action bar),
+ * its progress, and the refuelling record.
+ */
 export function FuelRequestDetail(props: FuelRequestDetailProps) {
     const state = useFuelRequestDetail(props);
     const {
