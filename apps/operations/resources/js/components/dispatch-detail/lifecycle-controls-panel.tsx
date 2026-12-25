@@ -1,49 +1,16 @@
 import { router, useForm } from '@inertiajs/react';
 import { Check, TriangleAlert } from 'lucide-react';
-import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { BreakGlassDialog, Button, Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import type { DispatchDetailPageProps } from '@/types/workspace';
-
-/** v3 F07 reason chips; in the field (F07c) "Asset unavailable" gives way to "Other". */
-const CANCEL_REASONS = [
-    'Client cancelled',
-    'Weather',
-    'Asset unavailable',
-    'Site not ready',
-];
-const FIELD_CANCEL_REASONS = [
-    'Client cancelled',
-    'Weather',
-    'Site not ready',
-    'Other',
-];
-
-type LifecycleActionMode = 'cancel' | 'reopen' | 'archive' | 'restore' | null;
-
-type LifecyclePanelAction =
-    | { type: 'OPEN'; mode: Exclude<LifecycleActionMode, null> }
-    | { type: 'CLOSE' };
-
-function lifecyclePanelReducer(
-    _state: LifecycleActionMode,
-    action: LifecyclePanelAction,
-): LifecycleActionMode {
-    switch (action.type) {
-        case 'OPEN':
-            return action.mode;
-        case 'CLOSE':
-            return null;
-    }
-}
-
-export interface LifecycleControlsPanelProps {
-    job: DispatchDetailPageProps['job'];
-    capabilities: DispatchDetailPageProps['capabilities'];
-    /** Increment to open the Reopen as Draft form from an external button (e.g. cancelled header banner). */
-    reopenRequestKey?: number;
-}
+import {
+    CANCEL_REASONS,
+    FIELD_CANCEL_REASONS,
+    lifecyclePanelReducer,
+} from './lifecycle/lifecycle-controls-types';
+import type { LifecycleControlsPanelProps } from './lifecycle/lifecycle-controls-types';
+export type { LifecycleControlsPanelProps } from './lifecycle/lifecycle-controls-types';
 
 export function LifecycleControlsPanel({
     job,
