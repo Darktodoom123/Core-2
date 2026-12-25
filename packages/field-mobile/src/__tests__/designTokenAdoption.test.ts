@@ -15,8 +15,14 @@ const MIGRATED = [
         .readdirSync(path.join(SRC, 'components', 'cards', 'job-card'))
         .map((file) => `components/cards/job-card/${file}`),
     ...fs
-        .readdirSync(path.join(SRC, 'components', 'fuel'))
-        .map((file) => `components/fuel/${file}`),
+        .readdirSync(path.join(SRC, 'components', 'fuel'), {
+            withFileTypes: true,
+        })
+        .filter((entry) => entry.isFile())
+        .map((entry) => `components/fuel/${entry.name}`),
+    ...fs
+        .readdirSync(path.join(SRC, 'components', 'fuel', 'log-form'))
+        .map((file) => `components/fuel/log-form/${file}`),
     ...fs
         .readdirSync(path.join(SRC, 'components', 'home'))
         .map((file) => `components/home/${file}`),
