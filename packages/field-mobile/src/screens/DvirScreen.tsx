@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import type { PhotoAttachment } from '../components/attachments/PhotoAttachmentPicker';
 import { Icon } from '../components/common/Icon';
 import { PreTripDefectFallbackModal } from '../components/index';
@@ -15,12 +15,8 @@ import type {
 } from '../components/inspection';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ReplacementRequestSheet } from '../components/sheets/replacement-request/replacement-request-sheet';
-import type { FieldApiClient } from '../services/apiClient';
-import type { CommandOutboxManager } from '../services/commandOutbox';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { useTheme, useThemedStyles } from '../theme';
-import type { ThemeColors } from '../theme';
-import type { AssetAssignment, DvirInspectionRecord } from '../types/index';
 import {
     getEquipmentPresentation,
     resolveDesignatedEquipmentType,
@@ -50,6 +46,8 @@ import {
 } from './dvir/dvir-record-builder';
 import { DvirRemarksSection } from './dvir/dvir-remarks-section';
 import { DvirSafetyStatusSection } from './dvir/dvir-safety-status-section';
+import { createStyles } from './dvir/dvir-screen-styles';
+import type { DvirScreenProps } from './dvir/dvir-screen-types';
 import type { PostTripAnswers } from './dvir/post-trip-checks';
 import {
     failedPostTripChecks,
@@ -58,36 +56,7 @@ import {
     unansweredPostTripChecks,
 } from './dvir/post-trip-checks';
 import { useDvirHistory } from './dvir/use-dvir-history';
-
-export interface DvirScreenProps {
-    actorId?: number | string;
-    assetCode?: string;
-    assetName?: string;
-    assetKind?: string;
-    equipmentType?: DesignatedEquipmentType;
-    inspectorName?: string;
-    activeJobReference?: string;
-    dispatchJobId?: number | null;
-    initialMode?: 'pre_trip' | 'post_trip' | 'history';
-    apiClient?: FieldApiClient;
-    commandOutbox?: CommandOutboxManager;
-    assetAssignments?: AssetAssignment[];
-    selectedAssetId?: number | null;
-    operationalAssetId?: number | null;
-    onSelectAsset?: (assetId: number) => void;
-    onBack?: () => void;
-    onSaveInspectionRecord?: (record: DvirInspectionRecord) => void;
-    onDefectLockout?: (assetCode: string, record: DvirInspectionRecord) => void;
-    /** Asks dispatch for a replacement; the phone never switches units itself. */
-    onRequestReplacement?: (note: string) => void;
-    /** False when there is no job to send a replacement request with. */
-    canRequestReplacement?: boolean;
-    onSwitchToStandby?: () => void;
-    onPreTripPassed?: (assetCode: string, record: DvirInspectionRecord) => void;
-    onPreTripPending?: () => void;
-    /** Where Back goes after saving; shown on the button. */
-    returnLabel?: string;
-}
+export type { DvirScreenProps } from './dvir/dvir-screen-types';
 
 export const DvirScreen: React.FC<DvirScreenProps> = ({
     actorId = '1',
@@ -836,39 +805,3 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         </View>
     );
 };
-
-const createStyles = (theme: ThemeColors) =>
-    StyleSheet.create({
-        screenRoot: {
-            backgroundColor: theme.canvas,
-            flex: 1,
-        },
-        scrollView: {
-            flex: 1,
-        },
-        contentContainer: {
-            padding: 16,
-            paddingBottom: 24,
-        },
-        formContainer: {
-            gap: 20,
-        },
-        freshInspectionBanner: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
-            backgroundColor: theme.successEmeraldLight,
-            borderColor: theme.successEmerald,
-            borderWidth: 1,
-            borderRadius: 12,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            marginBottom: 14,
-        },
-        freshInspectionText: {
-            color: theme.successEmeraldText,
-            fontSize: 12,
-            fontWeight: '700',
-            flex: 1,
-        },
-    });
