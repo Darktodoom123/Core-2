@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { fuelDraftStore } from '../../storage/fuelDraftStore';
-import type {
-    FuelDraftStore,
-    FuelLogDraft,
-} from '../../storage/fuelDraftStore';
+import type { FuelLogDraft } from '../../storage/fuelDraftStore';
 import { useTheme } from '../../theme';
 import { fuelNoReceiptReasons } from '../../types/fuel';
-import type {
-    FuelNoReceiptReason,
-    FuelReceiptUpload,
-    MobileFuelRequest,
-    RecordFuelPayload,
-} from '../../types/fuel';
+import type { FuelNoReceiptReason } from '../../types/fuel';
 import type { PhotoAttachment } from '../attachments/PhotoAttachmentPicker';
 import { Icon } from '../common/Icon';
 import { isFuelPoExpired } from './fuel-authorization-card';
@@ -36,6 +28,8 @@ import {
 } from './log-form/fuel-log-form-helpers';
 import type { LogFieldErrors } from './log-form/fuel-log-form-helpers';
 import { SmallAction, styles } from './log-form/fuel-log-form-parts';
+import type { FuelLogFormProps } from './log-form/fuel-log-form-props';
+export type { FuelLogFormProps } from './log-form/fuel-log-form-props';
 
 export function FuelLogForm({
     request,
@@ -46,19 +40,7 @@ export function FuelLogForm({
     draftStore,
     onSave,
     onCancel,
-}: {
-    request: MobileFuelRequest;
-    busy: boolean;
-    isOnline: boolean;
-    outboxReady: boolean;
-    actorId?: number;
-    draftStore?: FuelDraftStore;
-    onSave: (
-        payload: RecordFuelPayload,
-        receipt?: FuelReceiptUpload,
-    ) => Promise<boolean>;
-    onCancel: () => void;
-}) {
+}: FuelLogFormProps) {
     const { theme } = useTheme();
     const poExpired = isFuelPoExpired(request);
     const fuelSource = request.fuel_source ?? null;
