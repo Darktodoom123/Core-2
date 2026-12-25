@@ -24,7 +24,7 @@ Look for:
 3. **Determine save location:**
    - Ask: "Would this pattern be useful in a different project?"
    - **Global** (the host's global skills folder, for example `~/.claude/skills/` in Claude Code): Generic patterns usable across 2+ projects (bash compatibility, LLM API behavior, debugging techniques, etc.)
-   - **Project** (`.agents/skills/<name>/SKILL.md` in Core-2, loaded by Antigravity and Codex; gitignored): Project-specific knowledge (quirks of a particular config file, project-specific architecture decisions, etc.). The folder name must equal the frontmatter `name`, and the description must not overlap an existing skill's job.
+   - **Project** (`.agents/skills/<name>/SKILL.md` in Core-2, loaded by Antigravity and Codex; tracked in git): Project-specific knowledge (quirks of a particular config file, project-specific architecture decisions, etc.). The folder name must equal the frontmatter `name`, and the description must not overlap an existing skill's job.
    - Requirements and business rules are not skills: they go to `Docs/srs/` (see `update-docs`).
    - When in doubt, choose Global (moving Global → Project is easier than the reverse)
 

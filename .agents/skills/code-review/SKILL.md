@@ -32,6 +32,7 @@ Comprehensive security and quality review of uncommitted changes.
 
 ```bash
 git diff --name-only HEAD
+git ls-files --others --exclude-standard   # new files; git diff does not list them
 ```
 
 If no changed files, stop: "Nothing to review."
@@ -114,7 +115,7 @@ Read each changed file **in full** (not just the diff hunks — you need surroun
 For PR reviews, fetch the full file contents at the PR head revision:
 ```bash
 gh pr diff <NUMBER> --name-only | while IFS= read -r file; do
-  gh api "repos/{owner}/{repo}/contents/$file?ref=<head-branch>" --jq '.content' | base64 -d
+  gh api "repos/{owner}/{repo}/contents/$file?ref=refs/pull/<NUMBER>/head" --jq '.content' | base64 -d
 done
 ```
 
@@ -235,12 +236,11 @@ gh api "repos/{owner}/{repo}/pulls/<NUMBER>/comments" \
   -f commit_id="$(gh pr view <NUMBER> --json headRefOid --jq .headRefOid)"
 ```
 
-Alternatively, post a single review with multiple inline comments at once:
+Alternatively, post a single review with multiple inline comments at once. Put the whole request in the file: with `--input`, `gh` sends `-f` fields as query parameters, not in the body.
 ```bash
-gh api "repos/{owner}/{repo}/pulls/<NUMBER>/reviews" \
-  -f event="COMMENT" \
-  -f body="<overall summary>" \
-  --input comments.json  # [{"path": "file", "line": N, "body": "comment"}, ...]
+# review.json: {"event": "COMMENT", "body": "<overall summary>",
+#               "comments": [{"path": "<file>", "line": <N>, "side": "RIGHT", "body": "<comment>"}]}
+gh api "repos/{owner}/{repo}/pulls/<NUMBER>/reviews" --method POST --input review.json
 ```
 
 ### Phase 8 — OUTPUT

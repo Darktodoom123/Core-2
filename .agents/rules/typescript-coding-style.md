@@ -177,7 +177,7 @@ async function loadUser(userId: string): Promise<User> {
 
 ## Input Validation
 
-Use Zod for schema-based validation and infer types from the schema:
+Narrow external data with type guards, as the existing code does. Zod is not a declared dependency of Core-2; the example below applies only if the project adopts it:
 
 ```typescript
 import { z } from 'zod'

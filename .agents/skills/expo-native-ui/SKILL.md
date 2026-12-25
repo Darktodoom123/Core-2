@@ -77,8 +77,7 @@ such change; a JavaScript-only change only needs Metro.
 - Never use legacy expo-permissions.
 - `expo-audio` not `expo-av`; `expo-video` not `expo-av`.
 - `react-native-safe-area-context` not React Native SafeAreaView.
-- `process.env.EXPO_OS` not `Platform.OS`.
-- `React.use` not `React.useContext`.
+- Use `Platform.OS` and `useContext`, as the existing client code does.
 - Never use intrinsic elements like `img` or `div` unless in a webview or Expo DOM component.
 - **iOS — not applicable to Core-2:** `expo-image` `sf:` SF Symbol sources, `expo-glass-effect` liquid glass, `Color` from `expo-router`.
 
