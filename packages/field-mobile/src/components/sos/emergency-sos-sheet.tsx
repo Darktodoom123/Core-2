@@ -12,7 +12,6 @@ import {
     Modal,
     Pressable,
     ScrollView,
-    StyleSheet,
     Text,
     Vibration,
     View,
@@ -20,13 +19,7 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { usePlaceName } from '../../services/placeNames';
 import { useTheme, useThemedStyles } from '../../theme';
-import type { ThemeColors } from '../../theme';
 import type {
-    ActivateSosIncidentPayload,
-    DispatchJob,
-    SosDeliveryState,
-    SosEmergencyAction,
-    SosIncident,
     SosIncidentCategory,
     SosLocationSnapshot,
 } from '../../types/index';
@@ -36,6 +29,9 @@ import {
     EmergencyContactActions,
     withEmergencyFallback,
 } from './emergency-contact-actions';
+import { createStyles } from './emergency-sos-sheet-styles';
+import { HOLD_DURATION_MS, HOLD_TICK_MS } from './emergency-sos-sheet-types';
+import type { EmergencySosSheetProps } from './emergency-sos-sheet-types';
 import { SOS_CANCEL_WINDOW_MS, SosCancelWindow } from './sos-cancel-window';
 import {
     EMERGENCY_CATEGORIES,
@@ -48,33 +44,7 @@ import { SosHoldButton } from './sos-hold-button';
 import { LOCATION_REFRESH_MS, preferLocationFix } from './sos-location';
 import { SosReadySummary } from './sos-ready-summary';
 import { SosStatusBand } from './sos-status-band';
-
-const HOLD_DURATION_MS = 2_000;
-const HOLD_TICK_MS = 50;
-export interface EmergencySosSheetProps {
-    visible: boolean;
-    jobs: DispatchJob[];
-    activeIncident?: SosIncident | null;
-    deliveryState: SosDeliveryState;
-    sosEnabled?: boolean;
-    errorMessage?: string | null;
-    isOnline: boolean | null;
-    actions: SosEmergencyAction[];
-    onClose: () => void;
-    onDone?: () => void;
-    onRetryFailed?: () => void;
-    onDismissFailed?: () => void;
-    onActivate: (payload: ActivateSosIncidentPayload) => Promise<void>;
-    onClassify: (category: SosIncidentCategory, note?: string) => Promise<void>;
-    /** Calls off a false alarm during the short window after sending. */
-    onCancelAlert?: () => Promise<void>;
-    onGetLocation?: () => Promise<{
-        latitude: number;
-        longitude: number;
-        accuracyMetres?: number | null;
-        observedAt?: string | null;
-    } | null>;
-}
+export type { EmergencySosSheetProps } from './emergency-sos-sheet-types';
 
 export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     visible,
@@ -893,137 +863,3 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
         </Modal>
     );
 };
-
-const createStyles = (theme: ThemeColors) =>
-    StyleSheet.create({
-        root: {
-            backgroundColor: theme.canvas,
-            flex: 1,
-        },
-        appBar: {
-            alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderBottomColor: theme.border,
-            borderBottomWidth: 1,
-            flexDirection: 'row',
-            minHeight: 56,
-            paddingLeft: 16,
-            paddingRight: 4,
-        },
-        title: {
-            color: theme.textPrimary,
-            flex: 1,
-            fontSize: 18,
-            fontWeight: '700',
-        },
-        close: {
-            alignItems: 'center',
-            borderRadius: 24,
-            height: 48,
-            justifyContent: 'center',
-            width: 48,
-        },
-        pressed: {
-            transform: [{ scale: 0.985 }],
-        },
-        scroll: {
-            paddingBottom: 24,
-        },
-        content: {
-            paddingHorizontal: 16,
-        },
-        section: {
-            color: theme.textSecondary,
-            fontSize: 14,
-            fontWeight: '700',
-            marginBottom: 8,
-            marginTop: 24,
-        },
-        note: {
-            color: theme.textSecondary,
-            fontSize: 14,
-            lineHeight: 20,
-            marginTop: 12,
-        },
-        footer: {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingTop: 16,
-        },
-        hint: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            textAlign: 'center',
-        },
-        hintAlert: {
-            color: theme.hazardRedText,
-            fontWeight: '700',
-        },
-        done: {
-            alignItems: 'center',
-            backgroundColor: theme.brandAmber,
-            borderRadius: 12,
-            justifyContent: 'center',
-            minHeight: 56,
-        },
-        doneText: {
-            color: theme.surfaceDark,
-            fontSize: 16,
-            fontWeight: '700',
-        },
-        errorBanner: {
-            backgroundColor: theme.hazardRedLight,
-            borderColor: theme.hazardRed,
-            borderRadius: 12,
-            borderWidth: 1,
-            gap: 4,
-            marginTop: 16,
-            padding: 14,
-        },
-        errorBannerTitle: {
-            color: theme.hazardRedText,
-            fontSize: 15,
-            fontWeight: '700',
-        },
-        errorBannerBody: {
-            color: theme.textPrimary,
-            fontSize: 14,
-            lineHeight: 20,
-        },
-        failedActionsRow: {
-            flexDirection: 'row',
-            gap: 10,
-            marginBottom: 4,
-        },
-        failedActionPrimary: {
-            alignItems: 'center',
-            backgroundColor: theme.brandAmber,
-            borderRadius: 12,
-            flex: 1,
-            justifyContent: 'center',
-            minHeight: 48,
-        },
-        failedActionPrimaryText: {
-            color: theme.surfaceDark,
-            fontSize: 15,
-            fontWeight: '700',
-        },
-        failedActionSecondary: {
-            alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.borderStrong,
-            borderRadius: 12,
-            borderWidth: 1,
-            flex: 1,
-            justifyContent: 'center',
-            minHeight: 48,
-        },
-        failedActionSecondaryText: {
-            color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '600',
-        },
-    });
