@@ -77,7 +77,7 @@ export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
                 openCreate,
             );
     }, [planning.can_edit]);
-    const dragged = useRef<{
+    const draggedRef = useRef<{
         x: number;
         plan: number;
         phase: number;
@@ -275,12 +275,12 @@ export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
                         <div
                             className="overflow-x-auto"
                             onDragOver={(event) => {
-                                if (dragged.current) {
+                                if (draggedRef.current) {
                                     event.preventDefault();
                                 }
                             }}
                             onDrop={(event) => {
-                                const drag = dragged.current;
+                                const drag = draggedRef.current;
 
                                 if (!drag) {
                                     return;
@@ -304,7 +304,7 @@ export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
                                     });
                                 }
 
-                                dragged.current = null;
+                                draggedRef.current = null;
                             }}
                             tabIndex={0}
                             aria-label="Project planning timeline"
@@ -566,7 +566,7 @@ export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
                                                                 onDragStart={(
                                                                     event,
                                                                 ) => {
-                                                                    dragged.current =
+                                                                    draggedRef.current =
                                                                         {
                                                                             x: event.clientX,
                                                                             plan: plan.id,
@@ -582,7 +582,7 @@ export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
                                                                     );
                                                                 }}
                                                                 onDragEnd={() => {
-                                                                    dragged.current =
+                                                                    draggedRef.current =
                                                                         null;
                                                                 }}
                                                                 className="grid min-h-10 w-full grid-cols-[20rem_1fr] border-t border-line/60 bg-surface text-left hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
