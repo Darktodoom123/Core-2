@@ -45,6 +45,10 @@ export function useTrackingMapMarkers({
     overviewSourceRef,
     markerSelectionRef,
 }: TrackingMapContentProps & TrackingMapSourcesState) {
+    // React Compiler skipped all of TrackingMapContent before it was split into hooks,
+    // because the component carried an exhaustive-deps suppression; keep it uncompiled.
+    'use no memo';
+
     useEffect(() => {
         type Entry = {
             key: string;
