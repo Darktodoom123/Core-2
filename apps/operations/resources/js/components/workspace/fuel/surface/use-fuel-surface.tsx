@@ -35,6 +35,9 @@ export function useFuelSurface({
     fuelConfig,
     hasReportsNav = true,
 }: FuelSurfaceProps) {
+    // Moved out of FuelSurface, which React Compiler cannot compile (try/finally and throw inside try/catch), so this code has never been memoised; keep it opted out until memoising it is tested.
+    'use no memo';
+
     const query = useFuelQuery();
     const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
