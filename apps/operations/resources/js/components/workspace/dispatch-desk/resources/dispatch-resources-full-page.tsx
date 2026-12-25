@@ -34,13 +34,11 @@ import {
     operatorGroupOf,
 } from './dispatch-resources-helpers';
 import type { ResourceRow } from './dispatch-resources-types';
-import type { DispatchResourcesState } from './use-dispatch-resources';
+import type { DispatchResourcesFullPageProps } from './dispatch-resources-types';
 
 export function DispatchResourcesFullPage({
     state,
-}: {
-    state: DispatchResourcesState;
-}) {
+}: DispatchResourcesFullPageProps) {
     const {
         returnTo,
         refreshing,
