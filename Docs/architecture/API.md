@@ -468,7 +468,7 @@ All endpoints enforce named rate limiters defined in `bootstrap/app.php` and rou
 - `throttle:uploads`: Attachment uploads (20 requests/minute).
 - `throttle:exports`: Report generation (10 requests/minute).
 
-When a client exceeds limits, the server returns HTTP `429 Too Many Requests` with a standard `Retry-After: <seconds>` header. The native mobile client (`apiClient.ts`) and durable outbox engine (`commandOutbox.ts`, with the backoff in `outbox/outboxSettlementLayer.ts`) parse this header and automatically delay queued synchronization attempts using bounded exponential backoff.
+When a client exceeds limits, the server returns HTTP `429 Too Many Requests` with a standard `Retry-After: <seconds>` header. The native mobile client (`apiClient.ts`, with response handling in `api/fieldApiBase.ts`) and durable outbox engine (`commandOutbox.ts`, with the backoff in `outbox/outboxSettlementLayer.ts`) parse this header and automatically delay queued synchronization attempts using bounded exponential backoff.
 
 ## Tracking Microservice Internal REST API (`apps/tracking`)
 

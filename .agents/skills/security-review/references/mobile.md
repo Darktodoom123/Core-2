@@ -15,12 +15,12 @@ Paths are relative to `packages/field-mobile/`.
 ## 2. Transport
 
 - [ ] `src/auth/config.ts` rejects non-HTTPS `EXPO_PUBLIC_API_BASE_URL` in production; do not weaken that check.
-- [ ] All requests go through `src/services/apiClient.ts`; no ad-hoc `fetch` to other hosts with the bearer token.
+- [ ] All requests go through `src/services/apiClient.ts` and its layers in `src/services/api/`; no ad-hoc `fetch` to other hosts with the bearer token.
 - [ ] No cleartext-traffic allowance added for release builds.
 
 ## 3. Offline outbox and idempotency
 
-- [ ] Every queued mutation gets one UUID v4 command id at enqueue time; `apiClient.ts` sends it as both `Idempotency-Key` and `X-Command-Id`. Retries reuse the same id.
+- [ ] Every queued mutation gets one UUID v4 command id at enqueue time; `getHeaders` in `src/services/api/fieldApiBase.ts` sends it as both `Idempotency-Key` and `X-Command-Id`. Retries reuse the same id.
 - [ ] The server, not the device, decides HoS limits, assignment acceptance and lockouts; the app replays and accepts 409 `stale_version` / conflict responses without forcing.
 - [ ] Outbox rows hold only the payload the endpoint needs; drop PII and coordinates once sent.
 - [ ] Stored offline session has an allowance window (`allowanceHours`) and clock-rollback guard (`lastObservedTime`); review changes to those for extension abuse.
