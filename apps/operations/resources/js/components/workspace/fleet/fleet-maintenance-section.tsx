@@ -14,7 +14,7 @@ import { useFleetMaintenance } from './maintenance/use-fleet-maintenance';
 export type { FleetMaintenanceSectionProps } from './maintenance/maintenance-order-action';
 
 export function FleetMaintenanceSection(props: FleetMaintenanceSectionProps) {
-    // Split out of FleetMaintenanceSection, which React Compiler cannot compile (logical/ternary test blocks), so this code has never been memoised; keep it opted out until memoising it is tested.
+    // Before the split, React Compiler could not compile this component (logical/ternary test blocks), so it has never been memoised; keep it opted out until memoising it is tested.
     'use no memo';
 
     const state = useFleetMaintenance(props);
