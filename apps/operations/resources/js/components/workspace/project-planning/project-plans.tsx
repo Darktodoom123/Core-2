@@ -15,9 +15,7 @@ import { Badge, Button, Input, Panel } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type {
-    AssetViewModel,
     ProjectPhaseViewModel,
-    ProjectPlanningViewModel,
     ProjectPlanViewModel,
 } from '@/types/workspace';
 import { CoverageForm } from './coverage';
@@ -30,6 +28,7 @@ import {
 } from './forms';
 import { PhasePanel, PlanStatus } from './phase-panel';
 import type { PlanningEditor, Scale } from './planning-types';
+import type { ProjectPlansProps } from './project-plans-props';
 import {
     Dialog,
     Errors,
@@ -42,14 +41,9 @@ import {
 import { timelinePosition, timelineWindow } from './timeline';
 import { TimelineLane } from './timeline-lane';
 import { TimelineTable } from './timeline-table';
+export type { ProjectPlansProps } from './project-plans-props';
 
-export function ProjectPlans({
-    planning,
-    assets,
-}: {
-    planning: ProjectPlanningViewModel;
-    assets: AssetViewModel[];
-}) {
+export function ProjectPlans({ planning, assets }: ProjectPlansProps) {
     const initial = new URLSearchParams(
         typeof window === 'undefined' ? '' : window.location.search,
     );
