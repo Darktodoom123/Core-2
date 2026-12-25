@@ -64,114 +64,19 @@ import { usePreciseLocation } from '@/services/reverse-geocoder';
 import type {
     AssetViewModel,
     DvirInspectionViewModel,
-    LocationUpdateViewModel,
-    MaintenanceWorkOrderViewModel,
-    SosIncidentViewModel,
-    WorkspaceCapabilities,
 } from '@/types/workspace';
-
-export interface FleetDetailPaneProps {
-    asset: AssetViewModel;
-    assetLocation?: LocationUpdateViewModel | null;
-    activeSosIncidents?: SosIncidentViewModel[];
-    capabilities: WorkspaceCapabilities;
-    onViewFullTracking?: () => void;
-    onBackToList?: () => void;
-    onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
-}
-
-const DETAIL_TABS = [
-    'overview',
-    'status',
-    'inspections',
-    'maintenance',
-    'documents',
-    'dvir',
-    'trips',
-] as const;
-
-type DetailTab = (typeof DETAIL_TABS)[number];
-
-function formatDurationMinutes(minutes: number | null | undefined): string {
-    if (
-        minutes === null ||
-        minutes === undefined ||
-        !Number.isFinite(minutes)
-    ) {
-        return 'Unavailable';
-    }
-
-    const rounded = Math.max(0, Math.round(minutes));
-
-    return `${Math.floor(rounded / 60)}h ${String(rounded % 60).padStart(2, '0')}m`;
-}
-
-function formatRecordedAt(value: string | null | undefined): string {
-    return value
-        ? formatDateTime(value, 'Time unavailable')
-        : 'Time unavailable';
-}
-
-function inspectionResultLabel(result: string): string {
-    return (
-        {
-            passed: 'Passed',
-            conditional: 'Conditional',
-            failed: 'Failed',
-            defect_flagged: 'Defects identified',
-            critical_defect: 'Critical defect',
-        }[result] ?? humanize(result)
-    );
-}
-
-function isWorkOrderPostRepairVerified(
-    order: MaintenanceWorkOrderViewModel,
-    asset: AssetViewModel,
-): boolean {
-    if (!order.completed_at) {
-        return false;
-    }
-
-    const completedAtMs = new Date(order.completed_at).getTime();
-    const qualifyingInspection = [...(asset.inspections ?? [])]
-        .sort(
-            (a, b) =>
-                new Date(b.completed_at ?? 0).getTime() -
-                    new Date(a.completed_at ?? 0).getTime() || b.id - a.id,
-        )
-        .find(
-            (inspection) =>
-                inspection.result === 'passed' &&
-                inspection.type === 'post_repair' &&
-                Boolean(inspection.completed_at) &&
-                new Date(inspection.completed_at!).getTime() >= completedAtMs,
-        );
-
-    if (!qualifyingInspection?.completed_at) {
-        return false;
-    }
-
-    const verifiedAt = new Date(qualifyingInspection.completed_at).getTime();
-    const hasSubsequentLegacyDefect = (asset.inspections ?? []).some(
-        (inspection) =>
-            inspection.result !== 'passed' &&
-            Boolean(inspection.completed_at) &&
-            (new Date(inspection.completed_at!).getTime() > verifiedAt ||
-                (new Date(inspection.completed_at!).getTime() === verifiedAt &&
-                    inspection.id > qualifyingInspection.id)),
-    );
-    const hasSubsequentDvirDefect = [
-        ...(asset.dvir_inspections ?? []),
-        ...(asset.latest_dvir ? [asset.latest_dvir] : []),
-    ].some(
-        (dvir) =>
-            (dvir.has_defects || dvir.critical_defects_count > 0) &&
-            Boolean(dvir.completed_at) &&
-            new Date(dvir.completed_at!).getTime() > verifiedAt,
-    );
-
-    return !hasSubsequentLegacyDefect && !hasSubsequentDvirDefect;
-}
+import {
+    DETAIL_TABS,
+    formatDurationMinutes,
+    formatRecordedAt,
+    inspectionResultLabel,
+    isWorkOrderPostRepairVerified,
+} from './detail-pane/fleet-detail-pane-helpers';
+import type {
+    DetailTab,
+    FleetDetailPaneProps,
+} from './detail-pane/fleet-detail-pane-helpers';
+export type { FleetDetailPaneProps } from './detail-pane/fleet-detail-pane-helpers';
 
 export function FleetDetailPane({
     asset,
