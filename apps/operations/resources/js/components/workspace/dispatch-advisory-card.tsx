@@ -13,7 +13,6 @@ import {
     Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import {
     formatDateTime,
@@ -22,61 +21,16 @@ import {
 } from '@/lib/formatters';
 import { normalizeConflicts } from '@/lib/gpt-advice';
 import { cn } from '@/lib/utils';
-import type { GptRecommendationViewModel } from '@/types/workspace';
+import { getInitials } from './dispatch-advisory/advisory-card-helpers';
+import type { DispatchAdvisoryCardProps } from './dispatch-advisory/advisory-card-helpers';
+import {
+    ExpiryCountdown,
+    Placeholder,
+    ResourceGroup,
+} from './dispatch-advisory/advisory-card-parts';
+export type { DispatchAdvisoryCardProps } from './dispatch-advisory/advisory-card-helpers';
 
 export { formatResourceCount };
-
-export interface DispatchAdvisoryCardProps {
-    jobId: number;
-    recommendation?: GptRecommendationViewModel;
-    automatic: boolean;
-    busy: boolean;
-    canRequest: boolean;
-    canReview: boolean;
-    canRetry: boolean;
-    canViewHistory?: boolean;
-    error: string | null;
-    manualAssignmentUrl?: string;
-    pollingStopped?: boolean;
-    onRequest: () => void;
-    onRetry: () => void;
-    onRefreshStatus?: () => void;
-    onReview: (
-        selectedPersonnelIds?: number[],
-        selectedAssetIds?: number[],
-    ) => void;
-    onReject: () => void;
-    details?: ReactNode;
-    appliedNotice?: string | null;
-    embedded?: boolean;
-}
-
-function ExpiryCountdown({ expiresAtMs }: { expiresAtMs: number }) {
-    const [now, setNow] = useState(() => Date.now());
-
-    useEffect(() => {
-        if (expiresAtMs <= Date.now()) {
-            return;
-        }
-
-        const timer = window.setInterval(() => {
-            const current = Date.now();
-            setNow(current);
-
-            if (current >= expiresAtMs) {
-                window.clearInterval(timer);
-            }
-        }, 1000);
-
-        return () => window.clearInterval(timer);
-    }, [expiresAtMs]);
-
-    const secondsLeft = Math.max(0, Math.ceil((expiresAtMs - now) / 1000));
-
-    return (
-        <>{` (${Math.floor(secondsLeft / 60)}m ${secondsLeft % 60}s left)`}</>
-    );
-}
 
 export function DispatchAdvisoryCard({
     jobId,
@@ -1114,78 +1068,5 @@ export function DispatchAdvisoryCard({
                 )}
             </div>
         </section>
-    );
-}
-
-function getInitials(name?: string | null): string {
-    if (!name) {
-        return '';
-    }
-
-    const clean = name.trim();
-
-    if (!clean) {
-        return '';
-    }
-
-    const parts = clean.split(/\s+/);
-
-    if (parts.length === 1) {
-        return parts[0].substring(0, 2).toUpperCase();
-    }
-
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function ResourceGroup({
-    label,
-    icon,
-    empty,
-    children,
-}: {
-    label: string;
-    icon: ReactNode;
-    empty: string;
-    children: ReactNode[];
-}) {
-    return (
-        <div className="py-2 first:pt-0 last:pb-0">
-            <div className="mb-2 flex items-center justify-between gap-2">
-                <h5 className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-                    <span className="text-ink-soft">{icon}</span>
-                    <span>{label}</span>
-                </h5>
-                <span className="inline-flex items-center rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-soft tabular-nums">
-                    {children.length}
-                </span>
-            </div>
-            {children.length ? (
-                <ul className="space-y-2">{children}</ul>
-            ) : (
-                <p className="rounded-lg border border-line bg-surface-subtle/40 px-3 py-2 text-xs text-ink-soft">
-                    {empty}
-                </p>
-            )}
-        </div>
-    );
-}
-
-function Placeholder({
-    label,
-    icon,
-    subtitle,
-}: {
-    label: string;
-    icon: ReactNode;
-    subtitle: string;
-}) {
-    return (
-        <div className="flex items-center gap-3 py-3 text-ink-soft">
-            {icon}
-            <div className="min-w-0">
-                <p className="text-xs font-medium text-ink">{label}</p>
-                <p className="mt-0.5 text-[11px] text-ink-soft">{subtitle}</p>
-            </div>
-        </div>
     );
 }
