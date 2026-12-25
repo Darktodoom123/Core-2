@@ -16,6 +16,7 @@ Run before PRs, after major changes, and pre-deploy.
 
 - Prefer the root scripts in the `AGENTS.md` Validation Commands table (`composer run lint:check`, `composer run types:check`, `composer test`). Run the raw `php artisan` and `vendor/bin` commands below from `apps/operations` or `apps/tracking`.
 - **Never leave a cached config in a development checkout.** With `config:cache` in place, Laravel ignores the test environment in `phpunit.xml`, so `php artisan test` with `RefreshDatabase` can wipe the database named in `.env`. Run the Phase 6 cache commands only in the deployment target or a disposable container; if you ran them locally, run `php artisan optimize:clear` before any test.
+- Coverage needs Xdebug or PCOV and CI sets no threshold. Without a driver, report coverage as not measured.
 - Horizon and Psalm are not installed, and there is no `QueueHealthcheck` job; skip those steps.
 
 ## When to Use

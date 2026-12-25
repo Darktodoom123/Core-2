@@ -25,7 +25,7 @@ The review/audit pass. It finds, verifies and ranks problems; `laravel-security`
    - `composer --working-dir=apps/operations audit --locked` and `composer --working-dir=apps/tracking audit --locked`
    - `npm audit --omit=dev --audit-level=high`
    - `composer run types:check` (PHPStan level 7, both apps) and `npm run lint:check`
-   - Security suites touched by the diff, e.g. `php apps/operations/artisan test --filter=RateLimitingTest`, `apps/operations/tests/Feature/Security/`, `apps/operations/tests/Feature/Authorization/RolePermissionMatrixTest.php`, `apps/tracking/tests/Tracking/ServiceAuthenticationTest.php`; for mobile `npm run test:mobile`.
+   - Security suites touched by the diff, run from inside the app folder: in `apps/operations`, `php artisan test tests/Feature/Security` and `php artisan test tests/Feature/Authorization`; in `apps/tracking`, `vendor/bin/pest tests/Tracking/ServiceAuthenticationTest.php`; for mobile `npm run test:mobile`.
    - Grep the diff for secrets/PII: `git diff | grep -nEi "secret|token|password|api[_-]?key|Bearer |BEGIN .*PRIVATE"`.
 3. **High-risk areas first** (next section), then walk the pattern table for every touched file.
 4. **Verify each finding** against the code: read the middleware stack in `apps/operations/bootstrap/app.php`, the policy, the FormRequest and the test that should cover it. Drop anything you cannot show is reachable.
@@ -62,7 +62,7 @@ Paths starting with `app/` or `config/` are under `apps/operations/`.
 | `exec`, `shell_exec`, `proc_open`, `passthru`, `system`, `Process::run("... $input")` | CRITICAL | No shell. If unavoidable, `Process::run([...argv])` array form with allowlisted args |
 | SSRF: `Http::get($userOrDbUrl)` without host/scheme allowlist, redirects followed, private/metadata IPs reachable | HIGH | Route through `IntegrationUrlGuard` (DNS pinning, blocks link-local/metadata/CGNAT); `->withoutRedirecting()`; timeouts; URLs only from config |
 | Read-check-write on allocation, HoS or lockout state without lock | CRITICAL | `DB::transaction` + `lockForUpdate()` in ascending `id` order (`->orderBy('id')->lockForUpdate()`) |
-| Dispatch mutation without optimistic `version` check | HIGH | Compare `$job->version`, throw `VersionConflictException` (409 `stale_version`) |
+| Dispatch mutation without optimistic `version` check | HIGH | Compare `$job->version` on the locked row; API controllers throw `VersionConflictException` (409 `stale_version`), web and planning actions a `version` validation error |
 | Mutating API endpoint without idempotency | HIGH | `IdempotentCommandService::resolveCommandId()` + `process()`; UUID v4 via `Idempotency-Key` / `X-Command-Id` / `command_id` |
 | HMAC compared with `==`, no timestamp window, or digest not bound to body/path | CRITICAL | `hash_equals`, bounded window, sign method + canonical target + timestamp + payload digest (as `ValidateServiceSignature` does) |
 | R2/S3 upload or other network I/O inside `DB::transaction` | HIGH | Upload first, persist in the transaction, delete on failure (`UploadAttachmentAction` pattern) |

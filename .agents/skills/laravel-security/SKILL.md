@@ -1,289 +1,86 @@
 ---
 name: laravel-security
-description: Laravel security best practices for authn/authz, validation, CSRF, mass assignment, file uploads, secrets, rate limiting, and secure deployment.
-origin: ECC
-version: 1.0.0
-rollback: true
-observation_hooks: true
-feedback_hooks: true
+description: Implement secure Laravel code in Core-2 (apps/operations, apps/tracking) — auth middleware, policies, input validation, uploads, rate limits, sessions, secrets, outbound HTTP, signed requests. To review or audit existing code for vulnerabilities, use security-review.
+origin: ECC, rewritten for Core-2
+version: 2.0.0
 ---
 
-# Laravel Security Best Practices
+# Laravel Security in Core-2
 
-Comprehensive security guidance for Laravel applications to protect against common vulnerabilities.
+How to write the secure version. `security-review` is the audit checklist that finds problems. Most protections already exist: extend them, never add a second copy.
 
-## When to Activate
+Paths are relative to `apps/operations/` unless they start with `apps/`.
 
-- Adding authentication or authorization
-- Handling user input and file uploads
-- Building new API endpoints
-- Managing secrets and environment settings
-- Hardening production deployments
+## Already in place
 
-## How It Works
+| Concern | Owner |
+| :--- | :--- |
+| CSRF | Web group in `bootstrap/app.php`; only `security/csp-report` is exempt. Inertia sends the token |
+| CSP and security headers | `EnforceSecurityHeaders` (per-request nonce). Do not add another header middleware: it would overwrite the nonce policy |
+| Cross-site request isolation | `EnforceFetchMetadata` |
+| CORS | `config/cors.php`, from `CORS_ALLOWED_ORIGINS`; wildcards are rejected |
+| Proxies | `trustProxies` in `bootstrap/app.php`; `X-Forwarded-Host` is deliberately not trusted |
+| Sessions | `config/session.php`: secure cookie and encryption on by default in production, HTTP-only, `lax` |
+| Password policy | `Password::defaults()` in `app/Providers/AppServiceProvider.php` |
+| Error format | Exception handlers in `bootstrap/app.php`: generic message plus `request_id` |
 
-- Middleware provides baseline protections (CSRF via `VerifyCsrfToken`, security headers via `SecurityHeaders`).
-- Guards and policies enforce access control (`auth:sanctum`, `$this->authorize`, policy middleware).
-- Form Requests validate and shape input (`UploadInvoiceRequest`) before it reaches services.
-- Rate limiting adds abuse protection (`RateLimiter::for('login')`) alongside auth controls.
-- Data safety comes from encrypted casts, mass-assignment guards, and signed routes (`URL::temporarySignedRoute` + `signed` middleware).
+If one of these blocks a feature, explain the conflict to the user instead of loosening it.
 
-## Core Security Settings
+## Authentication
 
-- `APP_DEBUG=false` in production
-- `APP_KEY` must be set and rotated on compromise
-- Set `SESSION_SECURE_COOKIE=true` and `SESSION_SAME_SITE=lax` (or `strict` for sensitive apps)
-- Configure trusted proxies for correct HTTPS detection
+- Field API routes: `['auth:sanctum', 'active', 'api-token', 'throttle:...']`. Web routes: `['auth', 'active', 'verified']`. Copy the neighbouring group.
+- Tokens expire through `config/sanctum.php`; there is no refresh-token flow. Issue tokens with named abilities, not `*`, and revoke them on logout, password change and suspension.
+- Regenerate the session on login and privilege change.
+- A password change must also rotate the current session and revoke other sessions and tokens. Extend the existing flow in `AccountSettingsController` (web) or `AccountApiController` (API) instead of writing `$user->update(['password' => ...])` somewhere new.
+- Validate new passwords with `Password::defaults()`, not a hand-written rule. It is `null` in `local` and `testing`, so tests do not exercise the production policy.
 
-## Session and Cookie Hardening
+## Authorization
 
-- Set `SESSION_HTTP_ONLY=true` to prevent JavaScript access
-- Use `SESSION_SAME_SITE=strict` for high-risk flows
-- Regenerate sessions on login and privilege changes
-
-## Authentication and Tokens
-
-- Use Laravel Sanctum or Passport for API auth
-- Prefer short-lived tokens with refresh flows for sensitive data
-- Revoke tokens on logout and compromised accounts
-
-Example route protection:
+Every endpoint needs a server-side check. Hiding a control in the UI is not one.
 
 ```php
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
-
-Route::middleware('auth:sanctum')->get('/me', function (Request $request) {
-    return $request->user();
-});
+Gate::authorize('update', $fuelRequest);              // controller
+Gate::forUser($actor)->authorize('activate', $job);   // action
 ```
 
-## Password Security
+- `$this->authorize()` does not exist here, because the base `Controller` is empty.
+- Policies live in the module (`app/Modules/<Module>/Policies/`) and are registered with `Gate::policy()` in its provider. Check Spatie permissions through `PermissionName`, never a role sent by the client.
+- Check the record as well as the role: an operator reaches only their own assignments, inspections, fuel requests and SOS incidents. Scope list queries too, for example with `visibleTo($user)`.
+- A FormRequest may return `true` from `authorize()` only when the controller or action authorizes the loaded model.
+- Add new permissions to `RolePermissionSeeder` and `tests/Feature/Authorization/RolePermissionMatrixTest.php`.
 
-- Hash passwords with `Hash::make()` and never store plaintext
-- Use Laravel's password broker for reset flows
+## Input
 
-```php
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules\Password;
+- Validate in a FormRequest with types, bounds, enums and `exists`. Use `$request->validated()`, never `$request->all()`.
+- Keep `$fillable` explicit. Leave out `is_active`, roles and other fields the actor must not set; assign those in the action.
+- Bind values in raw SQL (`whereRaw('lower(code) = ?', [$code])`). Pick sort columns and directions from an allowlist, because bindings do not protect identifiers.
+- Never build shell commands or storage paths from input.
+- Render user text as text. No HTML sanitizer is installed, so do not use `{!! !!}` or `dangerouslySetInnerHTML` with user data.
 
-$validated = $request->validate([
-    'password' => ['required', 'string', Password::min(12)->letters()->mixedCase()->numbers()->symbols()],
-]);
+## File uploads
 
-$user->update(['password' => Hash::make($validated['password'])]);
-```
+Use `App\Platform\Attachments\Actions\UploadAttachmentAction`. It checks the file with `AttachmentFilePolicy`, stores it outside the database transaction and removes it if the write fails.
 
-## Authorization: Policies and Gates
+- Protected files belong on a disk from `StorageFallbackService::resolveProtectedDisk()`. The `public`, `r2` and `r2-public` disks are public.
+- Serve files through an authorized controller with `throttle:downloads`, or a short-lived signed URL. A signature proves the link was issued, not who is using it, so authorize as well when the file is sensitive.
 
-- Use policies for model-level authorization
-- Enforce authorization in controllers and services
+## Rate limits
 
-```php
-$this->authorize('update', $project);
-```
+Reuse a named limiter from `AppServiceProvider`: `login`, `password-reset`, `uploads`, `downloads`, `exports`, `gpt`, `geocoding`, `weather`, `location`, `sos`, `handover-claims`, `integrations`. Otherwise use `throttle:N,1`, or add a limiter there keyed by user ID, then IP. Test it in `tests/Feature/Security/RateLimitingTest.php`.
 
-Use policy middleware for route-level enforcement:
+## Service calls and outbound HTTP
 
-```php
-use Illuminate\Support\Facades\Route;
+- Operations signs calls to Tracking in `HttpTrackingClient`, and `ValidateServiceSignature` in `apps/tracking` verifies them. Change both sides and their tests together.
+- External peers go through `VerifyExternalServiceSignature`. Compare signatures with `hash_equals()`.
+- Outbound URLs come from config. Pass any configurable URL through `IntegrationUrlGuard`, and set `timeout()`, `connectTimeout()` and `withoutRedirecting()`.
 
-Route::put('/projects/{project}', [ProjectController::class, 'update'])
-    ->middleware(['auth:sanctum', 'can:update,project']);
-```
+## Secrets, encryption and logs
 
-## Validation and Data Sanitization
+- Read secrets with `config()`, backed by `env()` in `config/*.php`. Put only placeholders in `.env.example`. Validate signing secrets with `SigningSecretValidator`.
+- Encrypt sensitive columns with the `encrypted` cast. They cannot be searched, so add a keyed hash column if you need lookups.
+- Changing `APP_KEY` makes sessions and encrypted columns unreadable unless the old key is kept in `APP_PREVIOUS_KEYS`. If a secret leaked, rotate it before cleaning up history.
+- Log IDs and the request ID only. Leave out tokens, OTPs, emails, phone numbers and coordinates entirely. Redact text with `SensitiveTextRedactor` before it reaches GPT.
 
-- Always validate inputs with Form Requests
-- Use strict validation rules and type checks
-- Never trust request payloads for derived fields
+## Before reporting done
 
-## Mass Assignment Protection
-
-- Use `$fillable` or `$guarded` and avoid `Model::unguard()`
-- Prefer DTOs or explicit attribute mapping
-
-## SQL Injection Prevention
-
-- Use Eloquent or query builder parameter binding
-- Avoid raw SQL unless strictly necessary
-
-```php
-DB::select('select * from users where email = ?', [$email]);
-```
-
-## XSS Prevention
-
-- Blade escapes output by default (`{{ }}`)
-- Use `{!! !!}` only for trusted, sanitized HTML
-- Sanitize rich text with a dedicated library
-
-## CSRF Protection
-
-- Keep `VerifyCsrfToken` middleware enabled
-- Include `@csrf` in forms and send XSRF tokens for SPA requests
-
-For SPA authentication with Sanctum, ensure stateful requests are configured:
-
-```php
-// config/sanctum.php
-'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', 'localhost')),
-```
-
-## File Upload Safety
-
-- Validate file size, MIME type, and extension
-- Store uploads outside the public path when possible
-- Scan files for malware if required
-
-```php
-final class UploadInvoiceRequest extends FormRequest
-{
-    public function authorize(): bool
-    {
-        return (bool) $this->user()?->can('upload-invoice');
-    }
-
-    public function rules(): array
-    {
-        return [
-            'invoice' => ['required', 'file', 'mimes:pdf', 'max:5120'],
-        ];
-    }
-}
-```
-
-```php
-$path = $request->file('invoice')->store(
-    'invoices',
-    config('filesystems.private_disk', 'local') // set this to a non-public disk
-);
-```
-
-## Rate Limiting
-
-- Apply `throttle` middleware on auth and write endpoints
-- Use stricter limits for login, password reset, and OTP
-
-```php
-use Illuminate\Cache\RateLimiting\Limit;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
-
-RateLimiter::for('login', function (Request $request) {
-    return [
-        Limit::perMinute(5)->by($request->ip()),
-        Limit::perMinute(5)->by(strtolower((string) $request->input('email'))),
-    ];
-});
-```
-
-## Secrets and Credentials
-
-- Never commit secrets to source control
-- Use environment variables and secret managers
-- Rotate keys after exposure and invalidate sessions
-
-## Encrypted Attributes
-
-Use encrypted casts for sensitive columns at rest.
-
-```php
-protected $casts = [
-    'api_token' => 'encrypted',
-];
-```
-
-## Security Headers
-
-- Add CSP, HSTS, and frame protection where appropriate
-- Use trusted proxy configuration to enforce HTTPS redirects
-
-Example middleware to set headers:
-
-```php
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
-
-final class SecurityHeaders
-{
-    public function handle(Request $request, \Closure $next): Response
-    {
-        $response = $next($request);
-
-        $response->headers->add([
-            'Content-Security-Policy' => "default-src 'self'",
-            'Strict-Transport-Security' => 'max-age=31536000', // add includeSubDomains/preload only when all subdomains are HTTPS
-            'X-Frame-Options' => 'DENY',
-            'X-Content-Type-Options' => 'nosniff',
-            'Referrer-Policy' => 'no-referrer',
-        ]);
-
-        return $response;
-    }
-}
-```
-
-## CORS and API Exposure
-
-- Restrict origins in `config/cors.php`
-- Avoid wildcard origins for authenticated routes
-
-```php
-// config/cors.php
-return [
-    'paths' => ['api/*', 'sanctum/csrf-cookie'],
-    'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    'allowed_origins' => ['https://app.example.com'],
-    'allowed_headers' => [
-        'Content-Type',
-        'Authorization',
-        'X-Requested-With',
-        'X-XSRF-TOKEN',
-        'X-CSRF-TOKEN',
-    ],
-    'supports_credentials' => true,
-];
-```
-
-## Logging and PII
-
-- Never log passwords, tokens, or full card data
-- Redact sensitive fields in structured logs
-
-```php
-use Illuminate\Support\Facades\Log;
-
-Log::info('User updated profile', [
-    'user_id' => $user->id,
-    'email' => '[REDACTED]',
-    'token' => '[REDACTED]',
-]);
-```
-
-## Dependency Security
-
-- Run `composer audit` regularly
-- Pin dependencies with care and update promptly on CVEs
-
-## Signed URLs
-
-Use signed routes for temporary, tamper-proof links.
-
-```php
-use Illuminate\Support\Facades\URL;
-
-$url = URL::temporarySignedRoute(
-    'downloads.invoice',
-    now()->addMinutes(15),
-    ['invoice' => $invoice->id]
-);
-```
-
-```php
-use Illuminate\Support\Facades\Route;
-
-Route::get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])
-    ->name('downloads.invoice')
-    ->middleware('signed');
-```
+Add tests for the refused cases (401, 403, 422, 429), run the suites in `tests/Feature/Security/` and `tests/Feature/Authorization/`, and run `composer --working-dir=apps/operations audit --locked` if dependencies changed. For auth, uploads, signing or secrets, finish with `security-review`.

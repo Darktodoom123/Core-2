@@ -25,7 +25,7 @@ Paths below are relative to `apps/operations/` unless they start with `apps/`.
 
 - [ ] Validation lives in a FormRequest (`app/Modules/*/Http/Requests/`), with `rules()` that bound type, length, enum (`Rule::enum`) and existence (`Rule::exists` scoped where needed).
 - [ ] Controllers pass `$request->validated()` (or a Data object), never `$request->all()` / `input()` into `create()`/`update()`/`fill()`.
-- [ ] Models use an explicit `#[Fillable([...])]` allowlist (see `User`); no `role`, `is_active`, `version` or foreign keys an actor should not set.
+- [ ] Models use an explicit `$fillable` list, or the `#[Fillable([...])]` attribute as `User` does; no `role`, `is_active`, `version` or foreign keys an actor should not set.
 - [ ] Dispatch mutation requests carry `version` and the action compares it.
 
 ## 4. Injection
@@ -59,7 +59,7 @@ Paths below are relative to `apps/operations/` unless they start with `apps/`.
 
 - [ ] Resource allocation, Hours of Service transitions and safety lockouts: `DB::transaction` + `lockForUpdate()`, acquiring rows in ascending `id` order (`->orderBy('id')->lockForUpdate()`, as in `app/Modules/Assignment/Actions/AssignDispatchResources.php`).
 - [ ] The re-read happens inside the lock; no decision made on a value read before `lockForUpdate()`.
-- [ ] Dispatch mutations check `$job->version` and throw `App\Shared\Http\Exceptions\VersionConflictException` (409 `stale_version`).
+- [ ] Dispatch mutations check `$job->version` and reject a stale one: `App\Shared\Http\Exceptions\VersionConflictException` (409 `stale_version`) in API controllers, a `version` validation error in web and planning actions.
 - [ ] DOLE-OSHC caps stay server-side: 9.0h warning, 10.0h hard cap (`SweepHosOperatingCapJob`).
 - [ ] DVIR critical defect → asset `UnderMaintenance` happens in the same transaction as the inspection.
 
