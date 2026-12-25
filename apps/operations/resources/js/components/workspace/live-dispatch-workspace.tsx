@@ -24,17 +24,7 @@ import { ScheduleBoardWeekView } from '@/components/workspace/schedule-board-wee
 import { localDateKey, shiftLocalDate } from '@/lib/date-utils';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type {
-    ApprovalViewModel,
-    AssetViewModel,
-    ClientViewModel,
-    DispatchJobViewModel,
-    DispatchResourceUserViewModel,
-    GptRecommendationViewModel,
-    RentalDispatchHandoffViewModel,
-    ServiceRequestViewModel,
-    WorkspaceCapabilities,
-} from '@/types/workspace';
+import type { DispatchJobViewModel } from '@/types/workspace';
 import { ConflictReviewList } from './live-dispatch/conflict-review';
 import {
     DispatchDetails,
@@ -56,6 +46,7 @@ import type {
     DerivedConflict,
     ViewMode,
 } from './live-dispatch/live-dispatch-helpers';
+import type { LiveDispatchWorkspaceProps } from './live-dispatch/live-dispatch-workspace-types';
 import { ScheduleBoardTable } from './live-dispatch/schedule-board-table';
 import {
     formatBoardDate,
@@ -64,23 +55,10 @@ import {
     isOverlapping,
     jobOverlapsLocalDate,
 } from './live-dispatch/schedule-board-time';
+export type { LiveDispatchWorkspaceProps } from './live-dispatch/live-dispatch-workspace-types';
+
 export type { DerivedConflict } from './live-dispatch/live-dispatch-helpers';
 export { ScheduleBoardTable } from './live-dispatch/schedule-board-table';
-
-export interface LiveDispatchWorkspaceProps {
-    jobs: DispatchJobViewModel[];
-    clients: ClientViewModel[];
-    serviceRequests: ServiceRequestViewModel[];
-    rentalHandoffs: RentalDispatchHandoffViewModel[];
-    assets?: AssetViewModel[];
-    approvals?: ApprovalViewModel[];
-    users?: DispatchResourceUserViewModel[];
-    gptRecommendations?: GptRecommendationViewModel[];
-    capabilities: WorkspaceCapabilities;
-    canCreate: boolean;
-    refreshing: boolean;
-    initialServiceRequestId?: number | null;
-}
 
 export function LiveDispatchWorkspace({
     jobs,
