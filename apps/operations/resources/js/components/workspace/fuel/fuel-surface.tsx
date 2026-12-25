@@ -6,6 +6,11 @@ import { FuelSurfaceList } from './surface/fuel-surface-list';
 import type { FuelSurfaceProps } from './surface/fuel-surface-options';
 import { useFuelSurface } from './surface/use-fuel-surface';
 
+/**
+ * Fuel requests, their logs and consumption: one toolbar, one list, and the
+ * selected request beside it. Stage, source, search and page are applied by the
+ * server, so the counts and the range cover every request.
+ */
 export function FuelSurface(props: FuelSurfaceProps) {
     // Before the split, React Compiler could not compile this component (try/finally and throw inside try/catch now live in useFuelSurface), so it has never been memoised; keep it opted out until memoising it is tested.
     'use no memo';
