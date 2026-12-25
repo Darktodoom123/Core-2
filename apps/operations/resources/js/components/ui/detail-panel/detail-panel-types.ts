@@ -1,9 +1,9 @@
 import type { ReactNode, RefObject } from 'react';
 
-
 export type DetailPanelMode = 'auto' | 'docked' | 'overlay' | 'sheet';
 export type ResolvedDetailPanelMode = 'docked' | 'overlay' | 'sheet';
-export type DetailPanelState = 'ready' | 'dirty' | 'loading' | 'empty' | 'error';
+export type DetailPanelState =
+    'ready' | 'dirty' | 'loading' | 'empty' | 'error';
 
 export interface DetailPanelPrimaryAction {
     label: string;

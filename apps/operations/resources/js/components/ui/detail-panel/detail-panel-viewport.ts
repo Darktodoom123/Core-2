@@ -1,6 +1,5 @@
 import type { ResolvedDetailPanelMode } from './detail-panel-types';
 
-
 export function subscribeViewportMode(callback: () => void): () => void {
     if (typeof window === 'undefined') {
         return () => undefined;
