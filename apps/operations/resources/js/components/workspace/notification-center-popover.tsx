@@ -1,44 +1,38 @@
 import { router } from '@inertiajs/react';
-import {
-    AlertTriangle,
-    Bell,
-    CheckCircle2,
-    ClipboardList,
-    Fuel,
-    Inbox,
-    Loader2,
-    ShieldAlert,
-    UserCheck,
-    Wrench,
-    X,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Bell, Inbox, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {
     NotificationViewModel,
     WorkspaceSection,
 } from '@/types/workspace';
-
-export type NotificationCategory =
-    'all' | 'dispatch' | 'safety' | 'fuel' | 'system';
-type NotificationFilter = 'all' | 'unread';
-export type NotificationTone = 'info' | 'warning' | 'success' | 'critical';
-
-export type NotificationPresentation = {
-    title: string;
-    message: string;
-    tone: NotificationTone;
-    category: 'dispatch' | 'safety' | 'fuel' | 'system';
-    Icon: LucideIcon;
-};
-
-export const toneClasses: Record<NotificationTone, string> = {
-    info: 'bg-info-soft text-info-strong',
-    warning: 'bg-warning-soft text-warning-strong',
-    success: 'bg-success-soft text-success-strong',
-    critical: 'bg-danger-soft text-danger',
-};
+import {
+    exactTimestamp,
+    formatRelativeTime,
+    notificationTarget,
+    presentNotification,
+    toneClasses,
+} from './notification-center-popover.helpers';
+import type {
+    NotificationFilter,
+    NotificationNavigate,
+} from './notification-center-popover.helpers';
+export {
+    toneClasses,
+    categorizeNotification,
+    notificationTarget,
+    notificationDestination,
+    presentNotification,
+    formatRelativeTime,
+    exactTimestamp,
+} from './notification-center-popover.helpers';
+export type {
+    NotificationCategory,
+    NotificationTone,
+    NotificationPresentation,
+    NotificationNavigate,
+    NotificationTarget,
+} from './notification-center-popover.helpers';
 
 export function NotificationCenterPopover({
     notifications = [],
@@ -571,350 +565,4 @@ export function NotificationCenterPopover({
                 : null}
         </>
     );
-}
-
-export function categorizeNotification(
-    notification: NotificationViewModel,
-): 'dispatch' | 'safety' | 'fuel' | 'system' {
-    const rawCategory = stringValue(notification.data.category);
-
-    if (
-        rawCategory === 'dispatch' ||
-        rawCategory === 'safety' ||
-        rawCategory === 'fuel' ||
-        rawCategory === 'system'
-    ) {
-        return rawCategory;
-    }
-
-    const event =
-        stringValue(notification.data.event) ?? notification.type ?? '';
-
-    if (
-        event.startsWith('dispatch.') ||
-        event.startsWith('assignment.') ||
-        event.startsWith('schedule.')
-    ) {
-        return 'dispatch';
-    }
-
-    if (
-        event.startsWith('sos.') ||
-        event.startsWith('safety.') ||
-        event.startsWith('inspection.') ||
-        event.startsWith('maintenance.') ||
-        event.startsWith('incident.')
-    ) {
-        return 'safety';
-    }
-
-    if (event.startsWith('fuel.')) {
-        return 'fuel';
-    }
-
-    return 'system';
-}
-
-/** Opens a section, optionally with the URL params that select one record. */
-export type NotificationNavigate = (
-    section: WorkspaceSection,
-    options?: { params?: Record<string, string> },
-) => void;
-
-export interface NotificationTarget {
-    section: WorkspaceSection;
-    params?: Record<string, string>;
-}
-
-function positiveIdParam(value: unknown): string | null {
-    const id = Number(value);
-
-    return Number.isInteger(id) && id > 0 ? String(id) : null;
-}
-
-/** The section and record a notification opens: the job, fuel request, SOS incident or asset it names. */
-export function notificationTarget(
-    notification: NotificationViewModel,
-    allowedSections?: ReadonlyArray<WorkspaceSection>,
-): NotificationTarget | null {
-    const section = notificationDestination(notification, allowedSections);
-
-    if (section === null) {
-        return null;
-    }
-
-    const data = notification.data;
-    const withParam = (name: string, value: string | null) =>
-        value === null ? { section } : { section, params: { [name]: value } };
-
-    switch (section) {
-        case 'sos':
-            return withParam(
-                'sos_incident',
-                stringValue(data.incident_id) ??
-                    positiveIdParam(data.incident_id),
-            );
-        case 'dispatch':
-            return withParam(
-                'dispatch_job',
-                positiveIdParam(
-                    notification.dispatch_job?.id ?? data.dispatch_job_id,
-                ),
-            );
-        case 'fuel':
-            return withParam(
-                'fuel_request',
-                positiveIdParam(data.fuel_request_id),
-            );
-        case 'assets':
-            return withParam('asset_search', stringValue(data.asset_code));
-        case 'assign':
-            return { section, params: { assign_tab: 'hours' } };
-        default:
-            return { section };
-    }
-}
-
-export function notificationDestination(
-    notification: NotificationViewModel,
-    allowedSections?: ReadonlyArray<WorkspaceSection>,
-): WorkspaceSection | null {
-    const canOpen = (section: WorkspaceSection) =>
-        allowedSections === undefined || allowedSections.includes(section);
-    const category = categorizeNotification(notification);
-    const event =
-        stringValue(notification.data.event) ?? notification.type ?? '';
-
-    if (
-        event === 'sos.incident' ||
-        event.startsWith('sos.') ||
-        event.startsWith('safety.sos_') ||
-        event.startsWith('safety.sos.')
-    ) {
-        return canOpen('sos') ? 'sos' : null;
-    }
-
-    if (event.startsWith('safety.hos')) {
-        if (canOpen('assign')) {
-            return 'assign';
-        }
-
-        if (
-            (notification.dispatch_job ||
-                positiveIdParam(notification.data.dispatch_job_id) !== null) &&
-            canOpen('dispatch')
-        ) {
-            return 'dispatch';
-        }
-
-        if (
-            stringValue(notification.data.asset_code) !== null &&
-            canOpen('assets')
-        ) {
-            return 'assets';
-        }
-
-        return null;
-    }
-
-    if (notification.dispatch_job || category === 'dispatch') {
-        return canOpen('dispatch') ? 'dispatch' : null;
-    }
-
-    if (category === 'fuel') {
-        return canOpen('fuel') ? 'fuel' : null;
-    }
-
-    if (category === 'safety') {
-        return canOpen('assets') ? 'assets' : null;
-    }
-
-    return null;
-}
-
-export function presentNotification(
-    notification: NotificationViewModel,
-): NotificationPresentation {
-    const event =
-        stringValue(notification.data.event) ?? notification.type ?? '';
-    const reference = notification.dispatch_job?.reference ?? 'the dispatch';
-    const message =
-        stringValue(notification.data.message) ??
-        stringValue(notification.data.reason) ??
-        `There is an update for ${reference}.`;
-
-    const category = categorizeNotification(notification);
-
-    if (event === 'inspection.dvir_lockout') {
-        return {
-            title: 'Unit locked out by DVIR',
-            message,
-            tone: 'critical',
-            category: 'safety',
-            Icon: ShieldAlert,
-        };
-    }
-
-    if (event === 'safety.hos_cap_reached') {
-        return {
-            title: '10-hour limit reached',
-            message,
-            tone: 'critical',
-            category: 'safety',
-            Icon: ShieldAlert,
-        };
-    }
-
-    if (event === 'dispatch.assignment_declined') {
-        return {
-            title: 'Assignment declined',
-            message,
-            tone: 'warning',
-            category: 'dispatch',
-            Icon: AlertTriangle,
-        };
-    }
-
-    if (event === 'dispatch.delayed') {
-        return {
-            title: 'Dispatch delayed',
-            message,
-            tone: 'warning',
-            category: 'dispatch',
-            Icon: AlertTriangle,
-        };
-    }
-
-    if (event === 'dispatch.completed') {
-        return {
-            title: 'Dispatch completed',
-            message,
-            tone: 'success',
-            category: 'dispatch',
-            Icon: CheckCircle2,
-        };
-    }
-
-    if (event === 'dispatch.assigned') {
-        return {
-            title: 'New Dispatch Assignment',
-            message,
-            tone: 'info',
-            category: 'dispatch',
-            Icon: ClipboardList,
-        };
-    }
-
-    if (event === 'fuel.submitted') {
-        const urgency = stringValue(notification.data.urgency);
-
-        return {
-            title:
-                urgency === 'critical'
-                    ? 'Critical fuel request'
-                    : urgency === 'urgent'
-                      ? 'Urgent fuel request'
-                      : 'New fuel request',
-            message,
-            tone:
-                urgency === 'critical'
-                    ? 'critical'
-                    : urgency === 'urgent'
-                      ? 'warning'
-                      : 'info',
-            category: 'fuel',
-            Icon: Fuel,
-        };
-    }
-
-    if (category === 'fuel') {
-        return {
-            title: 'Fuel request update',
-            message,
-            tone: 'info',
-            category: 'fuel',
-            Icon: Fuel,
-        };
-    }
-
-    if (category === 'safety') {
-        return {
-            title: 'Safety & Inspection Alert',
-            message,
-            tone:
-                event.includes('fail') || event.includes('block')
-                    ? 'critical'
-                    : 'warning',
-            category: 'safety',
-            Icon: event.includes('maintenance') ? Wrench : ShieldAlert,
-        };
-    }
-
-    if (event.includes('user') || event.includes('access')) {
-        return {
-            title: 'User & Access Event',
-            message,
-            tone: 'info',
-            category: 'system',
-            Icon: UserCheck,
-        };
-    }
-
-    return {
-        title: 'Operations update',
-        message,
-        tone: 'info',
-        category,
-        Icon: Bell,
-    };
-}
-
-function stringValue(value: unknown): string | null {
-    return typeof value === 'string' && value.trim() !== '' ? value : null;
-}
-
-export function formatRelativeTime(value: string | null): string {
-    if (!value) {
-        return 'Time unavailable';
-    }
-
-    const timestamp = new Date(value).getTime();
-
-    if (Number.isNaN(timestamp)) {
-        return 'Time unavailable';
-    }
-
-    const elapsedSeconds = Math.max(
-        0,
-        Math.floor((Date.now() - timestamp) / 1000),
-    );
-
-    if (elapsedSeconds < 60) {
-        return 'Just now';
-    }
-
-    if (elapsedSeconds < 3600) {
-        return `${Math.floor(elapsedSeconds / 60)}m ago`;
-    }
-
-    if (elapsedSeconds < 86400) {
-        return `${Math.floor(elapsedSeconds / 3600)}h ago`;
-    }
-
-    return new Date(timestamp).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year:
-            new Date(timestamp).getFullYear() === new Date().getFullYear()
-                ? undefined
-                : 'numeric',
-    });
-}
-
-export function exactTimestamp(value: string | null): string {
-    if (!value || Number.isNaN(new Date(value).getTime())) {
-        return 'Exact time unavailable';
-    }
-
-    return new Date(value).toLocaleString();
 }

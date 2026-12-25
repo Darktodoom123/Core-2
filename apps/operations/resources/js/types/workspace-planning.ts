@@ -1,0 +1,154 @@
+import type { AssetStatusValue } from './workspace-assets';
+import type { DispatchResourceHosSummaryViewModel } from './workspace-dispatch';
+import type { StatusViewModel } from './workspace-shell';
+
+export interface ProjectPlanningViewModel {
+    projects: ProjectPlanViewModel[];
+    page: number;
+    last_page: number;
+    total: number;
+    can_edit: boolean;
+    can_confirm: boolean;
+    as_of: string;
+}
+
+export interface ProjectPlanViewModel {
+    id: number;
+    name: string;
+    source_reference: string;
+    client: string;
+    site: string;
+    status: 'draft' | 'pending' | 'approved' | 'rejected';
+    version: number;
+    approved_version: number | null;
+    approved_at: string | null;
+    phases: ProjectPhaseViewModel[];
+}
+
+export interface ProjectPhaseViewModel {
+    id: number;
+    name: string;
+    kind: string;
+    starts_at: string;
+    ends_at: string;
+    coverage: Record<'driver' | 'crane_operator', number>;
+    allocations: Array<{
+        id: number;
+        operational_asset_id: number;
+        code: string;
+        name: string;
+        status: string;
+        kind: 'reservation' | 'maintenance';
+        starts_at: string;
+        ends_at: string;
+        notes: string | null;
+    }>;
+    shifts: ProjectShiftViewModel[];
+}
+
+export interface ProjectShiftViewModel {
+    archived?: boolean;
+    id: number;
+    job_id: number;
+    reference: string;
+    status: string;
+    starts_at: string;
+    ends_at: string;
+    version: number;
+    locked: boolean;
+    confirmed_plan_version: number | null;
+    personnel: Array<{
+        user_id: number;
+        name: string;
+        assignment_type: 'driver' | 'crane_operator';
+        response: string;
+    }>;
+    assets?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        status: string;
+    }>;
+}
+
+export interface AssignmentScheduleConflictViewModel {
+    id: number;
+    reference: string;
+    scheduled_start: string | null;
+    scheduled_end: string | null;
+}
+
+export interface PersonnelCandidateWarningViewModel {
+    code: string;
+    severity: 'warning' | 'danger';
+    message: string;
+}
+
+export interface PersonnelCandidateViewModel {
+    id: number;
+    name: string;
+    assignment_type: 'driver' | 'crane_operator';
+    assignment_label: string;
+    eligible: boolean;
+    reasons: string[];
+    availability: StatusViewModel<
+        'available' | 'assigned' | 'unavailable' | 'on_leave' | 'not_recorded'
+    >;
+    account_status: StatusViewModel<'active' | 'inactive' | 'suspended'>;
+    credential: {
+        kind: 'driver_license' | 'operator_certification' | null;
+        label: string;
+        status:
+            | 'valid'
+            | 'missing'
+            | 'expired'
+            | 'inactive'
+            | 'not_yet_valid'
+            | 'not_required';
+        expires_at: string | null;
+        expires_soon?: boolean;
+    };
+    hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    warnings?: PersonnelCandidateWarningViewModel[];
+    schedule_conflicts: AssignmentScheduleConflictViewModel[];
+    already_assigned: boolean;
+}
+
+export interface AssetCandidateViewModel {
+    id: number;
+    code: string;
+    name: string;
+    subtype: string | null;
+    capacity: string | null;
+    assignment_type:
+        | 'truck'
+        | 'vehicle'
+        | 'crane'
+        | 'mobile_crane'
+        | 'tower_crane'
+        | 'equipment';
+    assignment_label: string;
+    eligible: boolean;
+    reasons: string[];
+    activation_constraints?: string[];
+    readiness: StatusViewModel<AssetStatusValue>;
+    blocking_maintenance_count: number;
+    schedule_conflicts: AssignmentScheduleConflictViewModel[];
+    already_assigned: boolean;
+}
+
+export interface CandidatePageViewModel<T> {
+    data: T[];
+    pagination: {
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+        from: number | null;
+        to: number | null;
+    };
+    evaluated_at: string;
+    job_version: number;
+    schedule_fingerprint: string;
+    error: string | null;
+}
