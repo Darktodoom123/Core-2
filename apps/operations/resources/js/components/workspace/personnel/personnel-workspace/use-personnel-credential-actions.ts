@@ -25,6 +25,10 @@ export function usePersonnelCredentialActions({
     editForm,
     replaceForm,
 }: PersonnelWorkspaceInputs & PersonnelCredentialLocalState) {
+    // It calls no hooks, so the React Compiler would skip it by default; this keeps the
+    // memoization these values had when they were part of the compiled component.
+    'use memo';
+
     const openUploadModal = (
         userId: number | null,
         mode: 'header' | 'row',
