@@ -37,6 +37,10 @@ export function useTrackingMapSelection({
     hasInitializedSelectionRef,
     markerSelectionRef,
 }: TrackingMapContentProps & TrackingMapSourcesState) {
+    // React Compiler skipped this code before it was split out of TrackingMapContent
+    // (that function carries an exhaustive-deps suppression); keep it uncompiled.
+    'use no memo';
+
     useEffect(() => {
         markerSelectionRef.current = selected?.id ?? null;
         updateMarkerSelection(markersRef.current, markerSelectionRef.current);

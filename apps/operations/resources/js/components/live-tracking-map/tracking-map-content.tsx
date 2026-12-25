@@ -10,6 +10,10 @@ export function TrackingMapContent({
     selected,
     onSelect,
 }: TrackingMapContentProps) {
+    // React Compiler skipped this code before it was split out of TrackingMapContent
+    // (that function carries an exhaustive-deps suppression); keep it uncompiled.
+    'use no memo';
+
     const props = {
         locations,
         sosLocations,
