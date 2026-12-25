@@ -21,11 +21,11 @@ import { ApiClientError } from '../apiClient';
 import { durableAttachmentStorage } from '../durableAttachmentStorage';
 import { answersFor } from '../outboxPingBatch';
 import { transitionOutboxState } from '../outboxStateMachine';
-import { OutboxRetryLayer } from './outboxRetryLayer';
+import { OutboxSettlementLayer } from './outboxSettlementLayer';
 import { canRefreshToken, emptyResult } from './outboxShared';
 import type { OutboxProcessResult } from './outboxShared';
 
-export class OutboxExecutionLayer extends OutboxRetryLayer {
+export class OutboxExecutionLayer extends OutboxSettlementLayer {
     protected async executeCommand(
         command: OutboxCommand,
         apiClient: FieldApiClient,

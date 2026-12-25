@@ -10,7 +10,7 @@ import {
 } from './outboxShared';
 import type { OutboxProcessResult } from './outboxShared';
 
-export class OutboxRetryLayer extends OutboxEnqueueLayer {
+export class OutboxSettlementLayer extends OutboxEnqueueLayer {
     protected async markCompleted(
         command: OutboxCommand,
         result: OutboxProcessResult,
