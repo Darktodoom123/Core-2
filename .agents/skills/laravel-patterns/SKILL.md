@@ -1,419 +1,169 @@
 ---
 name: laravel-patterns
-description: Laravel architecture patterns, routing/controllers, Eloquent ORM, service layers, queues, events, caching, and API resources for production apps.
-origin: ECC
-version: 1.0.0
-rollback: true
-observation_hooks: true
-feedback_hooks: true
+description: Write or restructure Laravel code in Core-2 (apps/operations, apps/tracking) — module layout, controllers, actions, Eloquent models, locking, idempotency, API resources, migrations, jobs, events, caching. Test-first work is laravel-tdd; auth, input and secrets are laravel-security.
+origin: ECC, rewritten for Core-2
+version: 2.0.0
 ---
 
-# Laravel Development Patterns
+# Laravel Patterns in Core-2
 
-Production-grade Laravel architecture patterns for scalable, maintainable applications.
+How PHP code is structured here. The root `AGENTS.md` "Engineering Constraints" is the policy; open a neighbouring class in the same module before writing a new one, and match it.
 
-## When to Use
+Paths are relative to `apps/operations/` unless they start with `apps/`.
 
-- Building Laravel web applications or APIs
-- Structuring controllers, services, and domain logic
-- Working with Eloquent models and relationships
-- Designing APIs with resources and pagination
-- Adding queues, events, caching, and background jobs
+## Where code goes
 
-## How It Works
+There is no `app/Models`, `app/Services` or `app/Actions`. `tests/Unit/ModuleArchitectureTest.php` fails if module code imports those retired namespaces.
 
-- Structure the app around clear boundaries (controllers -> services/actions -> models).
-- Use explicit bindings and scoped bindings to keep routing predictable; still enforce authorization for access control.
-- Favor typed models, casts, and scopes to keep domain logic consistent.
-- Keep IO-heavy work in queues and cache expensive reads.
-- Centralize config in `config/*` and keep environments explicit.
+| Folder | Holds |
+| :--- | :--- |
+| `app/Modules/<Module>/` | A product area: Assignment, CraneEquipment, Dispatch, Dvir, Fleet, Fuel, HoursOfService, Rental |
+| `app/Platform/<Area>/` | Cross-cutting capabilities: Identity, Idempotency, Audit, Attachments, Storage, Safety, Integrations, Gpt, Tracking and others |
+| `app/Shared/` | Code several modules use, such as `Shared/Assets` |
 
-## Examples
+Inside a module, use the folders that already exist: `Actions`, `Data`, `Enums`, `Events`, `Http/Controllers`, `Http/Requests`, `Http/Resources`, `Jobs`, `Models`, `Policies`, `Routes`, `Services`, `ViewModels`. Do not add a new module or a new top-level folder without the user's agreement.
 
-### Project Structure
+- Register policies and bindings in the module's own provider (`app/Modules/Fuel/FuelServiceProvider.php`), which is listed in `bootstrap/providers.php`.
+- `Shared/Assets` must not import module services. Invert the dependency with a contract, as `AssetUsageConflictChecker` does.
+- Legacy morph names such as `App\Models\DispatchJob` are stored in the database and mapped to the module classes. Leave them alone.
 
-Use a conventional Laravel layout with clear layer boundaries (HTTP, services/actions, models).
+`apps/tracking` is a small API-only service with a conventional layout and its own database. Never add foreign keys or Eloquent relations from it to Operations.
 
-### Recommended Layout
+## Controllers and actions
 
-```
-app/
-├── Actions/            # Single-purpose use cases
-├── Console/
-├── Events/
-├── Exceptions/
-├── Http/
-│   ├── Controllers/
-│   ├── Middleware/
-│   ├── Requests/       # Form request validation
-│   └── Resources/      # API resources
-├── Jobs/
-├── Models/
-├── Policies/
-├── Providers/
-├── Services/           # Coordinating domain services
-└── Support/
-config/
-database/
-├── factories/
-├── migrations/
-└── seeders/
-resources/
-├── views/
-└── lang/
-routes/
-├── api.php
-├── web.php
-└── console.php
-```
-
-### Controllers -> Services -> Actions
-
-Keep controllers thin. Put orchestration in services and single-purpose logic in actions.
+A controller authorizes, reads validated input, calls one action and shapes the response. Business rules, locks and transactions live in a `final class` action with a `handle()` method.
 
 ```php
-final class CreateOrderAction
+final class FuelNoteController extends Controller
 {
-    public function __construct(private OrderRepository $orders) {}
-
-    public function handle(CreateOrderData $data): Order
+    public function store(StoreFuelNoteRequest $request, FuelRequest $fuelRequest, RecordFuelNote $action): JsonResponse
     {
-        return $this->orders->create($data);
-    }
-}
+        Gate::authorize('update', $fuelRequest);
 
-final class OrdersController extends Controller
-{
-    public function __construct(private CreateOrderAction $createOrder) {}
+        /** @var User $user */
+        $user = $request->user();
+        $note = $action->handle($user, $fuelRequest, $request->validated());
 
-    public function store(StoreOrderRequest $request): JsonResponse
-    {
-        $order = $this->createOrder->handle($request->toDto());
-
-        return response()->json([
-            'success' => true,
-            'data' => OrderResource::make($order),
-            'error' => null,
-            'meta' => null,
-        ], 201);
+        return response()->json(['data' => FuelNoteResource::make($note)], 201);
     }
 }
 ```
 
-### Routing and Controllers
+- Use `Gate::authorize()`. The base `Controller` is empty, so `$this->authorize()` does not exist here.
+- Query Eloquent directly in actions and services. The codebase has no repository layer; do not introduce one. Bind an interface only when there are real alternatives, such as the tracking clients.
+- Pass structured input between classes as a `final readonly class` in the module's `Data` folder. Do not add a DTO package.
+- Inertia pages get their props from the existing `ViewModels`.
 
-Prefer route-model binding and resource controllers for clarity.
+## State changes: transaction, lock, version
 
 ```php
-use Illuminate\Support\Facades\Route;
+return DB::transaction(function () use ($job, $version): DispatchJob {
+    $job = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
 
-Route::middleware('auth:sanctum')->group(function () {
-    Route::apiResource('projects', ProjectController::class);
+    if ($job->version !== $version) {
+        throw ValidationException::withMessages([
+            'version' => 'This dispatch changed on another device. Refresh and review it again.',
+        ]);
+    }
+
+    // Decide from the locked row only, then write and increment the version.
+    $job->update(['status' => DispatchStatus::Active, 'version' => $job->version + 1]);
+
+    return $job;
 });
 ```
 
-### Route Model Binding (Scoped)
+- Lock several rows in ascending ID order (`->orderBy('id')->lockForUpdate()`), and follow the order of the existing action when it locks more than one table.
+- Web and planning actions report a stale version as the validation error above. API controllers throw `App\Shared\Http\Exceptions\VersionConflictException` (409 `stale_version`). Keep whichever the surrounding endpoint uses.
+- No HTTP calls or R2/S3 uploads inside a transaction. Upload first and delete the object if the write fails (`UploadAttachmentAction`).
+- Dispatch broadcasts, notifications and follow-up jobs with `DB::afterCommit()`, or implement `ShouldDispatchAfterCommit` on the event.
 
-Use scoped bindings to prevent cross-tenant access.
+## Idempotent commands
+
+Mutating API endpoints go through `App\Platform\Idempotency\Services\IdempotentCommandService`:
 
 ```php
-Route::scopeBindings()->group(function () {
-    Route::get('/accounts/{account}/projects/{project}', [ProjectController::class, 'show']);
-});
+$commandId = (string) $idempotency->resolveCommandId($request, required: true);
+
+return $idempotency->process(
+    $user,
+    $commandId,
+    'fuel_request.note.create',
+    null, // expected version, when the command has one
+    static fn (): JsonResponse => response()->json(['data' => $action->handle($user, $payload)], 201),
+    $request->validated(),
+);
 ```
 
-### Nested Routes and Binding Names
+`process()` opens a transaction by default. Pass `wrapInTransaction: false` when the action uploads files or calls another service.
 
-- Keep prefixes and paths consistent to avoid double nesting (e.g., `conversation` vs `conversations`).
-- Use a single parameter name that matches the bound model (e.g., `{conversation}` for `Conversation`).
-- Prefer scoped bindings when nesting to enforce parent-child relationships.
+## Routes
+
+Routes live in `app/Modules/<Module>/Routes/web.php` and `api.php`, and `routes/web.php` and `routes/api.php` load each file with `require app_path(...)`. A new route file does nothing until it is added there. Copy the middleware of the neighbouring group.
 
 ```php
-use App\Http\Controllers\Api\ConversationController;
-use App\Http\Controllers\Api\MessageController;
-use Illuminate\Support\Facades\Route;
-
-Route::middleware('auth:sanctum')->prefix('conversations')->group(function () {
-    Route::post('/', [ConversationController::class, 'store'])->name('conversations.store');
-
-    Route::scopeBindings()->group(function () {
-        Route::get('/{conversation}', [ConversationController::class, 'show'])
-            ->name('conversations.show');
-
-        Route::post('/{conversation}/messages', [MessageController::class, 'store'])
-            ->name('conversation-messages.store');
-
-        Route::get('/{conversation}/messages/{message}', [MessageController::class, 'show'])
-            ->name('conversation-messages.show');
+Route::prefix('v1')->name('api.v1.')
+    ->middleware(['auth:sanctum', 'active', 'api-token', 'throttle:120,1'])
+    ->group(function (): void {
+        Route::post('/fuel-requests', [FuelRequestController::class, 'store'])
+            ->middleware('throttle:30,1')
+            ->name('fuel-requests.store');
     });
-});
 ```
 
-If you want a parameter to resolve to a different model class, define explicit binding. For custom binding logic, use `Route::bind()` or implement `resolveRouteBinding()` on the model.
+Use route-model binding with a policy check. For nested models, also check that the child belongs to the parent, or add `->scopeBindings()`.
+
+## Models
 
 ```php
-use App\Models\AiConversation;
-use Illuminate\Support\Facades\Route;
-
-Route::model('conversation', AiConversation::class);
-```
-
-### Service Container Bindings
-
-Bind interfaces to implementations in a service provider for clear dependency wiring.
-
-```php
-use App\Repositories\EloquentOrderRepository;
-use App\Repositories\OrderRepository;
-use Illuminate\Support\ServiceProvider;
-
-final class AppServiceProvider extends ServiceProvider
+/**
+ * @property int $id
+ * @property string $body
+ * @property CarbonImmutable|null $reviewed_at
+ */
+final class FuelNote extends Model
 {
-    public function register(): void
+    protected $fillable = ['fuel_request_id', 'body'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
     {
-        $this->app->bind(OrderRepository::class, EloquentOrderRepository::class);
+        return ['reviewed_at' => 'datetime'];
+    }
+
+    /** @return BelongsTo<FuelRequest, $this> */
+    public function fuelRequest(): BelongsTo
+    {
+        return $this->belongsTo(FuelRequest::class);
     }
 }
 ```
 
-### Eloquent Model Patterns
+- Use an explicit `$fillable` list (a few models use the `#[Fillable]` attribute) and a `casts()` method, not a `$casts` property.
+- Cast statuses to backed enums. Add `@property` and relation generics so PHPStan level 7 passes.
+- Reusable filters are `scopeName()` methods, for example `visibleTo($user)`. The codebase uses no global scopes; do not hide rows with one.
+- Dates are `CarbonImmutable` (`AppServiceProvider`), so use the returned value: `$date = $date->addDay();`.
+- Eager load what the response uses, limit columns (`with(['operator:id,name'])`) and paginate lists.
 
-### Model Configuration
+## API responses
 
-```php
-final class Project extends Model
-{
-    use HasFactory;
+Return `['data' => ...]`, with an `Http/Resources` class where the module has them, or a paginator. Errors are rendered centrally in `bootstrap/app.php` as `message`, `error` and `request_id`. Do not add a `success` flag or a new envelope. The field app depends on the `v1` and `v2` shapes, so change them only additively.
 
-    protected $fillable = ['name', 'owner_id', 'status'];
+## Migrations
 
-    protected $casts = [
-        'status' => ProjectStatus::class,
-        'archived_at' => 'datetime',
-    ];
+- Add a new timestamped migration; never edit one that has already run.
+- It must run on SQLite (tests) and PostgreSQL 16 (production). Guard engine-specific SQL with `DB::connection()->getDriverName()`, as existing migrations do.
+- Choose the delete rule deliberately. Audit, safety and financial history must not disappear through `cascadeOnDelete()`.
+- Add indexes for new filters and foreign keys, and write a working `down()`.
 
-    public function owner(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'owner_id');
-    }
+## Jobs, schedule and cache
 
-    public function scopeActive(Builder $query): Builder
-    {
-        return $query->whereNull('archived_at');
-    }
-}
-```
+- Queues are `default`, `high`, `ai`, `reports` and `emergency`. GPT work goes on `ai`, exports on `reports`.
+- Jobs carry IDs, are safe to run twice, and set `$tries` and `$backoff`.
+- Register scheduled work in `withSchedule()` in `bootstrap/app.php` with `->withoutOverlapping()->name(...)`.
+- Do not use `Cache::tags()`: the default `database` store and the local `file` store do not support tags. Use explicit keys and forget them on write.
+- Read `env()` only in `config/*.php`; use `config()` everywhere else.
 
-### Custom Casts and Value Objects
+## Before reporting done
 
-Use enums or value objects for strict typing.
-
-```php
-use Illuminate\Database\Eloquent\Casts\Attribute;
-
-protected $casts = [
-    'status' => ProjectStatus::class,
-];
-```
-
-```php
-protected function budgetCents(): Attribute
-{
-    return Attribute::make(
-        get: fn (int $value) => Money::fromCents($value),
-        set: fn (Money $money) => $money->toCents(),
-    );
-}
-```
-
-### Eager Loading to Avoid N+1
-
-```php
-$orders = Order::query()
-    ->with(['customer', 'items.product'])
-    ->latest()
-    ->paginate(25);
-```
-
-### Query Objects for Complex Filters
-
-```php
-final class ProjectQuery
-{
-    public function __construct(private Builder $query) {}
-
-    public function ownedBy(int $userId): self
-    {
-        $query = clone $this->query;
-
-        return new self($query->where('owner_id', $userId));
-    }
-
-    public function active(): self
-    {
-        $query = clone $this->query;
-
-        return new self($query->whereNull('archived_at'));
-    }
-
-    public function builder(): Builder
-    {
-        return $this->query;
-    }
-}
-```
-
-### Global Scopes and Soft Deletes
-
-Use global scopes for default filtering and `SoftDeletes` for recoverable records.
-Use either a global scope or a named scope for the same filter, not both, unless you intend layered behavior.
-
-```php
-use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\Builder;
-
-final class Project extends Model
-{
-    use SoftDeletes;
-
-    protected static function booted(): void
-    {
-        static::addGlobalScope('active', function (Builder $builder): void {
-            $builder->whereNull('archived_at');
-        });
-    }
-}
-```
-
-### Query Scopes for Reusable Filters
-
-```php
-use Illuminate\Database\Eloquent\Builder;
-
-final class Project extends Model
-{
-    public function scopeOwnedBy(Builder $query, int $userId): Builder
-    {
-        return $query->where('owner_id', $userId);
-    }
-}
-
-// In service, repository etc.
-$projects = Project::ownedBy($user->id)->get();
-```
-
-### Transactions for Multi-Step Updates
-
-```php
-use Illuminate\Support\Facades\DB;
-
-DB::transaction(function (): void {
-    $order->update(['status' => 'paid']);
-    $order->items()->update(['paid_at' => now()]);
-});
-```
-
-### Migrations
-
-### Naming Convention
-
-- File names use timestamps: `YYYY_MM_DD_HHMMSS_create_users_table.php`
-- Migrations use anonymous classes (no named class); the filename communicates intent
-- Table names are `snake_case` and plural by default
-
-### Example Migration
-
-```php
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
-
-return new class extends Migration
-{
-    public function up(): void
-    {
-        Schema::create('orders', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('customer_id')->constrained()->cascadeOnDelete();
-            $table->string('status', 32)->index();
-            $table->unsignedInteger('total_cents');
-            $table->timestamps();
-        });
-    }
-
-    public function down(): void
-    {
-        Schema::dropIfExists('orders');
-    }
-};
-```
-
-### Form Requests and Validation
-
-Keep validation in form requests and transform inputs to DTOs.
-
-```php
-use App\Models\Order;
-
-final class StoreOrderRequest extends FormRequest
-{
-    public function authorize(): bool
-    {
-        return $this->user()?->can('create', Order::class) ?? false;
-    }
-
-    public function rules(): array
-    {
-        return [
-            'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.sku' => ['required', 'string'],
-            'items.*.quantity' => ['required', 'integer', 'min:1'],
-        ];
-    }
-
-    public function toDto(): CreateOrderData
-    {
-        return new CreateOrderData(
-            customerId: (int) $this->validated('customer_id'),
-            items: $this->validated('items'),
-        );
-    }
-}
-```
-
-### API Resources
-
-Keep API responses consistent with resources and pagination.
-
-```php
-$projects = Project::query()->active()->paginate(25);
-
-return response()->json([
-    'success' => true,
-    'data' => ProjectResource::collection($projects->items()),
-    'error' => null,
-    'meta' => [
-        'page' => $projects->currentPage(),
-        'per_page' => $projects->perPage(),
-        'total' => $projects->total(),
-    ],
-]);
-```
-
-### Events, Jobs, and Queues
-
-- Emit domain events for side effects (emails, analytics)
-- Use queued jobs for slow work (reports, exports, webhooks)
-- Prefer idempotent handlers with retries and backoff
-
-### Caching
-
-- Cache read-heavy endpoints and expensive queries
-- Invalidate caches on model events (created/updated/deleted)
-- Use tags when caching related data for easy invalidation
-
-### Configuration and Environments
-
-- Keep secrets in `.env` and config in `config/*.php`
-- Use per-environment config overrides and `config:cache` in production
+Run `composer run lint:check`, `composer run types:check` and the affected tests (see `laravel-tdd`). Update `Docs/srs/` or `Docs/architecture/` when behaviour, routes or data models changed.
