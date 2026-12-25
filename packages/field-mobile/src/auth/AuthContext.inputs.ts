@@ -1,6 +1,6 @@
 import type { AuthProviderProps } from './AuthContext.types';
 
-// The page props as the hook body sees them: renamed bindings, defaults applied.
+// The provider props as the hook bodies see them, with defaults applied.
 export interface AuthProviderInputs {
     children: AuthProviderProps['children'];
     baseUrl: Exclude<AuthProviderProps['baseUrl'], undefined>;
