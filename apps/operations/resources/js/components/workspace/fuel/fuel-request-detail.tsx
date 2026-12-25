@@ -1,4 +1,3 @@
-import { usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Ban,
@@ -22,11 +21,6 @@ import type {
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatWhen, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type {
-    FuelConfigViewModel,
-    FuelRequestViewModel,
-    WorkspaceCapabilities,
-} from '@/types/workspace';
 import {
     ApproveReleaseFuelDialog,
     CancelFuelRequestDialog,
@@ -35,63 +29,21 @@ import {
     RecordProxyFuelLogDialog,
     ReissueFuelPoDialog,
 } from './fuel-authorization-dialogs';
-import type {
-    FuelApprovePayload,
-    FuelExtendPoPayload,
-    FuelProxyLogPayload,
-    FuelReissuePayload,
-} from './fuel-authorization-dialogs';
+import type { FuelApprovePayload } from './fuel-authorization-dialogs';
 import { assetTitle, formatLitres, isOpenRequest } from './fuel-helpers';
 import { FuelLogRecord } from './fuel-log-record';
 import { FuelRequestProgress } from './fuel-request-progress';
-
-export type FuelReviewDecision = 'approved' | 'rejected';
-
-type ActiveFuelDialog =
-    'approve' | 'reject' | 'extend' | 'reissue' | 'proxy-log' | 'cancel';
-
-export interface FuelRequestDetailProps {
-    request: FuelRequestViewModel;
-    capabilities: WorkspaceCapabilities;
-    fuelConfig?: FuelConfigViewModel;
-    onTransition: (requestId: number, status: string, reason?: string) => void;
-    onReview?: (
-        requestId: number,
-        decision: FuelReviewDecision,
-        reason?: string,
-        authorization?: FuelApprovePayload,
-    ) => void;
-    onCancel?: (requestId: number, reason: string) => void;
-    onExtendPo?: (requestId: number, payload: FuelExtendPoPayload) => void;
-    onReissue?: (requestId: number, payload: FuelReissuePayload) => void;
-    onProxyLog?: (requestId: number, payload: FuelProxyLogPayload) => void;
-    onReviewReceipt?: (logId: number) => void;
-    onReviewAnomaly?: (logId: number, note?: string) => void;
-    pendingActionId?: string | null;
-    /** Incremented by the parent on Inertia mutation success to dismiss open dialogs. */
-    actionRevision?: number;
-    currentUserId?: number | null;
-    serverErrors?: Record<string, string>;
-    onClearServerErrors?: () => void;
-    onSelectRequest?: (requestId: number, searchHint?: string) => void;
-    /** Shown as a close button in the panel header when given. */
-    onClose?: () => void;
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 py-1">
-            <dt className="text-ink-soft">{label}</dt>
-            <dd className="min-w-0 break-words text-ink">{children}</dd>
-        </div>
-    );
-}
-
-function useCurrentUserId(explicit: number | null | undefined) {
-    const page = usePage<{ auth?: { user?: { id: number } } }>();
-
-    return explicit ?? page?.props?.auth?.user?.id ?? null;
-}
+import { useCurrentUserId } from './request-detail/fuel-request-detail-types';
+import type {
+    ActiveFuelDialog,
+    FuelRequestDetailProps,
+    FuelReviewDecision,
+} from './request-detail/fuel-request-detail-types';
+import { Fact } from './request-detail/fuel-request-fact';
+export type {
+    FuelReviewDecision,
+    FuelRequestDetailProps,
+} from './request-detail/fuel-request-detail-types';
 
 /**
  * The selected fuel request beside the list: authorization inset, what was asked
