@@ -18,7 +18,7 @@ import type { IncomingWorkItem } from '@/components/workspace/incoming-work/inco
 import { localDateTimeToIso } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { ServiceRequestViewModel } from '@/types/workspace';
-import { SelectField } from './live-dispatch-intake.parts-2';
+import { SelectField } from './live-dispatch-intake.rental';
 
 export type IntakeMode = 'manual' | 'service' | 'rental' | null;
 

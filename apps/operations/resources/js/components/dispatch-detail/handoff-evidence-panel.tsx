@@ -2,7 +2,7 @@ import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { DataPair, Panel } from '@/components/ui';
 import { formatDateTime } from '@/lib/formatters';
 import type { DispatchDetailPageProps } from '@/types/workspace';
-import { RentalCommercialControlBox } from './field-execution-workspace.parts-2';
+import { RentalCommercialControlBox } from './rental-commercial-control-box';
 
 export function HandoffEvidencePanel({
     evidence,

@@ -76,7 +76,7 @@ export {
     nowMarkerPercent,
     upcomingJobs,
     dispatchDetailHref,
-} from './manager-dashboard-model.helpers-2';
+} from './manager-dashboard-model.schedule';
 
 /**
  * Builds the manager queue from live workspace data only. Ordering is

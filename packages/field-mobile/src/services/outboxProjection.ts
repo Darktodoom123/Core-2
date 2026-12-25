@@ -1,14 +1,14 @@
 import type { OutboxCommand } from '../types/index';
 import {
+    isCommandDiscardable,
+    isServerOutcomeUncertain,
+} from './outboxProjection.discard';
+import {
     describeTelemetry,
     formatDateTimeShort,
     formatTimeShort,
     getHumanReadableActionType,
 } from './outboxProjection.helpers';
-import {
-    isCommandDiscardable,
-    isServerOutcomeUncertain,
-} from './outboxProjection.helpers-2';
 import type {
     OutboxItemDisplay,
     OutboxProjection,
@@ -31,7 +31,7 @@ export {
 export {
     isCommandDiscardable,
     isServerOutcomeUncertain,
-} from './outboxProjection.helpers-2';
+} from './outboxProjection.discard';
 
 export function projectCommandToDisplay(
     cmd: OutboxCommand,

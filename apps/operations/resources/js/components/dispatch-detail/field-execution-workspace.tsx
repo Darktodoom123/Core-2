@@ -19,8 +19,8 @@ import {
     ReportedDelays,
     SiteEvidence,
 } from './field-execution-workspace.parts';
-import { RentalCommercialControlBox } from './field-execution-workspace.parts-2';
-import { HandoffEvidencePanel } from './field-execution-workspace.parts-3';
+import { HandoffEvidencePanel } from './handoff-evidence-panel';
+import { RentalCommercialControlBox } from './rental-commercial-control-box';
 
 export function FieldExecutionWorkspace({
     job,

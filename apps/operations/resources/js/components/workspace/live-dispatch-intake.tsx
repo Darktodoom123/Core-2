@@ -18,7 +18,7 @@ import {
     ServiceIntakeSection,
 } from './live-dispatch-intake.parts';
 import type { IntakeMode } from './live-dispatch-intake.parts';
-import { RentalIntakeSection } from './live-dispatch-intake.parts-2';
+import { RentalIntakeSection } from './live-dispatch-intake.rental';
 export type { IntakeMode } from './live-dispatch-intake.parts';
 
 export function LiveDispatchIntake({

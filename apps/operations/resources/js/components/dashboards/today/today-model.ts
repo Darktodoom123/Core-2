@@ -23,7 +23,7 @@ export {
     buildManagerDoNow,
     buildAdminDoNow,
     operatorIdForHosAsset,
-} from './today-model.helpers-2';
+} from './today-model.do-now';
 
 /**
  * Resolve the safest deep-link or workspace section for a "Handled today"
