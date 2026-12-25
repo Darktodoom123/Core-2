@@ -1,40 +1,21 @@
 import { usePage } from '@inertiajs/react';
-import {
-    CalendarDays,
-    ChevronLeft,
-    FileText,
-    Inbox,
-    Plus,
-    Truck,
-    Users,
-    X,
-} from 'lucide-react';
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    useSyncExternalStore,
-} from 'react';
-import type { ReactNode } from 'react';
-import {
-    Button,
-    DestructiveDialog,
-    EmptyState,
-    SegmentedTabs,
-} from '@/components/ui';
+import { ChevronLeft, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, DestructiveDialog, SegmentedTabs } from '@/components/ui';
 import { DIRECT_DISPATCH_DISCARD_EVENT } from '@/components/workspace/direct-dispatch';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake';
-import { ScheduleBoardTable } from '@/components/workspace/live-dispatch-workspace';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
-import { ScheduleBoardMonthView } from '@/components/workspace/schedule-board-month-view';
-import { ScheduleBoardWeekView } from '@/components/workspace/schedule-board-week-view';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
-import type { DispatchJobViewModel } from '@/types/workspace';
+import {
+    VIEW_ITEMS,
+    deskGroupLabel,
+    isUndatedPreparation,
+    matchesStatus,
+} from './desk/desk-view-items';
+import { ScheduleSurface } from './desk/schedule-surface';
+import { useIsDesktop } from './desk/use-is-desktop';
 import { DeskEmptyState, DeskJobTable, DeskPager } from './desk-job-table';
 import type { DeskEmptyCause } from './desk-job-table';
 import { DeskToolbar, hasActiveFilters, ScheduleDisplay } from './desk-toolbar';
@@ -42,17 +23,14 @@ import {
     deriveDispatchDeskConflicts,
     EXECUTION_STATUSES,
     formatDeskDate,
-    HISTORY_STATUSES,
     jobNeedsAssignment,
     jobOverlapsPeriod,
-    PREPARATION_STATUSES,
     sourceMatches,
 } from './dispatch-desk-helpers';
 import { DispatchReviewPanel } from './dispatch-review-panel';
 import { MonthBoard } from './month-board';
 import type {
     DispatchDeskMode,
-    DispatchDeskPeriod,
     DispatchDeskProps,
     DispatchDeskView,
     DispatchProgressStage,
@@ -60,115 +38,6 @@ import type {
 import { useDispatchDeskState } from './use-dispatch-desk-state';
 import { useDispatchSearch } from './use-dispatch-search';
 import { WeekBoard } from './week-board';
-
-const VIEW_ITEMS: Array<{
-    value: DispatchDeskView;
-    label: string;
-    shortLabel: string;
-    icon: typeof Inbox;
-}> = [
-    {
-        value: 'incoming',
-        label: 'Incoming',
-        shortLabel: 'Incoming',
-        icon: Inbox,
-    },
-    {
-        value: 'schedule',
-        label: 'Schedule',
-        shortLabel: 'Schedule',
-        icon: CalendarDays,
-    },
-    {
-        value: 'in-progress',
-        label: 'In progress',
-        shortLabel: 'In progress',
-        icon: Truck,
-    },
-    {
-        value: 'history',
-        label: 'History',
-        shortLabel: 'History',
-        icon: FileText,
-    },
-];
-
-const DESKTOP_QUERY = '(min-width: 1024px)';
-
-/** v3 M02 group heading: "Today · Tue 10 Nov", or the day itself. */
-function deskGroupLabel(date: string, today: string): string {
-    const day = new Intl.DateTimeFormat('en-GB', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-    }).format(new Date(`${date}T00:00:00`));
-
-    return date === today ? `Today · ${day}` : day;
-}
-
-function subscribeToDesktop(onChange: () => void): () => void {
-    if (typeof window.matchMedia !== 'function') {
-        return () => {};
-    }
-
-    const query = window.matchMedia(DESKTOP_QUERY);
-    query.addEventListener('change', onChange);
-
-    return () => query.removeEventListener('change', onChange);
-}
-
-/** Calendar and coverage are desktop views; phones always get the list. */
-function useIsDesktop(): boolean {
-    return useSyncExternalStore(
-        subscribeToDesktop,
-        () =>
-            typeof window.matchMedia !== 'function' ||
-            window.matchMedia(DESKTOP_QUERY).matches,
-        () => true,
-    );
-}
-
-function matchesStatus(
-    job: DispatchJobViewModel,
-    view: DispatchDeskView,
-): boolean {
-    const status = job.status.value;
-
-    if (view === 'incoming') {
-        return false;
-    }
-
-    if (view === 'in-progress') {
-        return EXECUTION_STATUSES.includes(
-            status as (typeof EXECUTION_STATUSES)[number],
-        );
-    }
-
-    if (view === 'history') {
-        return HISTORY_STATUSES.includes(
-            status as (typeof HISTORY_STATUSES)[number],
-        );
-    }
-
-    return (
-        PREPARATION_STATUSES.includes(
-            status as (typeof PREPARATION_STATUSES)[number],
-        ) ||
-        EXECUTION_STATUSES.includes(
-            status as (typeof EXECUTION_STATUSES)[number],
-        )
-    );
-}
-
-function isUndatedPreparation(job: DispatchJobViewModel): boolean {
-    return (
-        PREPARATION_STATUSES.includes(
-            job.status.value as (typeof PREPARATION_STATUSES)[number],
-        ) &&
-        job.scheduled_start === null &&
-        job.scheduled_end === null
-    );
-}
 
 export function DispatchDesk({
     jobs: initialJobs,
@@ -1243,90 +1112,6 @@ export function DispatchDesk({
                     patch?.();
                 }}
             />
-        </div>
-    );
-}
-
-function ScheduleSurface({
-    mode,
-    jobs,
-    assets,
-    users,
-    conflicts,
-    date,
-    period,
-    resourceCoverage,
-    onDate,
-    onSelectJob,
-}: {
-    mode: DispatchDeskMode;
-    jobs: DispatchJobViewModel[];
-    assets: DispatchDeskProps['assets'];
-    users: DispatchDeskProps['users'];
-    conflicts: DerivedConflict[];
-    date: string;
-    period: DispatchDeskPeriod;
-    resourceCoverage?: ReactNode;
-    onDate: (value: string) => void;
-    onSelectJob: (id: number) => void;
-}) {
-    const safeAssets = assets ?? [];
-    const safeUsers = users ?? [];
-
-    if (mode === 'resources') {
-        return (
-            <>
-                {resourceCoverage ?? (
-                    <EmptyState
-                        icon={Users}
-                        title="Resource coverage unavailable"
-                        message="This workspace did not provide an operational coverage surface for the selected planning context."
-                    />
-                )}
-            </>
-        );
-    }
-
-    return (
-        <div className="space-y-3 border-b border-line bg-canvas p-4 lg:p-6">
-            {period === 'day' ? (
-                <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                    <ScheduleBoardTable
-                        jobs={jobs}
-                        assets={safeAssets}
-                        users={safeUsers}
-                        derivedConflicts={conflicts}
-                        category="all"
-                        conflictsOnly={false}
-                        selectedDate={date}
-                        onSelectJob={onSelectJob}
-                    />
-                </div>
-            ) : period === 'week' ? (
-                <ScheduleBoardWeekView
-                    jobs={jobs}
-                    assets={safeAssets}
-                    users={safeUsers}
-                    selectedDate={date}
-                    onSelectDate={onDate}
-                    onSelectJob={onSelectJob}
-                    category="all"
-                    conflictsOnly={false}
-                    derivedConflicts={conflicts}
-                />
-            ) : (
-                <ScheduleBoardMonthView
-                    jobs={jobs}
-                    assets={safeAssets}
-                    selectedDate={date}
-                    onSelectDate={onDate}
-                    onSelectJob={onSelectJob}
-                    category="all"
-                    conflictsOnly={false}
-                    derivedConflicts={conflicts}
-                    users={safeUsers}
-                />
-            )}
         </div>
     );
 }
