@@ -13,7 +13,7 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
-import { DispatchSourceBadge } from './dispatch-details';
+import { DispatchSourceBadge } from './dispatch-source-badge';
 
 export function SourceRequirementsPanel({
     job,

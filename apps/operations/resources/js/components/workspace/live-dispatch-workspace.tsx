@@ -39,8 +39,8 @@ import { ConflictReviewList } from './live-dispatch/conflict-review';
 import {
     DispatchDetails,
     DispatchListSkeleton,
-    DispatchSourceBadge,
 } from './live-dispatch/dispatch-details';
+import { DispatchSourceBadge } from './live-dispatch/dispatch-source-badge';
 import {
     ATTENTION_FILTERS,
     compareAttention,
