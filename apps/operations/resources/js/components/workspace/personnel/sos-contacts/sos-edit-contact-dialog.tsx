@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import type { SosContactsState } from './use-sos-contacts';
 
 export function SosEditContactDialog({ state }: { state: SosContactsState }) {
-    // React Compiler cannot compile the try/finally blocks in the SOS contacts section, so it has never been memoised; keep it opted out until that is tested.
+    // Split out of SosContactsSection, which React Compiler cannot compile (useSosContacts has try/finally), so this code has never been memoised; keep it opted out until memoising it is tested.
     'use no memo';
 
     const {
