@@ -22,6 +22,10 @@ export function useWorkspacePageView({
 }: { props: WorkspacePageProps } & WorkspacePageLocalState &
     WorkspaceRefreshControls &
     WorkspaceNavigationControls) {
+    // It calls no hooks, so the React Compiler would skip it by default; this keeps the
+    // memoization these values had when they were part of the compiled component.
+    'use memo';
+
     const unreadNotificationCount =
         props.badges?.unread_notifications ??
         (props.notifications ?? []).filter(
