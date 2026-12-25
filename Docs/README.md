@@ -21,7 +21,7 @@ Implementation, manifests, lockfiles, migrations, and passing tests show actual 
 
 ## 🧠 Graphify Knowledge Graph
 
-The repository has a generated Graphify context graph under `graphify-out/`. The shareable artifacts are `graphify-out/graph.json` and `graphify-out/GRAPH_REPORT.md`; machine-local caches, cost data, and the absolute-root marker remain ignored.
+The repository has a generated Graphify context graph under `graphify-out/`. None of it is tracked in git: the post-commit, post-checkout and post-merge hooks rebuild `graph.json` and `GRAPH_REPORT.md` locally. In a fresh clone, run `graphify update .` once to build them.
 
 Install the pinned developer tool with `uv tool install graphifyy==0.9.65`. Codex wiring is project-local; run `graphify install --project --platform codex` in each clone when the local `$graphify` skill is needed.
 
