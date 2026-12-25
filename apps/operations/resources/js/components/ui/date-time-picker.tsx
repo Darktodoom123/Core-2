@@ -62,10 +62,6 @@ export function DateTimePicker(props: DateTimePickerProps) {
 
                     <DateTimePickerCalendar picker={picker} />
 
-                    
-
-                    
-
                     <DateTimePickerTime picker={picker} />
 
                     <DateTimePickerFooter picker={picker} />
@@ -170,4 +166,3 @@ export function DateTimePicker(props: DateTimePickerProps) {
         </div>
     );
 }
-
