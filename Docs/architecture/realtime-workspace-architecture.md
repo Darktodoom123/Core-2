@@ -53,7 +53,7 @@ Whenever operational resources (jobs, assets, locations, approvals, fuel request
 ### Laravel Echo Setup (`resources/js/echo.ts`)
 * Instantiates `LaravelEcho` with `pusher-js` configured for Laravel Reverb (`wsHost`, `wsPort`, `forceTLS`, `enabledTransports: ['ws', 'wss']`).
 
-### Workspace Subscriber ([workspace.tsx](../../apps/operations/resources/js/pages/workspace.tsx))
+### Workspace Subscriber ([use-workspace-refresh.ts](../../apps/operations/resources/js/components/workspace/workspace-page/use-workspace-refresh.ts), used by [workspace.tsx](../../apps/operations/resources/js/pages/workspace.tsx))
 * In `useEffect()`, subscribes to `Echo.private('operations.workspace')`.
 * On receiving `WorkspaceUpdated`:
   * Triggers `router.reload({ preserveScroll: true, preserveState: true })`.
