@@ -49,7 +49,7 @@ Paths starting with `app/` or `config/` are under `apps/operations/`.
 | Dispatch/assignment state | `app/Modules/Assignment/Actions/`, `app/Modules/Dispatch/Actions/` — row locks, `version`, `VersionConflictException` |
 | GPT | `app/Platform/Gpt/` — `BoundedContextBuilder`, `SensitiveTextRedactor`, `ai` queue |
 | Location and SOS data | 30-day pruning (`location:prune`, `PruneSosIncidentCoordinatesJob`); SOS escalation webhook |
-| Field app | `packages/field-mobile/src/auth/tokenStorage.ts` (expo-secure-store), `src/storage/outboxRepository.ts` (expo-sqlite), `src/services/apiClient.ts` |
+| Field app | `packages/field-mobile/src/auth/tokenStorage.ts` (expo-secure-store), `src/storage/outboxRepository.ts` (expo-sqlite), `src/services/apiClient.ts` and `src/services/api/` |
 
 ## Pattern Table
 

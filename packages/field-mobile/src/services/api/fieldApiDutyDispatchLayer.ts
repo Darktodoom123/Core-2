@@ -9,7 +9,9 @@ import type {
 } from '../../types/index';
 import { FieldApiJobsLayer } from './fieldApiJobsLayer';
 
-export class FieldApiDutyLayer extends FieldApiJobsLayer {
+// Hours of Service shifts, SOS incidents, Dispatch V2 job and offer endpoints, and
+// the HoS cycle history.
+export class FieldApiDutyDispatchLayer extends FieldApiJobsLayer {
     public async fetchCurrentHosShift(): Promise<CurrentHosShiftResponse> {
         const url = `${this.baseUrl}/api/v1/hos/current-shift`;
         const response = await this.fetchFn(url, {

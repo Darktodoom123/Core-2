@@ -7,6 +7,8 @@ import type {
 import type { LoginResponse } from './apiShared';
 import { FieldApiBase } from './fieldApiBase';
 
+// Login and 2FA challenge, profile, logout, push device tokens, and account security
+// (email, password, OTP, sessions, trusted devices, activity).
 export class FieldApiAuthLayer extends FieldApiBase {
     public async login(
         username: string,

@@ -4,6 +4,8 @@ import { rawAppVersion } from '../appVersion';
 import { ApiClientError, withRequestTimeout } from './apiShared';
 import type { ApiClientConfig } from './apiShared';
 
+// Base of the FieldApiClient chain: config, token refresh, request headers (including
+// Idempotency-Key / X-Command-Id) and response handling (including 429 Retry-After).
 export class FieldApiBase {
     protected baseUrl: string;
     private getToken: () => string | null;

@@ -27,6 +27,8 @@ import {
 import type { AssignedJobsAnswer, LocationBatchResult } from './apiShared';
 import { FieldApiAuthLayer } from './fieldApiAuthLayer';
 
+// Fuel requests and logs, unit link, assigned jobs and history, places and weather,
+// job detail and status, location sharing, job reports and equipment handover.
 export class FieldApiJobsLayer extends FieldApiAuthLayer {
     public async fetchFuelOptions(): Promise<FuelOptions> {
         const response = await this.fetchFn(

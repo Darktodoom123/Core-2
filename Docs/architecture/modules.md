@@ -207,4 +207,4 @@ Core Transaction 2 is structured as a two-service monorepo:
 ### D. Storage & Offline Sync Engine (`src/storage/`, `src/services/`)
 - `outboxRepository.ts`: SQLite-backed durable transactional outbox with 429 backoff support.
 - `locationService.ts`: Hardware GPS location tracking and background telemetry.
-- `apiClient.ts`: Authenticated REST client with optimistic versioning, retry backoff, and 429 `Retry-After` parsing.
+- `apiClient.ts` and `api/`: Authenticated REST client with optimistic versioning, retry backoff, and 429 `Retry-After` parsing (`api/fieldApiBase.ts` holds headers and response handling; the other `api/` files group endpoints by domain).

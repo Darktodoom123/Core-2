@@ -1,5 +1,5 @@
 import type { ComplianceDocument } from '../types/index';
-import { FieldApiDutyLayer } from './api/fieldApiDutyLayer';
+import { FieldApiDutyDispatchLayer } from './api/fieldApiDutyDispatchLayer';
 
 export {
     LOCATION_BATCH_TIMEOUT_MS,
@@ -18,7 +18,9 @@ export type {
     ApiClientConfig,
 } from './api/apiShared';
 
-export class FieldApiClient extends FieldApiDutyLayer {
+// Public field API client. The layers it extends live in services/api/. This class adds
+// DVIR, rental handover, equipment inspections, maintenance, delays, credentials and permits.
+export class FieldApiClient extends FieldApiDutyDispatchLayer {
     public async fetchDvirInspections(
         days = 30,
         operationalAssetId?: number,
