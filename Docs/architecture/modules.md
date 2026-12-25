@@ -165,7 +165,7 @@ Core Transaction 2 is structured as a two-service monorepo:
 - `reports-workspace-section.tsx`: Completion records (read-only list and detail with SHA-256 checksums, PDF/CSV export) and the asset weekly report.
 - `notifications-workspace-section.tsx` & `notification-center-popover.tsx`: Multi-category notification center.
 - `exports-workspace-section.tsx`: Asynchronous CSV/PDF data exports manager.
-- `gpt-workspace-section.tsx` & `dispatch-gpt-advisory.tsx` / `dispatch-advisory-card.tsx`: AI advisory reviews, recommendation confidence, resource commitments, and one-click acceptance.
+- `gpt-workspace/` (re-exported by `gpt-workspace-section.tsx`) & `dispatch-gpt-advisory.tsx` / `dispatch-advisory-card.tsx`: AI advisory reviews, recommendation confidence, resource commitments, and one-click acceptance.
 - `archive-workspace-section.tsx`: Soft-deleted dispatch recovery and restoration.
 - `live-workspace-sections.tsx`: Credential tracking, audit log viewer, approvals, overview, and dispatch desk panels.
 - `live-workspace-shell.tsx`: Main workspace layout shell, top navigation, system health indicator, and emergency SOS broadcast banner.

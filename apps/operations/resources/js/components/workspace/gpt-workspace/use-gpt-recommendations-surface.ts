@@ -18,8 +18,8 @@ export function useGptRecommendationsSurface({
     capabilities,
     onSectionChange,
 }: GptRecommendationsSurfaceProps) {
-    // React Compiler skips GptRecommendationsSurface on main (it cannot compile part of it); this code
-    // was split out of it, so keep it uncompiled too.
+    // React Compiler cannot compile the try/finally blocks in useGptRecommendationsSurface, so this
+    // surface has never been memoised. Keep it opted out until memoisation is tested here.
     'use no memo';
 
     const [selectedForAccept, setSelectedForAccept] =
