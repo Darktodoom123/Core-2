@@ -317,19 +317,7 @@ interface ResourceRow {
     asset?: AssetViewModel;
 }
 
-export function DispatchResources({
-    users,
-    assets,
-    jobs,
-    initialDate,
-    initialQuery = '',
-    returnTo,
-    refreshing,
-    selectedJob,
-    onSelectJob,
-    controlledKind,
-    fullPage = false,
-}: {
+export interface DispatchResourcesProps {
     users: DispatchResourceUserViewModel[];
     assets: AssetViewModel[];
     jobs: DispatchJobViewModel[];
@@ -343,7 +331,21 @@ export function DispatchResources({
     controlledKind?: 'people' | 'assets';
     /** On its own page (Assign) renders the Penpot M15 table + docked 400px inspector. */
     fullPage?: boolean;
-}) {
+}
+
+export function DispatchResources({
+    users,
+    assets,
+    jobs,
+    initialDate,
+    initialQuery = '',
+    returnTo,
+    refreshing,
+    selectedJob,
+    onSelectJob,
+    controlledKind,
+    fullPage = false,
+}: DispatchResourcesProps) {
     const [internalKind, setInternalKind] = useState<'people' | 'assets'>(
         'people',
     );
