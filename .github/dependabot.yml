@@ -147,6 +147,10 @@ updates:
       - dependency-name: "@eslint/js"
         update-types:
           - "version-update:semver-major"
+      # nx 24 (^5.9 || ^6.0) and typescript-eslint 8 (<6.1.0) do not support TypeScript 7 yet.
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
       # Keep @types/node aligned with .nvmrc (Node 22.13.0) until an intentional Node upgrade.
       - dependency-name: "@types/node"
         update-types:
