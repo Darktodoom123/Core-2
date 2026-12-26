@@ -309,7 +309,15 @@ export function useSiteLocationPicker({
 
     const handleAddSlot = () => {
         setSlotsState((prev) => {
-            const nextNum = prev.length + 1;
+            // Removing a position leaves gaps, so the count alone can repeat
+            // a key that is still in use.
+            const usedKeys = new Set(prev.flatMap((s) => [s.id, s.slotKey]));
+            let nextNum = prev.length + 1;
+
+            while (usedKeys.has(`TC-${nextNum}`)) {
+                nextNum += 1;
+            }
+
             const newKey = `TC-${nextNum}`;
             const newSlot: PinnedSlotData = {
                 id: newKey,
