@@ -340,6 +340,167 @@ describe('RentalHandoverScreen', () => {
         ).toBeTruthy();
     });
 
+    it("never carries one reservation's readings and signature to another", async () => {
+        const job = (id: number, reservationId: number) => ({
+            id,
+            reference: `DSP-${id}`,
+            client: `Client ${id}`,
+            title: 'Rental',
+            site: 'Site',
+            priority: { value: 'routine' as const, label: 'Routine' },
+            status: { value: 'dispatched' as const, label: 'Dispatched' },
+            version: 1,
+            source: {
+                type: 'rental_reservation' as const,
+                id: reservationId,
+                reference: `REN-${reservationId}`,
+            },
+            capabilities: {
+                can_respond: false,
+                can_update_status: false,
+                can_share_location: false,
+            },
+        });
+        const onCompleteCheckout = jest.fn();
+        const view = await render(
+            <RentalHandoverScreen
+                onCompleteCheckout={onCompleteCheckout}
+                rentalJobs={[job(1, 11), job(2, 22)]}
+            />,
+        );
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('rental-reservation-11'));
+        });
+        await fillHandover(view);
+
+        // Choosing the same one again keeps what was entered.
+        await act(async () => {
+            fireEvent.press(view.getByTestId('rental-reservation-11'));
+        });
+        expect(view.getByTestId('input-hour-meter').props.value).toBe('1532.4');
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('rental-reservation-22'));
+        });
+        expect(view.getByTestId('input-hour-meter').props.value).toBe('');
+        expect(view.getByTestId('input-fuel-level').props.value).toBe('');
+
+        // Even with new readings, the first client's signature is gone.
+        await act(async () => {
+            fireEvent.changeText(view.getByTestId('input-hour-meter'), '10');
+            fireEvent.changeText(view.getByTestId('input-fuel-level'), '20');
+        });
+        await act(async () => {
+            fireEvent.press(view.getByTestId('confirm-handover-button'));
+        });
+        expect(onCompleteCheckout).not.toHaveBeenCalled();
+
+        await fillHandover(view);
+        await act(async () => {
+            fireEvent.press(view.getByTestId('confirm-handover-button'));
+        });
+        expect(onCompleteCheckout).toHaveBeenCalledWith(
+            expect.objectContaining({ jobId: 2, reservationId: 22 }),
+        );
+    });
+
+    it('never preselects one of several machines or reuses its evidence', async () => {
+        const onCompleteCheckout = jest.fn();
+        const view = await render(
+            <RentalHandoverScreen
+                assetCode="CRN-50"
+                assetId={50}
+                assignedAssets={[50, 80].map((id) => ({
+                    asset_code: `CRN-${id}`,
+                    asset_name: `Crane ${id}`,
+                    operational_asset_id: id,
+                }))}
+                jobId={1}
+                onCompleteCheckout={onCompleteCheckout}
+                reservationId={11}
+            />,
+        );
+        const confirm = () =>
+            act(async () => {
+                fireEvent.press(view.getByTestId('confirm-handover-button'));
+            });
+        const choose = (id: number) =>
+            act(async () => {
+                fireEvent.press(view.getByTestId(`rental-asset-${id}`));
+            });
+
+        await fillHandover(view);
+        await confirm();
+        expect(onCompleteCheckout).not.toHaveBeenCalled();
+
+        // The first choice says which machine the readings are for.
+        await choose(50);
+        await confirm();
+        expect(onCompleteCheckout).toHaveBeenCalledTimes(1);
+        expect(onCompleteCheckout.mock.calls[0][0].assetId).toBe(50);
+
+        await choose(80);
+        expect(view.getByTestId('input-hour-meter').props.value).toBe('');
+        await confirm();
+        expect(onCompleteCheckout).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a second tap on the chosen reservation, keeping its machine', async () => {
+        const onCompleteCheckout = jest.fn();
+        const view = await render(
+            <RentalHandoverScreen
+                onCompleteCheckout={onCompleteCheckout}
+                rentalJobs={[
+                    {
+                        id: 1,
+                        reference: 'DSP-1',
+                        client: 'Client',
+                        title: 'Rental',
+                        site: 'Site',
+                        priority: { value: 'routine', label: 'Routine' },
+                        status: { value: 'dispatched', label: 'Dispatched' },
+                        version: 1,
+                        source: {
+                            type: 'rental_reservation',
+                            id: 11,
+                            reference: 'REN-11',
+                        },
+                        asset_assignments: [50, 80].map((id) => ({
+                            id,
+                            asset_code: `CRN-${id}`,
+                            asset_name: `Crane ${id}`,
+                            asset_kind: 'mobile_crane',
+                            operational_asset_id: id,
+                        })),
+                        capabilities: {
+                            can_respond: false,
+                            can_update_status: false,
+                            can_share_location: false,
+                        },
+                    },
+                ]}
+            />,
+        );
+        const press = (testID: string) =>
+            act(async () => {
+                fireEvent.press(view.getByTestId(testID));
+            });
+
+        await press('rental-asset-50');
+        await fillHandover(view);
+        await press('rental-reservation-11');
+        expect(
+            view.getByTestId('rental-asset-50').props.accessibilityState
+                .selected,
+        ).toBe(true);
+
+        await press('rental-asset-80');
+        expect(view.getByTestId('input-hour-meter').props.value).toBe('');
+        await press('confirm-handover-button');
+        expect(onCompleteCheckout).not.toHaveBeenCalled();
+    });
+
     it('excludes cancelled rental reservations from the reservation picker', async () => {
         const view = await render(
             <RentalHandoverScreen
