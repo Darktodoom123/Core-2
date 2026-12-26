@@ -91,7 +91,6 @@ export function AppScreens({ state }: { state: AppNavigatorState }) {
         handleRentalReturn,
         currentAsset,
         resolvedAssetCode,
-        resolvedAssetName,
         resolvedOperatorName,
         resolvedJobReference,
         walletAssetCode,
@@ -280,21 +279,6 @@ export function AppScreens({ state }: { state: AppNavigatorState }) {
                     apiClient={apiClient}
                     assignedAssets={preselectedRentalJob?.asset_assignments}
                     actorId={user?.id}
-                    assetCode={
-                        preselectedRentalJob
-                            ? currentAsset?.asset_code || resolvedAssetCode
-                            : undefined
-                    }
-                    assetId={
-                        preselectedRentalJob
-                            ? currentAsset?.operational_asset_id
-                            : undefined
-                    }
-                    assetName={
-                        preselectedRentalJob
-                            ? currentAsset?.asset_name || resolvedAssetName
-                            : undefined
-                    }
                     clientName={preselectedRentalJob?.client}
                     jobId={preselectedRentalJob?.id}
                     onBack={() => setActiveAppView('main')}

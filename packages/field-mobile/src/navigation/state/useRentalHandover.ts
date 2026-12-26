@@ -3,6 +3,8 @@ import type {
     RentalCheckoutData,
     RentalReturnData,
 } from '../../screens/RentalHandoverScreen';
+import { resolveRentalHandoverTarget } from './rental-handover-target';
+import type { RentalHandoverSelection } from './rental-handover-target';
 import type { DutyStatusState } from './useDutyStatus';
 import type { JobsAndPushState } from './useJobsAndPush';
 import type { NavigatorCoreState } from './useNavigatorCore';
@@ -20,60 +22,47 @@ export function useRentalHandover({
     JobsAndPushState &
     OutboxSyncAndSosState &
     DutyStatusState) {
+    const requireTarget = useCallback(
+        async (
+            selection: RentalHandoverSelection,
+            kind: 'handover' | 'return',
+        ) => {
+            const target = resolveRentalHandoverTarget(
+                selection,
+                jobs,
+                activeJob,
+                selectedAssetId,
+            );
+
+            if (target.ok) {
+                return target;
+            }
+
+            const [message, notice] = {
+                no_reservation: [
+                    'Explicit rental reservation must be selected before submitting handover evidence.',
+                    'Please select an active rental reservation job.',
+                ],
+                job_mismatch: [
+                    'The selected job belongs to a different reservation. Choose the reservation again before submitting.',
+                    'Please choose the rental reservation again.',
+                ],
+                asset_not_chosen: [
+                    `Multiple assets are assigned to this job. Select the asset covered by the rental ${kind} before submitting.`,
+                    `Please select the assigned asset covered by this ${kind}.`,
+                ],
+            }[target.reason];
+            const error = new Error(message);
+            await handleRequestFailure(error, notice);
+
+            throw error;
+        },
+        [activeJob, handleRequestFailure, jobs, selectedAssetId],
+    );
+
     const handleRentalCheckout = useCallback(
         async (data: RentalCheckoutData) => {
-            const linkedJob =
-                (data.jobId ? jobs.find((j) => j.id === data.jobId) : null) ??
-                (activeJob?.source?.type === 'rental_reservation'
-                    ? activeJob
-                    : null);
-
-            const reservationId =
-                data.reservationId ??
-                (linkedJob?.source?.type === 'rental_reservation'
-                    ? linkedJob.source.id
-                    : null);
-
-            if (!reservationId) {
-                const error = new Error(
-                    'Explicit rental reservation must be selected before submitting handover evidence.',
-                );
-                await handleRequestFailure(
-                    error,
-                    'Please select an active rental reservation job.',
-                );
-
-                throw error;
-            }
-
-            const assignments = linkedJob?.asset_assignments ?? [];
-            const requestedAssetId = data.assetId ?? selectedAssetId;
-            const assetId =
-                assignments.length === 0
-                    ? (requestedAssetId ?? null)
-                    : requestedAssetId !== null &&
-                        requestedAssetId !== undefined &&
-                        assignments.some(
-                            (assignment) =>
-                                assignment.operational_asset_id ===
-                                requestedAssetId,
-                        )
-                      ? requestedAssetId
-                      : assignments.length === 1
-                        ? assignments[0].operational_asset_id
-                        : null;
-
-            if (assignments.length > 1 && assetId === null) {
-                const error = new Error(
-                    'Multiple assets are assigned to this job. Select the asset covered by the rental handover before submitting.',
-                );
-                await handleRequestFailure(
-                    error,
-                    'Please select the assigned asset covered by this handover.',
-                );
-
-                throw error;
-            }
+            const target = await requireTarget(data, 'handover');
 
             const photosPayload = (data.photos || [])
                 .map((p) => ({
@@ -96,10 +85,9 @@ export function useRentalHandover({
 
             try {
                 await commandOutbox.enqueueSubmitRentalHandover({
-                    reservation_id: Number(reservationId),
-                    dispatch_job_id: linkedJob?.id ?? data.jobId ?? null,
-                    operational_asset_id:
-                        assetId !== null ? Number(assetId) : null,
+                    reservation_id: target.reservationId,
+                    dispatch_job_id: target.jobId,
+                    operational_asset_id: target.assetId,
                     handover_type: 'checkout',
                     hour_meter: data.hourMeter,
                     fuel_percent: data.fuelLevelPercent,
@@ -131,11 +119,9 @@ export function useRentalHandover({
             }
         },
         [
-            activeJob,
             commandOutbox,
             handleRequestFailure,
-            jobs,
-            selectedAssetId,
+            requireTarget,
             syncQueue,
             setActiveAppView,
         ],
@@ -143,58 +129,7 @@ export function useRentalHandover({
 
     const handleRentalReturn = useCallback(
         async (data: RentalReturnData) => {
-            const linkedJob =
-                (data.jobId ? jobs.find((j) => j.id === data.jobId) : null) ??
-                (activeJob?.source?.type === 'rental_reservation'
-                    ? activeJob
-                    : null);
-
-            const reservationId =
-                data.reservationId ??
-                (linkedJob?.source?.type === 'rental_reservation'
-                    ? linkedJob.source.id
-                    : null);
-
-            if (!reservationId) {
-                const error = new Error(
-                    'Explicit rental reservation must be selected before submitting handover evidence.',
-                );
-                await handleRequestFailure(
-                    error,
-                    'Please select an active rental reservation job.',
-                );
-
-                throw error;
-            }
-
-            const assignments = linkedJob?.asset_assignments ?? [];
-            const requestedAssetId = data.assetId ?? selectedAssetId;
-            const assetId =
-                assignments.length === 0
-                    ? (requestedAssetId ?? null)
-                    : requestedAssetId !== null &&
-                        requestedAssetId !== undefined &&
-                        assignments.some(
-                            (assignment) =>
-                                assignment.operational_asset_id ===
-                                requestedAssetId,
-                        )
-                      ? requestedAssetId
-                      : assignments.length === 1
-                        ? assignments[0].operational_asset_id
-                        : null;
-
-            if (assignments.length > 1 && assetId === null) {
-                const error = new Error(
-                    'Multiple assets are assigned to this job. Select the asset covered by the rental return before submitting.',
-                );
-                await handleRequestFailure(
-                    error,
-                    'Please select the assigned asset covered by this return.',
-                );
-
-                throw error;
-            }
+            const target = await requireTarget(data, 'return');
 
             const photosPayload = (data.photos || [])
                 .map((p) => ({
@@ -217,10 +152,9 @@ export function useRentalHandover({
 
             try {
                 await commandOutbox.enqueueSubmitRentalHandover({
-                    reservation_id: Number(reservationId),
-                    dispatch_job_id: linkedJob?.id ?? data.jobId ?? null,
-                    operational_asset_id:
-                        assetId !== null ? Number(assetId) : null,
+                    reservation_id: target.reservationId,
+                    dispatch_job_id: target.jobId,
+                    operational_asset_id: target.assetId,
                     handover_type: 'return',
                     hour_meter: data.hourMeter,
                     fuel_percent: data.fuelLevelPercent,
@@ -252,11 +186,9 @@ export function useRentalHandover({
             }
         },
         [
-            activeJob,
             commandOutbox,
             handleRequestFailure,
-            jobs,
-            selectedAssetId,
+            requireTarget,
             syncQueue,
             setActiveAppView,
         ],

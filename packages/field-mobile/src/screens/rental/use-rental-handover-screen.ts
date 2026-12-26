@@ -160,11 +160,14 @@ export function useRentalHandoverScreen({
             ? assignedAssets
             : (activeReservationOption?.assets ?? []);
 
+    // With several machines the operator has to say which one: a preselected
+    // machine would silently collect another one's evidence.
     const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
-        assetId ??
-            (effectiveAssignedAssets.length === 1
-                ? effectiveAssignedAssets[0].operational_asset_id
-                : null),
+        effectiveAssignedAssets.length === 0
+            ? (assetId ?? null)
+            : effectiveAssignedAssets.length === 1
+              ? effectiveAssignedAssets[0].operational_asset_id
+              : null,
     );
     const [assetSelectionError, setAssetSelectionError] = useState<
         string | null
@@ -204,7 +207,9 @@ export function useRentalHandoverScreen({
         selectedAsset?.asset_code ??
         (effectiveAssignedAssets.length === 1
             ? effectiveAssignedAssets[0].asset_code
-            : assetCode);
+            : effectiveAssignedAssets.length > 1
+              ? ''
+              : assetCode);
     const displayedAssetName =
         selectedAsset?.asset_name ??
         (effectiveAssignedAssets.length > 1
@@ -219,7 +224,37 @@ export function useRentalHandoverScreen({
 
     const isCheckout = mode === 'checkout';
 
+    // Readings, photos and the signature belong to the machine and client they
+    // were taken for, so they never carry over to another reservation.
+    const clearEvidence = () => {
+        setHourMeter('');
+        setFuelLevel('');
+        setConditionNotes('');
+        setDamageNoted(false);
+        setPhotos([]);
+        setSigneeName('');
+        setSigneeRole('');
+        setSignatureCaptured(false);
+        setSignatureData(undefined);
+        setFormProblems([]);
+        setLocalSyncStatus('idle');
+        setLocalErrorMessage(null);
+    };
+
     const handleSelectReservation = (option: RentalReservationOption) => {
+        // The evidence being saved belongs to the current reservation.
+        // Choosing it again changes nothing, the chosen machine included.
+        if (
+            submitInFlightRef.current ||
+            option.reservationId === selectedReservationId
+        ) {
+            return;
+        }
+
+        if (selectedReservationId !== null) {
+            clearEvidence();
+        }
+
         setSelectedReservationId(option.reservationId);
         setReservationSelectionError(null);
         setMode(option.suggestedMode);
@@ -228,6 +263,19 @@ export function useRentalHandoverScreen({
                 ? option.assets[0].operational_asset_id
                 : null,
         );
+        setAssetSelectionError(null);
+    };
+
+    const handleSelectAsset = (nextAssetId: number) => {
+        if (submitInFlightRef.current) {
+            return;
+        }
+
+        if (selectedAssetId !== null && nextAssetId !== selectedAssetId) {
+            clearEvidence();
+        }
+
+        setSelectedAssetId(nextAssetId);
         setAssetSelectionError(null);
     };
 
@@ -453,6 +501,7 @@ export function useRentalHandoverScreen({
         isSubmitting,
         isCheckout,
         handleSelectReservation,
+        handleSelectAsset,
         handleConfirm,
         handleModeChange,
         retry,

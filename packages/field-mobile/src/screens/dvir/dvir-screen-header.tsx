@@ -10,7 +10,6 @@ export function DvirScreenHeader({ screen }: { screen: DvirScreenState }) {
         localAssetCode,
         mode,
         setMode,
-        setIsSaved,
         history,
         modeBeforeHistoryRef,
     } = screen;
@@ -33,8 +32,6 @@ export function DvirScreenHeader({ screen }: { screen: DvirScreenState }) {
                                 modeBeforeHistoryRef.current = mode;
                                 setMode('history');
                             }
-
-                            setIsSaved(false);
                         }}
                     />
                 }

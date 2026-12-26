@@ -111,6 +111,7 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   an optional category, GPS position, and `device_activated_at` (allowing up to
   +5 minutes clock skew). Each incident receives a monotonic server-generated
   reference (`SOS-YYYY-NNNN` via `sos_reference_sequences`).
+  Letting go or closing the sheet before then sends nothing.
   The alert is sent when the hold completes, with no second confirmation; for
   the next 5 seconds the phone offers **Cancel alert**, which cancels it as a
   false alarm (BR-SOS-003), or withdraws it if it has not left the phone yet.
@@ -323,7 +324,9 @@ Inbound flow from Core 1, handled by the modules. Code: `app/Modules/Rental/`.
 - **BR-RNT-004** · Implemented — Checkout and return need condition evidence:
   1–50 entries, each a non-blank string of at most 255 characters. Return
   closes active `rental_operator_assignments` and never overwrites a stricter
-  asset state (maintenance, inspection, unavailable).
+  asset state (maintenance, inspection, unavailable). Evidence sent from the
+  phone names the reservation and machine the operator chose, and is refused
+  if its dispatch job was raised for a different reservation.
 - **BR-RNT-005** · Implemented — Days, rates and totals are server-derived
   integer cents; each line has quantity 1; at most 100 items; values fit a
   signed 32-bit integer and overflow is rejected before any write.

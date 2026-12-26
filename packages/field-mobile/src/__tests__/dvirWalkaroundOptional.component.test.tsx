@@ -76,6 +76,7 @@ describe.each(MODES)('DVIR walkaround photos (%s)', (mode) => {
         const commandOutbox = {
             enqueueSubmitDvir: jest.fn().mockResolvedValue({}),
             processQueue: jest.fn().mockResolvedValue({}),
+            subscribe: jest.fn(() => jest.fn()),
         };
         const view = await renderReady(mode, {
             commandOutbox: commandOutbox as never,

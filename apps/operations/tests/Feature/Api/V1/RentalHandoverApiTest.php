@@ -408,6 +408,32 @@ it('binds evidence explicitly to selected job and asset when operator has multip
         ->and($attemptA->fresh()->status)->toBe(DispatchAttemptStatus::Working);
 });
 
+it('rejects a dispatch job from another rental when the reservation has no linked job', function (): void {
+    ['manager' => $manager, 'reservation' => $reservation, 'job' => $ownJob] = createRentalTestEntities();
+    ['job' => $otherJob, 'attempt' => $otherAttempt] = createRentalTestEntities();
+    $reservation->update(['dispatch_job_id' => null]);
+    $token = $manager->createToken('test')->plainTextToken;
+
+    $submit = fn (int $jobId) => $this->withToken($token)
+        ->withHeader('X-Command-Id', $commandId = (string) Str::uuid())
+        ->postJson("/api/v1/rentals/{$reservation->id}/checkout", [
+            'dispatch_job_id' => $jobId,
+            'hour_meter' => 100,
+            'fuel_percent' => 50,
+            'signee_name' => 'Maria Cruz',
+            'command_id' => $commandId,
+        ]);
+
+    $submit($otherJob->id)->assertUnprocessable()->assertJsonValidationErrors('dispatch_job_id');
+
+    expect(RentalHandoverEvidence::query()->count())->toBe(0)
+        ->and($otherJob->refresh()->status)->toBe(DispatchStatus::Working)
+        ->and($otherAttempt->refresh()->status)->toBe(DispatchAttemptStatus::Working);
+
+    // A job raised for this very reservation is still accepted.
+    $submit($ownJob->id)->assertCreated()->assertJsonPath('data.dispatch_job_id', $ownJob->id);
+});
+
 it('enforces assignment boundaries and rejects unassigned operators', function (): void {
     ['reservation' => $reservation] = createRentalTestEntities();
 

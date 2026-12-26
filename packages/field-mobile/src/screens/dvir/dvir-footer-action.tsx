@@ -16,6 +16,12 @@ export interface DvirFooterActionProps {
     returnLabel?: string;
     /** After saving, until the server has it (frame 86). */
     savedNote?: string | null;
+    /** The saved inspection was refused by the server and needs action. */
+    needsAttention?: boolean;
+    /** The inspection is being stored; Submit waits for it. */
+    isSaving?: boolean;
+    /** Why the last submit stored nothing. */
+    saveError?: string | null;
 }
 
 export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
@@ -26,10 +32,14 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
     missing = [],
     returnLabel = 'home',
     savedNote = null,
+    needsAttention = false,
+    isSaving = false,
+    saveError = null,
 }) => {
     const isIncomplete = missing.length > 0;
     const isBlocked =
-        !isSaved && (isUnassigned || hasUnselectedMultiAsset || isIncomplete);
+        isSaving ||
+        (!isSaved && (isUnassigned || hasUnselectedMultiAsset || isIncomplete));
 
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -37,6 +47,19 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
 
     return (
         <View style={[styles.footerContainer]}>
+            {!isSaved && saveError ? (
+                <View
+                    accessibilityLiveRegion="assertive"
+                    accessibilityRole="alert"
+                    style={styles.missing}
+                    testID="dvir-save-error"
+                >
+                    <Icon color={theme.hazardRedText} name="alert" size={16} />
+                    <Text style={[styles.missingText, styles.errorText]}>
+                        {saveError}
+                    </Text>
+                </View>
+            ) : null}
             {!isSaved && isIncomplete ? (
                 <View
                     accessibilityLiveRegion="polite"
@@ -59,8 +82,22 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
                     style={styles.missing}
                     testID="dvir-saved-note"
                 >
-                    <Icon color={theme.textSecondary} name="sync" size={16} />
-                    <Text style={[styles.missingText, styles.savedText]}>
+                    <Icon
+                        color={
+                            needsAttention
+                                ? theme.hazardRedText
+                                : theme.textSecondary
+                        }
+                        name={needsAttention ? 'alert' : 'sync'}
+                        size={16}
+                    />
+                    <Text
+                        style={[
+                            styles.missingText,
+                            styles.savedText,
+                            needsAttention && styles.errorText,
+                        ]}
+                    >
                         {savedNote}
                     </Text>
                 </View>
@@ -72,7 +109,7 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
                         : 'Submit inspection'
                 }
                 accessibilityRole="button"
-                accessibilityState={{ disabled: isBlocked }}
+                accessibilityState={{ busy: isSaving, disabled: isBlocked }}
                 disabled={isBlocked}
                 onPress={handleNextOrSubmit}
                 style={({ pressed }) => [
@@ -85,7 +122,9 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
                 <Text style={[styles.nextButtonText]}>
                     {isSaved
                         ? `Saved · Back to ${returnLabel}`
-                        : 'Submit inspection'}
+                        : isSaving
+                          ? 'Saving inspection…'
+                          : 'Submit inspection'}
                 </Text>
             </Pressable>
         </View>
@@ -116,6 +155,10 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
             fontSize: 13,
             lineHeight: 18,
+        },
+        errorText: {
+            color: theme.hazardRedText,
+            fontWeight: '600',
         },
         savedText: {
             fontSize: 14,

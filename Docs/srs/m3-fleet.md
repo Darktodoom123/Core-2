@@ -149,7 +149,9 @@ DVIR is a feature of Fleet; it also covers cranes. Code: `app/Modules/Dvir/`.
 - **FR-DVR-001** · Implemented — An assigned Operator submits a `pre_trip` or
   `post_trip` DVIR from the phone: asset, dispatch, checklist items (each
   `good`, `attention`, `critical` or `pending`, with notes), odometer and
-  engine hours, remarks, signature flag and up to 8 photos.
+  engine hours, remarks, signature flag and up to 8 photos. The phone shows an
+  inspection as saved, and runs its lockout steps, only once it is stored; if
+  storing fails it says so and keeps what was entered.
 - **BR-DVR-001** · Implemented — Before a job moves to `en_route` (or to work),
   each assigned vehicle or crane needs a signed, defect-free pre-trip DVIR for
   that job, submitted by an assigned field worker for an asset actively

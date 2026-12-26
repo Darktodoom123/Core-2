@@ -16,11 +16,16 @@ export function HandoverSignatureModal({
         setSigneeRole,
         effectiveReservationReference,
         effectiveClientName,
+        effectiveReservationId,
+        selectedAssetId,
     } = state;
 
     return (
         <DigitalSignatureModal
             clientName={effectiveClientName}
+            // An unconfirmed signature stays inside the modal, so a different
+            // reservation or machine starts with an empty one.
+            key={`${effectiveReservationId ?? 'none'}-${selectedAssetId ?? 'none'}`}
             jobReference={effectiveReservationReference}
             onClose={() => setSignatureModalVisible(false)}
             onConfirmSignature={(data) => {

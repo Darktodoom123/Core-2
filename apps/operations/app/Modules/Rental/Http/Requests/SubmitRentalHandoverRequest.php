@@ -2,6 +2,8 @@
 
 namespace App\Modules\Rental\Http\Requests;
 
+use App\Modules\Dispatch\Enums\DispatchSourceType;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Modules\Rental\Support\HandoverEvidenceMedia;
@@ -111,8 +113,19 @@ class SubmitRentalHandoverRequest extends FormRequest
                 $v->errors()->add('status', 'Only checked-out rentals can accept return handover evidence.');
             }
 
-            if ($this->filled('dispatch_job_id') && $reservation->dispatch_job_id !== null) {
-                if ((int) $this->input('dispatch_job_id') !== (int) $reservation->dispatch_job_id) {
+            if ($this->filled('dispatch_job_id')) {
+                $jobId = (int) $this->input('dispatch_job_id');
+                // Without a linked job, only one raised for this reservation counts:
+                // complete evidence also completes the job it names.
+                $matches = $reservation->dispatch_job_id !== null
+                    ? $jobId === (int) $reservation->dispatch_job_id
+                    : DispatchJob::query()
+                        ->whereKey($jobId)
+                        ->where('source_type', DispatchSourceType::RentalReservation->value)
+                        ->where('source_id', $reservation->id)
+                        ->exists();
+
+                if (! $matches) {
                     $v->errors()->add('dispatch_job_id', 'The provided dispatch job ID does not match this rental reservation.');
                 }
             }

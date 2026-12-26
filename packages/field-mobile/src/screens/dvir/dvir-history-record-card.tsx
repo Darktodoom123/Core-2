@@ -110,6 +110,18 @@ export const DvirHistoryRecordCard: React.FC<DvirHistoryRecordCardProps> = ({
                     </Text>
                 </View>
             ) : null}
+            {item.syncState === 'rejected' ? (
+                <View style={styles.onPhoneRow}>
+                    <Icon
+                        color={theme.hazardRedText}
+                        name="alert-circle"
+                        size={14}
+                    />
+                    <Text style={[styles.meta, styles.onPhoneText]}>
+                        Not confirmed — needs attention
+                    </Text>
+                </View>
+            ) : null}
             {item.remarks ? (
                 <Text style={styles.meta}>“{item.remarks}”</Text>
             ) : null}

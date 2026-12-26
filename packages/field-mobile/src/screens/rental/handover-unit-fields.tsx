@@ -13,12 +13,11 @@ export function HandoverUnitFields({
         mode,
         effectiveAssignedAssets,
         selectedAssetId,
-        setSelectedAssetId,
         assetSelectionError,
-        setAssetSelectionError,
         effectiveClientName,
         displayedAssetName,
         handleModeChange,
+        handleSelectAsset,
     } = state;
 
     return (
@@ -70,12 +69,11 @@ export function HandoverUnitFields({
                                         selected: isSelected,
                                     }}
                                     key={asset.operational_asset_id}
-                                    onPress={() => {
-                                        setSelectedAssetId(
+                                    onPress={() =>
+                                        handleSelectAsset(
                                             asset.operational_asset_id,
-                                        );
-                                        setAssetSelectionError(null);
-                                    }}
+                                        )
+                                    }
                                     style={[
                                         styles.assetRow,
                                         index > 0 && styles.assetDivider,
