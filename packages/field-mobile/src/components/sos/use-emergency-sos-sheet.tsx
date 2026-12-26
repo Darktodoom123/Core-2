@@ -507,7 +507,21 @@ export function useEmergencySosSheet({
         }
     }, [clearHold]);
 
-    useEffect(() => clearHold, [clearHold]);
+    // The sheet stays mounted while hidden, so closing it has to stop the hold
+    // itself: pressOut may never arrive, and a screen-reader hold has none.
+    useEffect(() => {
+        if (!visible) {
+            return;
+        }
+
+        return () => {
+            clearHold();
+            queueMicrotask(() => {
+                setIsHolding(false);
+                setHoldProgress(0);
+            });
+        };
+    }, [clearHold, visible]);
 
     const escalationDueAt = activeIncident?.escalation_due_at ?? null;
     const trackEscalationCountdown =

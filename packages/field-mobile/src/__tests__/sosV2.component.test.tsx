@@ -141,6 +141,98 @@ describe('Emergency SOS, UX v2', () => {
         jest.clearAllTimers();
     });
 
+    describe('closing the sheet during the hold', () => {
+        const holdable = (
+            visible: boolean,
+            onActivate: jest.Mock,
+            onClose = jest.fn(),
+        ) => (
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="preparing"
+                isOnline
+                jobs={[job]}
+                onActivate={onActivate}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={onClose}
+                visible={visible}
+            />
+        );
+
+        // The sheet closes without the button ever reporting pressOut.
+        it.each([
+            ['a finger hold', 'pressIn', undefined],
+            [
+                'a screen-reader activation',
+                'accessibilityAction',
+                { nativeEvent: { actionName: 'activate' } },
+            ],
+        ])('never sends after %s is cut short', async (_name, event, data) => {
+            jest.useFakeTimers();
+            const onActivate = jest.fn().mockResolvedValue(undefined);
+            const view = await render(holdable(true, onActivate));
+
+            await act(async () => {
+                fireEvent(
+                    view.getByTestId('activate-emergency-sos'),
+                    event,
+                    data,
+                );
+            });
+            await act(async () => {
+                jest.advanceTimersByTime(1_000);
+            });
+            await view.rerender(holdable(false, onActivate));
+            await act(async () => {
+                jest.advanceTimersByTime(5_000);
+            });
+
+            expect(onActivate).not.toHaveBeenCalled();
+        });
+
+        it('starts from zero when reopened, and a full hold still sends once', async () => {
+            jest.useFakeTimers();
+            const onActivate = jest.fn().mockResolvedValue(undefined);
+            const view = await render(holdable(true, onActivate));
+
+            await act(async () => {
+                fireEvent(
+                    view.getByTestId('activate-emergency-sos'),
+                    'pressIn',
+                );
+            });
+            await act(async () => {
+                jest.advanceTimersByTime(1_500);
+            });
+            await view.rerender(holdable(false, onActivate));
+            await act(async () => {
+                jest.advanceTimersByTime(300);
+            });
+            await view.rerender(holdable(true, onActivate));
+
+            expect(view.getByText('Hold to send alert')).toBeTruthy();
+            expect(
+                view.getByTestId('activate-emergency-sos').props
+                    .accessibilityValue.now,
+            ).toBe(0);
+
+            await act(async () => {
+                fireEvent(
+                    view.getByTestId('activate-emergency-sos'),
+                    'pressIn',
+                );
+            });
+            await act(async () => {
+                jest.advanceTimersByTime(1_000);
+            });
+            expect(onActivate).not.toHaveBeenCalled();
+            await act(async () => {
+                jest.advanceTimersByTime(1_200);
+            });
+            expect(onActivate).toHaveBeenCalledTimes(1);
+        });
+    });
+
     it('frame 13: a red band, what happens next, your alert and Call 911 pinned below', async () => {
         const view = await render(sheet('delivered'));
 
