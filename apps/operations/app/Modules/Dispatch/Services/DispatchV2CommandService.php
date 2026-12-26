@@ -7,26 +7,21 @@ use App\Modules\Dispatch\Data\DispatchReadinessProjection;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
-use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Models\ApprovalRequest;
-use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Queries\DispatchReadinessEvaluator;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Services\UnitLinkReleaser;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 final class DispatchV2CommandService
@@ -38,6 +33,9 @@ final class DispatchV2CommandService
         private readonly DispatchEmergencyOverrideCommandService $overrides,
         private readonly DispatchPlanMateriality $materiality,
         private readonly DispatchPreTripGate $preTripGate,
+        private readonly DispatchV2PlanWriter $planWriter,
+        private readonly DispatchV2LegacyResourceRelease $legacyResources,
+        private readonly DispatchV2ReplayResolver $replay,
         private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
@@ -76,7 +74,7 @@ final class DispatchV2CommandService
 
             $scheduleStart = $legacyJob->scheduled_start;
             $scheduleEnd = $legacyJob->scheduled_end;
-            $snapshot = $this->snapshot($mutation->payload['plan_snapshot'] ?? [], [
+            $snapshot = $this->planWriter->snapshot($mutation->payload['plan_snapshot'] ?? [], [
                 'scheduled_start' => $scheduleStart?->toIso8601String(),
                 'scheduled_end' => $scheduleEnd?->toIso8601String(),
             ]);
@@ -87,7 +85,7 @@ final class DispatchV2CommandService
             $sourcePayload = is_array($canonical['payload'] ?? null)
                 ? $canonical['payload']
                 : ['legacy_dispatch_job_id' => $legacyJob->id, 'reference' => $legacyJob->reference];
-            $sourcePayloadHash = hash('sha256', (string) json_encode($this->canonicalize($sourcePayload), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            $sourcePayloadHash = hash('sha256', (string) json_encode($this->planWriter->canonicalize($sourcePayload), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
             $claimId = $legacyJob->getAttribute('_dispatch_v2_idempotency_key_id');
 
             $sourceTypeEnum = DispatchSourceType::tryFrom($sourceType);
@@ -197,7 +195,7 @@ final class DispatchV2CommandService
             ]);
             $attempt->v2IdempotencyKeyId = is_numeric($claimId) ? (int) $claimId : null;
 
-            $plan = $this->createPlan($attempt, $actor, $snapshot, DispatchPlanVersionStatus::Draft);
+            $plan = $this->planWriter->createPlan($attempt, $actor, $snapshot, DispatchPlanVersionStatus::Draft);
             $attempt->setRelation('handoff', $handoff);
             $this->transactions->recordMutation(
                 $actor,
@@ -211,12 +209,12 @@ final class DispatchV2CommandService
 
             return $attempt->refresh()->setRelation('handoff', $handoff);
         };
-        $replay = fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey);
+        $replay = fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey);
         $result = $withinTransaction
             ? $this->transactions->runForCreateWithinTransaction($actor, $job, $mutation, 'dispatch.v2.attempt.create', $operation, $replay)
             : $this->transactions->runForCreate($actor, $job, $mutation, 'dispatch.v2.attempt.create', $operation, $replay);
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function submitPlan(
@@ -232,7 +230,7 @@ final class DispatchV2CommandService
             'submit',
             function (DispatchExecutionAttempt $lockedAttempt) use ($actor, $mutation): DispatchPlanVersion {
                 $plan = $lockedAttempt->planVersions()->orderByDesc('version')->orderByDesc('id')->lockForUpdate()->first();
-                $snapshot = $this->snapshot(
+                $snapshot = $this->planWriter->snapshot(
                     $mutation->payload['snapshot'] ?? ($plan === null ? [] : $plan->snapshot),
                     [
                         'scheduled_start' => $lockedAttempt->scheduled_start?->toIso8601String(),
@@ -241,7 +239,7 @@ final class DispatchV2CommandService
                 );
 
                 $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version];
-                [$scheduledStart, $scheduledEnd] = $this->planSchedule($snapshot, $lockedAttempt);
+                [$scheduledStart, $scheduledEnd] = $this->planWriter->planSchedule($snapshot, $lockedAttempt);
 
                 // Submitting confirms the plan; there is no separate approval step.
                 // An unchanged plan that is already sealed is confirmed in place;
@@ -260,15 +258,15 @@ final class DispatchV2CommandService
                 if ($plan instanceof DispatchPlanVersion && $plan->status === DispatchPlanVersionStatus::Draft) {
                     $plan->update([
                         'snapshot' => $snapshot,
-                        'content_hash' => $this->contentHash($snapshot),
+                        'content_hash' => $this->planWriter->contentHash($snapshot),
                         'scheduled_start' => $scheduledStart,
                         'scheduled_end' => $scheduledEnd,
                     ]);
                 } elseif (! $confirmableInPlace) {
                     if ($plan instanceof DispatchPlanVersion) {
-                        $this->supersedePlan($plan);
+                        $this->planWriter->supersedePlan($plan);
                     }
-                    $plan = $this->createPlan($lockedAttempt, $actor, $snapshot, DispatchPlanVersionStatus::Draft, $scheduledStart, $scheduledEnd);
+                    $plan = $this->planWriter->createPlan($lockedAttempt, $actor, $snapshot, DispatchPlanVersionStatus::Draft, $scheduledStart, $scheduledEnd);
                 }
 
                 /** @var DispatchPlanVersion $plan */
@@ -279,7 +277,7 @@ final class DispatchV2CommandService
                     'sealed_at' => $confirmableInPlace ? ($plan->sealed_at ?? now()) : now(),
                 ]);
                 $lockedAttempt->update(['scheduled_start' => $scheduledStart, 'scheduled_end' => $scheduledEnd]);
-                $this->syncRequirementSlots($lockedAttempt, $plan, $actor);
+                $this->planWriter->syncRequirementSlots($lockedAttempt, $plan, $actor);
                 $this->incrementAttempt($lockedAttempt);
                 $lockedAttempt->refresh();
                 $this->transactions->recordMutation(
@@ -294,10 +292,10 @@ final class DispatchV2CommandService
 
                 return $plan->refresh();
             },
-            fn (array $payload): DispatchPlanVersion => $this->replayPlan($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchPlanVersion => $this->replay->replayPlan($payload, $mutation->workspaceKey),
         );
 
-        return $this->asPlan($result);
+        return $this->replay->asPlan($result);
     }
 
     public function dispatch(
@@ -372,10 +370,10 @@ final class DispatchV2CommandService
 
                 return $lockedAttempt;
             },
-            fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey),
         );
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function progress(
@@ -483,10 +481,10 @@ final class DispatchV2CommandService
 
                 return $lockedAttempt;
             },
-            fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey),
         );
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function cancel(
@@ -537,7 +535,7 @@ final class DispatchV2CommandService
                 ]);
                 $lockedAttempt->refresh();
 
-                $this->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
+                $this->legacyResources->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
                 if ($lockedAttempt->legacy_dispatch_job_id !== null) {
                     ApprovalRequest::closePendingForDispatch((int) $lockedAttempt->legacy_dispatch_job_id, $actor, 'Dispatch job was cancelled.');
                 }
@@ -553,10 +551,10 @@ final class DispatchV2CommandService
 
                 return $lockedAttempt;
             },
-            fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey),
         );
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function reopen(
@@ -625,7 +623,7 @@ final class DispatchV2CommandService
                     'scheduled_start' => $replacement->scheduled_start?->toIso8601String(),
                     'scheduled_end' => $replacement->scheduled_end?->toIso8601String(),
                 ];
-                $plan = $this->createPlan($replacement, $actor, $snapshot, DispatchPlanVersionStatus::Draft);
+                $plan = $this->planWriter->createPlan($replacement, $actor, $snapshot, DispatchPlanVersionStatus::Draft);
                 $replacement->setRelation('handoff', $handoff);
                 $this->transactions->recordMutation(
                     $actor,
@@ -639,10 +637,10 @@ final class DispatchV2CommandService
 
                 return $replacement->refresh()->setRelation('handoff', $handoff);
             },
-            fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey),
         );
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function archive(
@@ -703,7 +701,7 @@ final class DispatchV2CommandService
                 ]);
                 $lockedAttempt->refresh();
 
-                $this->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
+                $this->legacyResources->releaseLegacyResources($lockedAttempt, UnitLinkReleaseReason::DispatchCancelled, $now);
                 if ($lockedAttempt->legacy_dispatch_job_id !== null) {
                     ApprovalRequest::closePendingForDispatch((int) $lockedAttempt->legacy_dispatch_job_id, $actor, 'Dispatch job was archived.');
                 }
@@ -719,10 +717,10 @@ final class DispatchV2CommandService
 
                 return $lockedAttempt;
             },
-            fn (array $payload): DispatchExecutionAttempt => $this->replayAttempt($payload, $mutation->workspaceKey),
+            fn (array $payload): DispatchExecutionAttempt => $this->replay->replayAttempt($payload, $mutation->workspaceKey),
         );
 
-        return $this->asAttempt($result);
+        return $this->replay->asAttempt($result);
     }
 
     public function readiness(
@@ -748,216 +746,6 @@ final class DispatchV2CommandService
         $this->authorization->authorizeRead($actor, $scopedAttempt);
 
         return $this->readiness->evaluate($scopedAttempt, $expectedVersion);
-    }
-
-    /** @param array<string, mixed> $snapshot */
-    private function createPlan(
-        DispatchExecutionAttempt $attempt,
-        User $actor,
-        array $snapshot,
-        DispatchPlanVersionStatus $status,
-        ?Carbon $scheduledStart = null,
-        ?Carbon $scheduledEnd = null,
-    ): DispatchPlanVersion {
-        $scheduledStart ??= $attempt->scheduled_start;
-        $scheduledEnd ??= $attempt->scheduled_end;
-
-        return DispatchPlanVersion::query()->create([
-            'attempt_id' => $attempt->id,
-            'workspace_key' => $attempt->workspace_key,
-            'version' => ((int) $attempt->planVersions()->max('version')) + 1,
-            'status' => $status,
-            'snapshot' => $snapshot,
-            'content_hash' => $this->contentHash($snapshot),
-            'scheduled_start' => $scheduledStart,
-            'scheduled_end' => $scheduledEnd,
-            'created_by' => $actor->id,
-        ]);
-    }
-
-    private function supersedePlan(DispatchPlanVersion $plan): void
-    {
-        $plan->approvals()
-            ->whereIn('status', [DispatchPlanApprovalStatus::Pending->value, DispatchPlanApprovalStatus::Approved->value])
-            ->lockForUpdate()
-            ->get()
-            ->each->update(['status' => DispatchPlanApprovalStatus::Superseded]);
-        $plan->assignmentOffers()
-            ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
-            ->lockForUpdate()
-            ->get()
-            ->each(fn (DispatchAssignmentOffer $offer) => $offer->transitionTo(DispatchAssignmentOfferStatus::Withdrawn, [
-                'withdrawn_at' => now(),
-                'response_reason' => 'Plan version superseded.',
-            ]));
-        $plan->update(['status' => DispatchPlanVersionStatus::Superseded, 'superseded_at' => now()]);
-    }
-
-    private function syncRequirementSlots(DispatchExecutionAttempt $attempt, DispatchPlanVersion $plan, User $actor): void
-    {
-        if ($plan->requirementSlots()->exists()) {
-            return;
-        }
-
-        $requirements = $plan->snapshot['mandatory_assignments'] ?? [];
-        if (is_array($requirements)) {
-            foreach ($requirements as $key => $value) {
-                if (is_string($value)) {
-                    $assignmentType = $value;
-                    $slotKey = $value;
-                    $userId = null;
-                    $mandatory = true;
-                } elseif (is_array($value) && is_string($value['assignment_type'] ?? $value['type'] ?? $value['slot'] ?? null)) {
-                    $assignmentType = (string) ($value['assignment_type'] ?? $value['type'] ?? $value['slot']);
-                    $slotKey = is_string($value['slot'] ?? null) ? $value['slot'] : (string) $key;
-                    $userId = is_numeric($value['user_id'] ?? null) ? (int) $value['user_id'] : null;
-                    $mandatory = (bool) ($value['is_mandatory'] ?? true);
-                } else {
-                    continue;
-                }
-                DispatchPlanRequirementSlot::query()->create([
-                    'attempt_id' => $attempt->id,
-                    'plan_version_id' => $plan->id,
-                    'workspace_key' => $attempt->workspace_key,
-                    'kind' => 'personnel',
-                    'slot_key' => $slotKey,
-                    'assignment_type' => $assignmentType,
-                    'is_mandatory' => $mandatory,
-                    'user_id' => $userId,
-                    'created_by' => $actor->id,
-                ]);
-            }
-        }
-
-        $assets = $plan->snapshot['assets'] ?? [];
-        if (is_array($assets)) {
-            foreach ($assets as $key => $value) {
-                if (! is_array($value)) {
-                    continue;
-                }
-                $assetId = $value['asset_id'] ?? $value['operational_asset_id'] ?? $value['id'] ?? null;
-                if (! is_numeric($assetId)) {
-                    continue;
-                }
-                DispatchPlanRequirementSlot::query()->create([
-                    'attempt_id' => $attempt->id,
-                    'plan_version_id' => $plan->id,
-                    'workspace_key' => $attempt->workspace_key,
-                    'kind' => 'asset',
-                    'slot_key' => is_string($value['slot'] ?? null) ? $value['slot'] : 'asset_'.$key,
-                    'assignment_type' => is_string($value['assignment_type'] ?? null) ? $value['assignment_type'] : 'asset',
-                    'is_mandatory' => (bool) ($value['is_mandatory'] ?? true),
-                    'operational_asset_id' => (int) $assetId,
-                    'created_by' => $actor->id,
-                ]);
-            }
-        }
-    }
-
-    /**
-     * @param  array<string, mixed>  $snapshot
-     * @return array{0: Carbon|null, 1: Carbon|null}
-     */
-    private function planSchedule(array $snapshot, DispatchExecutionAttempt $attempt): array
-    {
-        $start = $this->dateValue($snapshot['scheduled_start'] ?? null) ?? $attempt->scheduled_start;
-        $end = $this->dateValue($snapshot['scheduled_end'] ?? null) ?? $attempt->scheduled_end;
-
-        return [$start, $end];
-    }
-
-    private function dateValue(mixed $value): ?Carbon
-    {
-        if ($value === null || $value instanceof Carbon) {
-            return $value;
-        }
-        if (! is_string($value) || trim($value) === '') {
-            return null;
-        }
-        try {
-            return Carbon::parse($value);
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    /**
-     * @param  array<string, mixed>  $defaults
-     * @return array<string, mixed>
-     */
-    private function snapshot(mixed $snapshot, array $defaults): array
-    {
-        $snapshot = is_array($snapshot) ? $snapshot : [];
-        foreach ($defaults as $key => $value) {
-            $snapshot[$key] ??= $value;
-        }
-
-        return $snapshot;
-    }
-
-    /** @param array<string, mixed> $snapshot */
-    private function contentHash(array $snapshot): string
-    {
-        return hash('sha256', (string) json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-    }
-
-    private function canonicalize(mixed $value): mixed
-    {
-        if (! is_array($value)) {
-            return $value;
-        }
-
-        $normalized = [];
-        foreach ($value as $key => $child) {
-            $normalized[$key] = $this->canonicalize($child);
-        }
-
-        if (array_keys($normalized) !== range(0, count($normalized) - 1)) {
-            ksort($normalized);
-        }
-
-        return $normalized;
-    }
-
-    private function releaseLegacyResources(DispatchExecutionAttempt $attempt, UnitLinkReleaseReason $reason, \DateTimeInterface $now): void
-    {
-        if ($attempt->legacy_dispatch_job_id === null) {
-            return;
-        }
-
-        $legacyJob = DispatchJob::query()->withTrashed()->whereKey($attempt->legacy_dispatch_job_id)->lockForUpdate()->first();
-        if (! $legacyJob instanceof DispatchJob) {
-            return;
-        }
-
-        $openPersonnel = $legacyJob->personnelAssignments()
-            ->whereNull('active_until')
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
-        $openAssets = $legacyJob->assetAssignments()
-            ->whereNull('active_until')
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
-
-        $userIds = $openPersonnel->pluck('user_id')->map(static fn (mixed $id): int => (int) $id)->all();
-        $assetIds = $openAssets->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->all();
-
-        if ($openPersonnel->isNotEmpty()) {
-            $legacyJob->personnelAssignments()
-                ->whereIn('id', $openPersonnel->modelKeys())
-                ->update(['active_until' => $now]);
-        }
-
-        if ($openAssets->isNotEmpty()) {
-            $legacyJob->assetAssignments()
-                ->whereIn('id', $openAssets->modelKeys())
-                ->update(['active_until' => $now]);
-        }
-
-        ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchJob($legacyJob->id, $reason, $userIds, $assetIds);
-        EquipmentHandover::cancelPendingForJob($legacyJob->id);
     }
 
     private function incrementAttempt(DispatchExecutionAttempt $attempt): void
@@ -987,42 +775,5 @@ final class DispatchV2CommandService
             DispatchV2CommandCode::ArchivedRecord,
             'Archived dispatch records cannot be changed.',
         );
-    }
-
-    /** @param array<string, mixed> $payload */
-    private function replayAttempt(array $payload, string $workspaceKey): DispatchExecutionAttempt
-    {
-        $id = $payload['resource_id'] ?? null;
-        $result = is_numeric($id)
-            ? DispatchExecutionAttempt::query()->whereKey((int) $id)->where('workspace_key', $workspaceKey)->first()
-            : null;
-
-        if (! $result instanceof DispatchExecutionAttempt) {
-            throw new DispatchV2CommandException(DispatchV2CommandCode::ObjectNotFound, 'The requested dispatch is not available.', status: 404);
-        }
-
-        return $result;
-    }
-
-    /** @param array<string, mixed> $payload */
-    private function replayPlan(array $payload, string $workspaceKey): DispatchPlanVersion
-    {
-        $id = $payload['resource_id'] ?? null;
-        $result = is_numeric($id) ? DispatchPlanVersion::query()->whereKey((int) $id)->where('workspace_key', $workspaceKey)->first() : null;
-        if (! $result instanceof DispatchPlanVersion) {
-            throw new DispatchV2CommandException(DispatchV2CommandCode::ObjectNotFound, 'The requested plan is not available.', status: 404);
-        }
-
-        return $result;
-    }
-
-    private function asAttempt(Model $result): DispatchExecutionAttempt
-    {
-        return $result instanceof DispatchExecutionAttempt ? $result : throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The command returned an invalid dispatch result.');
-    }
-
-    private function asPlan(Model $result): DispatchPlanVersion
-    {
-        return $result instanceof DispatchPlanVersion ? $result : throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The command returned an invalid plan result.');
     }
 }
