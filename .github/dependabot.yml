@@ -105,10 +105,12 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # expo-doctor requires the exact netinfo version Expo SDK 57 ships (12.0.1).
       - dependency-name: "@react-native-community/netinfo"
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+          - "version-update:semver-patch"
       - dependency-name: "expo"
         update-types:
           - "version-update:semver-major"
@@ -145,6 +147,10 @@ updates:
         update-types:
           - "version-update:semver-major"
       - dependency-name: "@eslint/js"
+        update-types:
+          - "version-update:semver-major"
+      # ajv 8 (through Detox) needs fast-uri 3; version 4 would only add an unused second copy.
+      - dependency-name: "fast-uri"
         update-types:
           - "version-update:semver-major"
       # nx 24 (^5.9 || ^6.0) and typescript-eslint 8 (<6.1.0) do not support TypeScript 7 yet.
