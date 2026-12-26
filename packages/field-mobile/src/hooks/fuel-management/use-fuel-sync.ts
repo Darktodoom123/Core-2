@@ -47,9 +47,14 @@ export function useFuelSync({
     const mountedRef = useRef(true);
     const requestVersionRef = useRef(0);
     const mutationLockRef = useRef(false);
+    // Submitting stores and removes the draft itself; an autosave landing in
+    // between would bring a submitted draft back.
+    const submittingRef = useRef(false);
+    const networkLoadedRef = useRef(false);
 
     useEffect(() => {
         mountedRef.current = true;
+        networkLoadedRef.current = false;
         let ignore = false;
 
         void store
@@ -85,7 +90,8 @@ export function useFuelSync({
                     return;
                 }
 
-                if (snapshot) {
+                // The office's answer can arrive before this read finishes.
+                if (snapshot && !networkLoadedRef.current) {
                     setRequests(snapshot.requests);
                     setOptions(snapshot.options);
                     setNextPage(snapshot.nextPage);
@@ -152,7 +158,14 @@ export function useFuelSync({
         }
 
         let ignore = false;
-        const timer = setTimeout(() => {
+        const save = () => {
+            if (submittingRef.current) {
+                // Wait for the submission instead of dropping this change.
+                timer = setTimeout(save, 250);
+
+                return;
+            }
+
             void store
                 .write(actorId, draft)
                 .then(() => {
@@ -171,7 +184,8 @@ export function useFuelSync({
                         );
                     }
                 });
-        }, 250);
+        };
+        let timer = setTimeout(save, 250);
 
         return () => {
             ignore = true;
@@ -234,6 +248,7 @@ export function useFuelSync({
             ]);
 
             if (mountedRef.current && version === requestVersionRef.current) {
+                networkLoadedRef.current = true;
                 setRequests(page.items);
                 setNextPage(page.nextPage);
                 setOptions(available);
@@ -349,6 +364,7 @@ export function useFuelSync({
         mountedRef,
         requestVersionRef,
         mutationLockRef,
+        submittingRef,
         refresh,
     };
 }

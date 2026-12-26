@@ -89,6 +89,16 @@ export function MaintenanceCompleteModal({
                                 rows={3}
                                 data-autofocus
                                 value={completeForm.data.work_performed}
+                                aria-invalid={
+                                    completeForm.errors.work_performed
+                                        ? true
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    completeForm.errors.work_performed
+                                        ? `maintenance-complete-work-error-${asset.id}`
+                                        : undefined
+                                }
                                 onChange={(e) =>
                                     completeForm.setData(
                                         'work_performed',
@@ -98,18 +108,30 @@ export function MaintenanceCompleteModal({
                                 className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2.5 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                         </label>
+                        {completeForm.errors.work_performed && (
+                            <p
+                                id={`maintenance-complete-work-error-${asset.id}`}
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {completeForm.errors.work_performed}
+                            </p>
+                        )}
                         <FleetInput
                             label="Parts used (comma separated)"
+                            error={completeForm.errors.parts}
                             value={completeForm.data.parts}
                             onChange={(v) => completeForm.setData('parts', v)}
                         />
                         <FleetInput
                             label="Remarks"
+                            error={completeForm.errors.remarks}
                             value={completeForm.data.remarks}
                             onChange={(v) => completeForm.setData('remarks', v)}
                         />
                         <FleetInput
                             label="Completion timestamp (Optional, defaults to now)"
+                            error={completeForm.errors.completed_at}
                             value={completeForm.data.completed_at}
                             onChange={(v) =>
                                 completeForm.setData('completed_at', v)
@@ -185,38 +207,6 @@ export function MaintenanceCompleteModal({
                                             string
                                         >
                                     ).status
-                                }
-                            </p>
-                        )}
-                        {(completeForm.errors as Record<string, string>)
-                            .completed_at && (
-                            <p
-                                role="alert"
-                                className="text-xs font-semibold text-danger"
-                            >
-                                {
-                                    (
-                                        completeForm.errors as Record<
-                                            string,
-                                            string
-                                        >
-                                    ).completed_at
-                                }
-                            </p>
-                        )}
-                        {(completeForm.errors as Record<string, string>)
-                            .work_performed && (
-                            <p
-                                role="alert"
-                                className="text-xs font-semibold text-danger"
-                            >
-                                {
-                                    (
-                                        completeForm.errors as Record<
-                                            string,
-                                            string
-                                        >
-                                    ).work_performed
                                 }
                             </p>
                         )}

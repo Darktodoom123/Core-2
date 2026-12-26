@@ -43,6 +43,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
         handleLocationSelect,
         changeView,
         handleClearFilters,
+        handleShowSelectedAsset,
         handleOpenAssetFromLog,
     } = state;
 
@@ -164,7 +165,9 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                                             <Button
                                                 size="sm"
                                                 variant="secondary"
-                                                onClick={handleClearFilters}
+                                                onClick={
+                                                    handleShowSelectedAsset
+                                                }
                                             >
                                                 Show selected asset
                                             </Button>

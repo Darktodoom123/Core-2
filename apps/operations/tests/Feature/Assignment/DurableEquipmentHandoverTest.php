@@ -229,6 +229,28 @@ it('completes handover by unit and by token even after Cache::flush()', function
         ->and($claimedB->claimed_by)->toBe($reliefB->id);
 });
 
+it('locks the execution attempt before the job on every way to claim a handover', function (string $way): void {
+    $fixture = durableHandoverFixture();
+    $init = $this->withToken($fixture['outgoing']->createToken('out')->plainTextToken)
+        ->postJson("/api/v1/dispatch-jobs/{$fixture['job']->id}/handover/initiate")
+        ->assertOk();
+    $pin = (string) $init->json('data.pin');
+    $claim = app(ClaimEquipmentHandover::class);
+
+    DB::enableQueryLog();
+    match ($way) {
+        'unit' => $claim->byUnit($fixture['relief'], 'DUR-CRN-01', $pin),
+        'pin' => $claim->byJob($fixture['relief'], $fixture['job'], null, $pin),
+        'token' => $claim->byJob($fixture['relief'], $fixture['job'], (string) $init->json('data.handover_token'), null),
+    };
+
+    $tables = collect(DB::getQueryLog())->pluck('query')
+        ->map(static fn (string $sql): ?string => preg_match('/^select .*? from "(dispatch_handoffs|dispatch_execution_attempts|dispatch_jobs)"/', $sql, $match) === 1 ? $match[1] : null)
+        ->filter()->unique()->values()->all();
+
+    expect($tables)->toBe(['dispatch_handoffs', 'dispatch_execution_attempts', 'dispatch_jobs']);
+})->with(['unit', 'pin', 'token']);
+
 it('persists wrong PIN attempts and permanently cancels handover after MAX_WRONG_PINS across Cache::flush()', function (): void {
     $fixture = durableHandoverFixture();
     $outgoing = $fixture['outgoing'];

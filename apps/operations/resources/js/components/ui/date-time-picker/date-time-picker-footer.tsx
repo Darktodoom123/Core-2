@@ -5,7 +5,7 @@ export function DateTimePickerFooter({
 }: {
     picker: DateTimePickerState;
 }) {
-    const { setIsOpen, triggerRef, handleClear } = picker;
+    const { closeAndRefocus, handleClear } = picker;
 
     return (
         <>
@@ -20,10 +20,7 @@ export function DateTimePickerFooter({
                 </button>
                 <button
                     type="button"
-                    onClick={() => {
-                        setIsOpen(false);
-                        triggerRef.current?.focus();
-                    }}
+                    onClick={closeAndRefocus}
                     className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-brand-contrast hover:bg-brand-strong transition-colors"
                 >
                     Apply

@@ -2287,6 +2287,62 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         }
     });
 
+    it('never shows one fuel source under another source filter', async () => {
+        const summary = {
+            week_starting: '2026-11-16',
+            week_ending: '2026-11-22',
+            summary: {
+                total_litres_requested: 500,
+                total_litres_consumed: 545,
+                unpriced_litres: 120,
+                net_variance_litres: 45,
+                net_variance_percentage: 9,
+                total_spend: 35425,
+                average_price_per_litre: 65,
+                logs_count: 2,
+                anomalies_count: 1,
+                petron_compliance_percentage: 82.5,
+            },
+            po_hygiene: null,
+            by_asset: [],
+        };
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: async () => ({ data: summary }),
+                })
+                .mockReturnValue(new Promise(() => undefined)),
+        );
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged&fuel_source=petron_partner',
+            );
+            render(
+                <FuelSurface
+                    requests={[createSampleRequests()[4]]}
+                    capabilities={createCapabilities({
+                        view_fuel_summary: true,
+                    })}
+                />,
+            );
+            await screen.findByText(/120 L unpriced/);
+
+            fireEvent.change(
+                screen.getByRole('combobox', { name: 'Fuel source' }),
+                { target: { value: 'on_site_bowser' } },
+            );
+            expect(screen.queryByText(/120 L unpriced/)).toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('renders PDF receipts in an accessible iframe and normalizes station punctuation identically to backend', () => {
         const pdfRequest: FuelRequestViewModel = {
             ...createSampleRequests()[4],

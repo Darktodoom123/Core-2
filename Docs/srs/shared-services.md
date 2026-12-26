@@ -1,6 +1,6 @@
 # Shared services
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-26.
 
 Part of the [Core-2 SRS](README.md). These serve all five modules; none of
 them is a module. Code: `apps/operations/app/Platform/`, plus
@@ -39,7 +39,10 @@ Code: `app/Platform/Identity/`.
   audited with before and after values). Users see and can revoke their own
   sessions and mobile tokens.
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
-  stored in the phone's secure storage. A revoked token fails closed.
+  stored in the phone's secure storage. A revoked token fails closed: the phone
+  also drops its offline session and cached wallet, so the account cannot be
+  reopened offline. A sign-out that cannot reach the server is kept and retried,
+  including a request to forget the device.
 - **FR-IAM-006** · Implemented — Two-step sign-in sends a 6-digit email code
   (5-minute code TTL, separate from the 15-minute challenge session window)
   when signing in on a browser or phone that is not trusted. It turns on when
@@ -75,7 +78,8 @@ Code: `app/Platform/Tracking/` (relay) and `apps/tracking/` (storage).
   user is sharing and has active assigned work with a linked unit. It is never
   collected merely because a shift has started.
 - **BR-TRK-003** · Implemented — Only holders of `tracking.view_all` see the
-  operations-wide location feed. Operators see only their own.
+  operations-wide location feed. Operators see only their own, and an asset
+  they once reported from is hidden once they are no longer assigned to it.
 - **BR-TRK-004** · Implemented — **Freshness** of a location: `fresh` up to 3
   minutes old, `delayed` under 15 minutes, `stale` up to 30 minutes, `offline`
   after 30 minutes or when sharing is off. `LatestLocation::computeFreshness`
@@ -115,6 +119,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   The alert is sent when the hold completes, with no second confirmation; for
   the next 5 seconds the phone offers **Cancel alert**, which cancels it as a
   false alarm (BR-SOS-003), or withdraws it if it has not left the phone yet.
+  If the cancel fails, the phone says the alert may still be active. Details
+  typed for one alert are cleared before the next.
   After sending, the phone shows the configured call and text actions
   (BR-SOS-007); when none are configured it offers a manual **Call 911**,
   dialled only if the operator taps it.

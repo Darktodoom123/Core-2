@@ -3,6 +3,7 @@ import {
     cleanup,
     fireEvent,
     render,
+    renderHook,
     waitFor,
     within,
 } from '@testing-library/react-native/pure';
@@ -10,7 +11,10 @@ import * as ImagePicker from 'expo-image-picker';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { QueuedFuelRequestItem } from '../components/fuel/fuel-request-detail';
-import { fuelErrorMessage } from '../hooks/useFuelManagement';
+import {
+    fuelErrorMessage,
+    useFuelManagement,
+} from '../hooks/useFuelManagement';
 import type { FuelCommandQueue } from '../hooks/useFuelManagement';
 import { FuelScreen } from '../screens/FuelScreen';
 import type { FieldApiClient } from '../services/apiClient';
@@ -456,6 +460,74 @@ it('restores an offline draft and queues the request without a network call', as
     expect(commandOutbox.getCommands()[0]?.state).toBe('queued');
     expect(api.createFuelRequest).not.toHaveBeenCalled();
     expect(store.read).toHaveBeenCalledWith(3);
+});
+
+it('keeps the office list when the saved copy is read later', async () => {
+    const harness = setup([request]);
+    let readSnapshot: (value: FuelOfflineSnapshot) => void = () => {};
+    harness.store.readOfflineSnapshot = jest.fn(
+        () =>
+            new Promise<FuelOfflineSnapshot>((resolve) => {
+                readSnapshot = resolve;
+            }),
+    );
+    const { result } = await renderHook(() =>
+        useFuelManagement(
+            harness.api,
+            3,
+            true,
+            harness.commandOutbox,
+            true,
+            harness.syncQueue,
+            harness.store,
+        ),
+    );
+    await waitFor(() => expect(result.current.requests).toHaveLength(1));
+
+    await act(async () => {
+        readSnapshot({
+            options: null,
+            requests: [{ ...request, id: 9, reference: 'FUEL-OLD' }],
+            nextPage: null,
+            syncedAt: '2026-01-01T00:00:00Z',
+        });
+    });
+
+    expect(result.current.requests.map((item) => item.reference)).toEqual([
+        'FUEL-10',
+    ]);
+});
+
+it('does not call a queued request failed because its draft would not delete', async () => {
+    const harness = setup();
+    harness.drafts.set(3, {
+        ...emptyFuelDraft(),
+        quantity: '40',
+        purpose: 'Boom work',
+        savedAt: '2026-12-26T00:00:00Z',
+    });
+    harness.store.remove = jest.fn().mockRejectedValue(new Error('locked'));
+    const { result } = await renderHook(() =>
+        useFuelManagement(
+            harness.api,
+            3,
+            false,
+            harness.commandOutbox,
+            true,
+            harness.syncQueue,
+            harness.store,
+        ),
+    );
+    await waitFor(() => expect(result.current.draft.quantity).toBe('40'));
+
+    await act(async () => {
+        await result.current.submit();
+    });
+
+    expect(harness.commandOutbox.enqueueSubmitFuelRequest).toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+    expect(result.current.notice).toMatch(/saved on this device/);
+    expect(harness.drafts.get(3)?.pending).toBeNull();
 });
 
 it('surfaces server validation feedback and keeps the rejected payload in Sync status', async () => {

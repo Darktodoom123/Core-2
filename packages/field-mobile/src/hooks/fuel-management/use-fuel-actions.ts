@@ -48,6 +48,7 @@ export function useFuelActions({
     mountedRef,
     requestVersionRef,
     mutationLockRef,
+    submittingRef,
 }: FuelManagementInputs & FuelSyncState) {
     const loadRequest = useCallback(
         async (id: number): Promise<MobileFuelRequest | null> => {
@@ -107,7 +108,7 @@ export function useFuelActions({
                 setNextPage(page.nextPage);
             }
         } catch (e) {
-            if (mountedRef.current) {
+            if (mountedRef.current && version === requestVersionRef.current) {
                 setError(fuelErrorMessage(e));
             }
         } finally {
@@ -200,6 +201,7 @@ export function useFuelActions({
         }
 
         mutationLockRef.current = true;
+        submittingRef.current = true;
         setBusy(true);
         setError(null);
         setFieldErrors({});
@@ -240,7 +242,12 @@ export function useFuelActions({
                 snapshot.pending!,
             );
             enqueued = true;
-            await store.remove(actorId);
+            // The request is safe in the outbox, so a draft that will not
+            // delete must not read as a failed submission.
+            await store
+                .remove(actorId)
+                .catch(() => store.write(actorId, emptyFuelDraft()))
+                .catch(() => undefined);
 
             if (mountedRef.current) {
                 const defaults = defaultFuelContext(options);
@@ -250,7 +257,7 @@ export function useFuelActions({
                     jobId: defaults.jobId,
                 });
                 setRestoredDraft(null);
-                setNotice('Fuel request saved to the on-device sync queue.');
+                setNotice('Fuel request saved on this device. Sending it now…');
             }
 
             let request: MobileFuelRequest | null = null;
@@ -317,6 +324,7 @@ export function useFuelActions({
             return null;
         } finally {
             mutationLockRef.current = false;
+            submittingRef.current = false;
 
             if (mountedRef.current) {
                 setBusy(false);
@@ -385,7 +393,7 @@ export function useFuelActions({
             if (mountedRef.current) {
                 setNotice(
                     isOnline === true
-                        ? 'Fuel log queued for synchronization.'
+                        ? 'Fuel log saved on this device. Sending it now…'
                         : durableReceipt
                           ? 'Fuel log and receipt saved on this device. They will sync when the connection returns.'
                           : 'Fuel log saved on this device. It will sync when the connection returns.',
@@ -477,20 +485,29 @@ export function useFuelActions({
                 ...(reason?.trim() ? { reason: reason.trim() } : {}),
             });
 
+            if (mountedRef.current) {
+                setNotice(
+                    isOnline === true
+                        ? 'Withdrawal saved on this device. Sending it now…'
+                        : 'Withdrawal saved on this device. It will sync when the connection returns.',
+                );
+            }
+
             if (isOnline === true) {
                 try {
                     await syncQueue();
                     const state = commandOutbox.getCommand(command.id);
 
                     if (state?.state === 'completed') {
+                        setNotice(`${request.reference} was withdrawn.`);
                         const updated = await api.fetchFuelRequest(id);
                         setRequests((items) =>
                             items.map((item) =>
                                 item.id === id ? updated : item,
                             ),
                         );
-                        setNotice(`${updated.reference} was withdrawn.`);
                     } else if (isActionableOutboxState(state?.state)) {
+                        setNotice(null);
                         setError(
                             state?.error?.message ??
                                 'The withdrawal needs attention in Sync status.',
@@ -499,10 +516,6 @@ export function useFuelActions({
                 } catch {
                     // The durable command remains queued for the normal retry loop.
                 }
-            } else if (mountedRef.current) {
-                setNotice(
-                    'Withdrawal saved on this device. It will sync when the connection returns.',
-                );
             }
 
             return true;

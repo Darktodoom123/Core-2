@@ -5,6 +5,7 @@ import { FleetMaintenanceSection } from '@/components/workspace/fleet/fleet-main
 import type { AssetViewModel } from '@/types/workspace';
 
 let mockPost = vi.fn();
+let serverErrors: Record<string, string> = {};
 
 vi.mock('@inertiajs/react', () => {
     return {
@@ -32,7 +33,7 @@ vi.mock('@inertiajs/react', () => {
                     mockPost(url, { data: transformer(data), options });
                     options?.onSuccess?.();
                 },
-                errors,
+                errors: { ...errors, ...serverErrors },
                 setErrors,
                 processing,
                 setProcessing,
@@ -89,6 +90,7 @@ function createMockAsset(
 describe('FleetMaintenanceSection UI', () => {
     beforeEach(() => {
         mockPost = vi.fn();
+        serverErrors = {};
         vi.clearAllMocks();
     });
 
@@ -256,6 +258,33 @@ describe('FleetMaintenanceSection UI', () => {
         expect(
             screen.queryByRole('button', { name: /release work order/i }),
         ).not.toBeInTheDocument();
+    });
+
+    it('shows each refused repair field its own server error', () => {
+        serverErrors = {
+            work_performed: 'Describe the work.',
+            parts: 'Too many parts.',
+            completed_at: 'Cannot be in the future.',
+        };
+        render(
+            <FleetMaintenanceSection
+                asset={createMockAsset()}
+                canMaintain={true}
+            />,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: /record repair completion/i }),
+        );
+
+        expect(
+            screen.getByLabelText(/work performed \*/i),
+        ).toHaveAccessibleDescription('Describe the work.');
+        expect(
+            screen.getByLabelText(/parts used/i),
+        ).toHaveAccessibleDescription(/Too many parts\./);
+        expect(
+            screen.getByLabelText(/completion timestamp/i),
+        ).toHaveAccessibleDescription(/Cannot be in the future\./);
     });
 
     it('opens repair completion form and posts to /operations/maintenance/:id/complete', () => {

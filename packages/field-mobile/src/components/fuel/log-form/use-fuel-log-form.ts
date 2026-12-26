@@ -61,6 +61,7 @@ export function useFuelLogForm({
 
     const dirtyRef = useRef(false);
     const savedRef = useRef(false);
+    const pickingRef = useRef(false);
 
     const markDirty = () => {
         dirtyRef.current = true;
@@ -126,22 +127,29 @@ export function useFuelLogForm({
         }
 
         let ignore = false;
+        const initialStation = request.authorized_station_name ?? '';
 
         void activeStore
             .loadFuelLogDraft(actorId, request.id)
             .then((saved) => {
-                if (ignore || !saved || dirtyRef.current) {
+                if (ignore || !saved) {
                     return;
                 }
 
-                setQuantity(saved.quantity ?? '');
-                setMeter(saved.meter ?? '');
-                setCost(saved.cost ?? '');
-                setStation(
-                    saved.station || request.authorized_station_name || '',
+                // Whatever was typed while this loaded wins; the draft fills
+                // in the rest. The receipt controls stay locked until then.
+                setQuantity((typed) => typed || (saved.quantity ?? ''));
+                setMeter((typed) => typed || (saved.meter ?? ''));
+                setCost((typed) => typed || (saved.cost ?? ''));
+                setStation((typed) =>
+                    typed !== initialStation
+                        ? typed
+                        : saved.station || initialStation,
                 );
-                setReceiptNumber(saved.receiptNumber ?? '');
-                setRemarks(saved.remarks ?? '');
+                setReceiptNumber(
+                    (typed) => typed || (saved.receiptNumber ?? ''),
+                );
+                setRemarks((typed) => typed || (saved.remarks ?? ''));
                 setReceipt(saved.receipt ?? null);
                 setNoReceiptReason(
                     saved.receipt
@@ -209,6 +217,7 @@ export function useFuelLogForm({
         (reason) => reason.value === noReceiptReason,
     )?.label;
     const locked = busy || picking;
+    const receiptLocked = locked || !isDraftReady;
 
     const requestedLitres = Number(request.quantity_litres);
     const enteredLitres = quantity.trim() ? Number(quantity) : undefined;
@@ -247,15 +256,22 @@ export function useFuelLogForm({
             : 'Receipt photo';
 
     const attach = async (source: 'camera' | 'gallery') => {
-        // Flush draft before launching Android camera Activity so low-RAM
-        // background kills never lose typed pump-side fields.
-        if (dirtyRef.current) {
-            await persistDraftNow();
+        // Saving the draft takes a moment; a second tap must not open a
+        // second camera.
+        if (pickingRef.current) {
+            return;
         }
 
+        pickingRef.current = true;
         setPicking(true);
 
         try {
+            // Flush draft before launching Android camera Activity so low-RAM
+            // background kills never lose typed pump-side fields.
+            if (dirtyRef.current) {
+                await persistDraftNow();
+            }
+
             const photo = await pickReceipt(source);
 
             if (photo) {
@@ -282,6 +298,7 @@ export function useFuelLogForm({
                 'Try again, or choose why there is no receipt.',
             );
         } finally {
+            pickingRef.current = false;
             setPicking(false);
         }
     };
@@ -452,6 +469,7 @@ export function useFuelLogForm({
         metered,
         reasonLabel,
         locked,
+        receiptLocked,
         requestedLitres,
         enteredLitres,
         overPoCap,

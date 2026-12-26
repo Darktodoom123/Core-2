@@ -89,7 +89,9 @@ export function usePlanningMutation() {
         });
     };
 
-    return { send, destroy, busy, errors };
+    const clearErrors = () => setErrors([]);
+
+    return { send, destroy, busy, errors, clearErrors };
 }
 export async function planningGet<T>(
     url: string,

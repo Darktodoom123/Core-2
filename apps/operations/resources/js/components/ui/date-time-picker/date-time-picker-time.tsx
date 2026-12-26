@@ -13,7 +13,8 @@ export function DateTimePickerTime({
         ampm,
         manualTimeInput,
         handleTimeChange,
-        handleManualTimeInputChange,
+        setManualTimeInput,
+        commitManualTime,
     } = picker;
 
     return (
@@ -37,9 +38,15 @@ export function DateTimePickerTime({
                         <input
                             type="text"
                             value={manualTimeInput}
-                            onChange={(e) =>
-                                handleManualTimeInputChange(e.target.value)
-                            }
+                            onChange={(e) => setManualTimeInput(e.target.value)}
+                            onBlur={commitManualTime}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    commitManualTime();
+                                }
+                            }}
+                            aria-label="Time"
                             placeholder="Type time e.g. 2:30 PM or 14:30"
                             className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink placeholder:text-ink-soft/60 focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
@@ -51,6 +58,7 @@ export function DateTimePickerTime({
                         <div className="relative flex items-center">
                             <input
                                 type="number"
+                                aria-label="Hours"
                                 min={1}
                                 max={12}
                                 value={hours}
@@ -72,6 +80,7 @@ export function DateTimePickerTime({
                         <div className="relative flex items-center">
                             <input
                                 type="number"
+                                aria-label="Minutes"
                                 min={0}
                                 max={59}
                                 step={5}

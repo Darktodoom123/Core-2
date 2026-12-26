@@ -30,7 +30,6 @@ export interface FuelSurfaceProps {
     exports?: ReportExportViewModel[];
     capabilities: WorkspaceCapabilities;
     currentUserId?: number | null;
-    total?: number;
     stats?: FuelRequestStatsViewModel;
     pagination?: PaginationMeta;
     fuelConfig?: FuelConfigViewModel;

@@ -542,6 +542,43 @@ describe('dispatch advisory', () => {
         }
     });
 
+    it('counts one wait from queued to processing', () => {
+        vi.useFakeTimers();
+
+        try {
+            const card = (status: 'draft' | 'processing') => (
+                <DispatchAdvisoryCard
+                    jobId={10}
+                    automatic
+                    busy={false}
+                    canRequest
+                    canReview
+                    canRetry
+                    recommendation={{ ...proposal, status }}
+                    error={null}
+                    onRequest={vi.fn()}
+                    onRetry={vi.fn()}
+                    onReview={vi.fn()}
+                    onReject={vi.fn()}
+                />
+            );
+            const { rerender } = render(card('draft'));
+            act(() => {
+                vi.advanceTimersByTime(15000);
+            });
+            rerender(card('processing'));
+            act(() => {
+                vi.advanceTimersByTime(11000);
+            });
+
+            expect(
+                screen.getByText('Taking longer than expected'),
+            ).toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('renders manual assignment link when recommendation fails or is rejected', () => {
         show({
             recommendation: {

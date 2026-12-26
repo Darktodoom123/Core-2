@@ -7,7 +7,7 @@ import type {
 import type { PlanningEditor, Scale } from './planning-types';
 import type { ProjectPlansProps } from './project-plans-props';
 import { localValue, updateContext, usePlanningMutation } from './shared';
-import { timelinePosition, timelineWindow } from './timeline';
+import { timelinePosition, timelineWindow, validDateKey } from './timeline';
 
 export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
     const initial = new URLSearchParams(
@@ -57,8 +57,7 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
         new Date(earliest.length ? Math.min(...earliest) : planning.as_of),
     ).slice(0, 10);
     const [date, setDate] = useState(
-        initial.get('timeline_start')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] ??
-            fallback,
+        validDateKey(initial.get('timeline_start')) ?? fallback,
     );
     const { start, end, ticks } = timelineWindow(date, scale);
     const [view, setView] = useState<'timeline' | 'table'>('timeline');
@@ -104,10 +103,15 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
         setDate(value);
         updateContext({ timeline_start: value });
     };
-    const navigate = (page = 1) => {
+    /** Submits the typed search on page one, or turns the page of the submitted one. */
+    const navigate = (page?: number) => {
         const next = new URLSearchParams(window.location.search);
-        next.set('planning_search', search);
-        next.set('planning_page', String(page));
+
+        if (page === undefined) {
+            next.set('planning_search', search);
+        }
+
+        next.set('planning_page', String(page ?? 1));
         router.get(
             `/?${next}`,
             {},
@@ -117,6 +121,11 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
                 only: ['projectPlanning'],
             },
         );
+    };
+
+    const requestDelete = (plan: ProjectPlanViewModel) => {
+        deleteCommand.clearErrors();
+        setPlanToDelete(plan);
     };
 
     return {
@@ -135,6 +144,7 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
         setEditor,
         planToDelete,
         setPlanToDelete,
+        requestDelete,
         deleteCommand,
         draggedRef,
         search,

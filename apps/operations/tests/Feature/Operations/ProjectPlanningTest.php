@@ -10,6 +10,7 @@ use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
+use App\Modules\Dispatch\Planning\Services\ProjectShiftService;
 use App\Modules\Dispatch\Services\DispatchV2CommandService;
 use App\Modules\Dvir\Enums\DvirInspectionType;
 use App\Modules\Dvir\Models\DvirInspection;
@@ -23,6 +24,7 @@ use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -567,6 +569,49 @@ it('creates Offered V2 offers with initial lead on shift roster confirmation so 
         ->assertOk()
         ->assertJsonPath('data.status.value', 'en_route');
     app('auth')->forgetGuards();
+});
+
+it('locks the execution attempt before the plan and the job when crew or equipment changes', function () {
+    $shift = planningPreparedShift($this);
+    $plan = $shift->phase->plan->refresh();
+    $worker = $shift->job->personnelAssignments()->sole();
+    $firstReads = static function (Closure $change): array {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $change();
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())->pluck('query')
+            ->map(static fn (string $sql): ?string => preg_match('/^select .*? from "(dispatch_handoffs|dispatch_execution_attempts|dispatch_project_plans|dispatch_jobs)"/', $sql, $match) === 1 ? $match[1] : null)
+            ->filter()->unique()->values()->all();
+    };
+    $order = ['dispatch_handoffs', 'dispatch_execution_attempts', 'dispatch_project_plans', 'dispatch_jobs'];
+
+    expect($firstReads(fn () => app(ProjectShiftService::class)->roster($this->manager, $plan, $shift->id, [
+        'version' => $plan->version,
+        'shift_version' => $shift->version,
+        'personnel' => [['user_id' => $worker->user_id, 'assignment_type' => 'crane_operator']],
+        'reason' => 'Confirm the same crew',
+    ])))->toBe($order);
+
+    $shift->job->refresh()->update(['status' => DispatchStatus::Working]);
+    $swapCrane = OperationalAsset::query()->create([
+        'code' => 'PLAN-CR-ORDER',
+        'name' => 'Replacement crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+    clearDispatchAsset($swapCrane);
+    $plan->refresh();
+    $shift->refresh();
+
+    expect($firstReads(fn () => app(ProjectShiftService::class)->swapAsset($this->manager, $plan, $shift->id, [
+        'version' => $plan->version,
+        'shift_version' => $shift->version,
+        'old_asset_id' => $this->asset->id,
+        'new_asset_id' => $swapCrane->id,
+        'reason' => 'Hydraulic leak',
+    ])))->toBe($order);
 });
 
 it('supports active-shift swapAsset, crew relief on a DVIR-locked shift, delete actions, and multi-phase reconfirm', function () {

@@ -198,7 +198,6 @@ export function WorkspaceSectionContent({
                             requests={props.fuelRequests ?? []}
                             exports={props.reportExports ?? []}
                             capabilities={props.capabilities}
-                            total={props.fuelRequests_total}
                             stats={props.fuelRequests_stats}
                             pagination={props.fuelRequests_pagination}
                             fuelConfig={props.fuel_config}

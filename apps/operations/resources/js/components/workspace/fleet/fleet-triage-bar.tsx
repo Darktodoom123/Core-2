@@ -37,6 +37,8 @@ export interface FleetTriageBarProps {
     activeFilter: FleetTriageException | null;
     onFilterChange: (filter: FleetTriageException | null) => void;
     counts: FleetTriageCounts;
+    /** The counts cover one page of a longer list. */
+    pageOnly?: boolean;
     className?: string;
 }
 
@@ -44,6 +46,7 @@ export function FleetTriageBar({
     activeFilter,
     onFilterChange,
     counts,
+    pageOnly = false,
     className,
 }: FleetTriageBarProps) {
     const [isOpen, setIsOpen] = useState(false);
@@ -183,6 +186,14 @@ export function FleetTriageBar({
                     aria-label="Fleet exception filters"
                     className="absolute top-full right-0 z-30 mt-2 w-64 rounded-lg border border-line bg-surface p-1.5 shadow-lg"
                 >
+                    {pageOnly && (
+                        <p
+                            role="presentation"
+                            className="px-2 py-1 text-xs text-ink-soft"
+                        >
+                            Counts cover this page only.
+                        </p>
+                    )}
                     {filterOptions.length > 0 ? (
                         filterOptions.map(({ key, label, count, Icon }) => (
                             <button

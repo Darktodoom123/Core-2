@@ -122,10 +122,15 @@ final class TelemetryProjectionRows
 
             $sql = "insert into {$wrappedTable} ({$wrappedCols}) values {$placeholders} returning {$wrappedId}";
             $inserted = $conn->select($sql, $bindings, false);
+            $chunkIds = [];
             foreach ($inserted as $item) {
                 $itemVars = is_object($item) ? get_object_vars($item) : (array) $item;
-                $ids[] = (int) ($itemVars['id'] ?? 0);
+                $chunkIds[] = (int) ($itemVars['id'] ?? 0);
             }
+
+            // IDs are assigned in row order, but RETURNING does not promise to list them that way.
+            sort($chunkIds, SORT_NUMERIC);
+            $ids = [...$ids, ...$chunkIds];
         }
 
         return $ids;

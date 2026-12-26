@@ -45,6 +45,8 @@ export function DirectDispatchMoreDetails({
             </summary>
             <div className="mt-4 space-y-5">
                 <section
+                    id="direct-dispatch-work-stream"
+                    tabIndex={-1}
                     className="min-w-0 rounded-xl border border-line bg-surface-subtle p-4"
                     aria-labelledby="direct-dispatch-work-type-heading"
                 >

@@ -16,6 +16,7 @@ import {
 } from '../components/fuel/fuel-request-detail';
 import type { FuelDraftStore, FuelLogDraft } from '../storage/fuelDraftStore';
 import { lightThemeColors } from '../theme/tokens';
+import { fuelNoReceiptReasons } from '../types/fuel';
 import type {
     FuelReceiptUpload,
     MobileFuelRequest,
@@ -792,6 +793,103 @@ describe('Station-aware <30s FuelLogForm', () => {
             expect(store.clearFuelLogDraft).toHaveBeenCalledWith(9, 101),
         );
         expect(logDrafts.has('9:101')).toBe(false);
+    });
+
+    it('keeps the saved receipt and readings when typing starts before the draft loads', async () => {
+        const { store } = makeMemoryDraftStore();
+        let load: (value: unknown) => void = () => {};
+        store.loadFuelLogDraft = jest.fn(
+            () =>
+                new Promise((resolve) => {
+                    load = resolve as never;
+                }),
+        );
+        const view = await render(
+            <FuelLogForm
+                request={baseRequest}
+                actorId={9}
+                draftStore={store}
+                busy={false}
+                isOnline
+                outboxReady
+                onSave={jest.fn(async () => true)}
+                onCancel={jest.fn()}
+            />,
+        );
+
+        await fireEvent.changeText(view.getByLabelText('Actual quantity'), '7');
+        await act(async () => {
+            load({
+                quantity: '112',
+                meter: '45450',
+                cost: '',
+                station: '',
+                receiptNumber: 'CS-4411',
+                remarks: '',
+                noReceiptReason: null,
+                noReceiptNote: '',
+                receipt: { uri: 'file:///slip.jpg', fileName: 'slip.jpg' },
+                savedAt: '2026-12-26T00:00:00Z',
+            });
+        });
+
+        expect(view.getByLabelText('Actual quantity').props.value).toBe('7');
+        expect(view.getByLabelText('Odometer (km)').props.value).toBe('45450');
+        expect(view.getByText('Photo attached \u00b7 slip.jpg')).toBeTruthy();
+    });
+
+    it('drops the "explain" error once the reason no longer needs one', async () => {
+        const view = await render(
+            <FuelLogForm
+                request={baseRequest}
+                busy={false}
+                isOnline
+                outboxReady
+                onSave={jest.fn(async () => true)}
+                onCancel={jest.fn()}
+            />,
+        );
+        const pick = async (id: string) => {
+            await fireEvent.press(view.getByTestId('fuel-no-receipt-toggle'));
+            await fireEvent.press(view.getByTestId(`fuel-no-receipt-${id}`));
+        };
+        await pick('other');
+        await fireEvent.press(view.getByTestId('fuel-save-log-button'));
+        expect(view.getByText('Explain why there is no receipt.')).toBeTruthy();
+
+        await pick(
+            fuelNoReceiptReasons.find((reason) => reason.value !== 'other')!
+                .value,
+        );
+        expect(view.queryByText('Explain why there is no receipt.')).toBeNull();
+    });
+
+    it('opens one camera for a double tap', async () => {
+        const { store } = makeMemoryDraftStore();
+        const view = await render(
+            <FuelLogForm
+                request={baseRequest}
+                actorId={9}
+                draftStore={store}
+                busy={false}
+                isOnline
+                outboxReady
+                onSave={jest.fn(async () => true)}
+                onCancel={jest.fn()}
+            />,
+        );
+        await fireEvent.changeText(view.getByLabelText('Actual quantity'), '7');
+        const launch = jest.mocked(ImagePicker.launchCameraAsync);
+        launch.mockClear();
+        const button = view.getByTestId('fuel-receipt-picker-take-photo');
+
+        await act(async () => {
+            void fireEvent.press(button);
+            void fireEvent.press(button);
+        });
+
+        await waitFor(() => expect(launch).toHaveBeenCalled());
+        expect(launch).toHaveBeenCalledTimes(1);
     });
 
     it('shows expired PO warning banner and Expired PO pill inside FuelLogForm when PO is expired', async () => {

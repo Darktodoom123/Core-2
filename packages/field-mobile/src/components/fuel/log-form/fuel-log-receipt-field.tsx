@@ -27,7 +27,7 @@ export function FuelLogReceiptField({ state }: { state: FuelLogFormState }) {
         markDirty,
         persistDraftNow,
         reasonLabel,
-        locked,
+        receiptLocked: locked,
         receiptHeading,
         attach,
         showBowserConfirmedCard,

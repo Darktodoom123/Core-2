@@ -49,11 +49,13 @@ final class DispatchV2PlanWriter
     {
         $plan->approvals()
             ->whereIn('status', [DispatchPlanApprovalStatus::Pending->value, DispatchPlanApprovalStatus::Approved->value])
+            ->orderBy('id')
             ->lockForUpdate()
             ->get()
             ->each->update(['status' => DispatchPlanApprovalStatus::Superseded]);
         $plan->assignmentOffers()
             ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+            ->orderBy('id')
             ->lockForUpdate()
             ->get()
             ->each(fn (DispatchAssignmentOffer $offer) => $offer->transitionTo(DispatchAssignmentOfferStatus::Withdrawn, [

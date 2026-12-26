@@ -97,15 +97,11 @@ export function useNotificationsSheet({
         includeSyncItems &&
         (activeTab === 'outbox' || (activeTab === 'all' && queuedCount > 0));
 
+    // Judged by what is on the tab, not by the counts: a count with no card
+    // behind it would otherwise leave the sheet blank.
     const isEmptyTab =
-        (activeTab === 'all' &&
-            totalItems === 0 &&
-            (!includeSyncItems || failedCommands.length === 0) &&
-            pendingJobs.length === 0 &&
-            (!includeSyncItems || queuedCount === 0)) ||
-        (activeTab === 'alerts' && failedCommands.length === 0) ||
-        (activeTab === 'dispatches' && pendingJobs.length === 0) ||
-        (activeTab === 'outbox' && queuedCount === 0);
+        (activeTab === 'outbox' && queuedCount === 0) ||
+        (!hasAlertsSection && !hasDispatchesSection && !hasOutboxSection);
 
     return {
         visible,

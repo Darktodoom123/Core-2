@@ -7,6 +7,7 @@ use App\Platform\Safety\Enums\SosIncidentStatus;
 use App\Platform\Safety\Models\SosIncident;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LocationSampleDto;
+use App\Platform\Workspace\Support\WorkspaceAssetData;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
@@ -406,4 +407,34 @@ it('enforces role-based asset tracking visibility between view_all and share_own
 
     // Operators have no web workspace at all
     $this->actingAs($driver1)->get('/')->assertRedirect(route('login'));
+});
+
+it('stops showing a unit to an operator who reported from it but is no longer assigned', function (): void {
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-GONE',
+        'name' => 'Former Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+        'location' => 'Site A',
+    ]);
+
+    app(TrackingClientInterface::class)->ingestLocation(LocationSampleDto::fromArray([
+        'user_id' => $operator->id,
+        'operational_asset_id' => $crane->id,
+        'latitude' => 14.51,
+        'longitude' => 121.01,
+        'sharing_enabled' => true,
+        'captured_at' => now(),
+        'received_at' => now(),
+    ]));
+
+    $assetData = app(WorkspaceAssetData::class);
+
+    expect($assetData->fetchLocations($operator))->toBeEmpty()
+        ->and($assetData->fetchLocations($manager)->pluck('operationalAssetId')->all())->toBe([$crane->id]);
 });

@@ -34,6 +34,7 @@ export function MaintenanceOrderList({
         resetCompleteForm,
         resetReleaseForm,
         sortedMaintenanceOrders,
+        isOrderPostRepairVerified,
     } = state;
 
     return (
@@ -50,65 +51,7 @@ export function MaintenanceOrderList({
                         const isUnreleased = !order.released_at;
                         const isCompletingThis = completingOrderId === order.id;
                         const isReleasingThis = releasingOrderId === order.id;
-                        const qualifyingInspection = order.completed_at
-                            ? [...(asset.inspections ?? [])]
-                                  .sort(
-                                      (a, b) =>
-                                          new Date(
-                                              b.completed_at ?? 0,
-                                          ).getTime() -
-                                              new Date(
-                                                  a.completed_at ?? 0,
-                                              ).getTime() || b.id - a.id,
-                                  )
-                                  .find(
-                                      (i) =>
-                                          i.result === 'passed' &&
-                                          i.type === 'post_repair' &&
-                                          i.completed_at &&
-                                          new Date(i.completed_at).getTime() >=
-                                              new Date(
-                                                  order.completed_at!,
-                                              ).getTime(),
-                                  )
-                            : null;
-                        const verifiedAt = qualifyingInspection?.completed_at
-                            ? new Date(
-                                  qualifyingInspection.completed_at,
-                              ).getTime()
-                            : null;
-                        const hasSubsequentDefect =
-                            verifiedAt !== null &&
-                            (asset.inspections.some(
-                                (inspection) =>
-                                    inspection.result !== 'passed' &&
-                                    inspection.completed_at &&
-                                    (new Date(
-                                        inspection.completed_at,
-                                    ).getTime() > verifiedAt ||
-                                        (new Date(
-                                            inspection.completed_at,
-                                        ).getTime() === verifiedAt &&
-                                            inspection.id >
-                                                qualifyingInspection!.id)),
-                            ) ||
-                                [
-                                    ...(asset.dvir_inspections ?? []),
-                                    ...(asset.latest_dvir
-                                        ? [asset.latest_dvir]
-                                        : []),
-                                ].some(
-                                    (dvir) =>
-                                        (dvir.has_defects ||
-                                            dvir.critical_defects_count > 0) &&
-                                        dvir.completed_at &&
-                                        new Date(dvir.completed_at).getTime() >
-                                            verifiedAt,
-                                ));
-
-                        const isVerified = Boolean(
-                            qualifyingInspection && !hasSubsequentDefect,
-                        );
+                        const isVerified = isOrderPostRepairVerified(order);
                         const steps: Array<[string, boolean]> = [
                             ['Opened', true],
                             ['Repaired', Boolean(order.completed_at)],

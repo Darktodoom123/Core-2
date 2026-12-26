@@ -33,6 +33,8 @@ export function FleetSurfaceFiltersPanel({
         viewToggle,
         historyToggle,
         chips,
+        isPartialList,
+        pagination,
     } = state;
 
     return (
@@ -50,15 +52,19 @@ export function FleetSurfaceFiltersPanel({
                                     value: 'all',
                                     label: 'All',
                                     count:
-                                        scopeParam === ''
-                                            ? scopeCounts.all
-                                            : undefined,
+                                        scopeParam !== ''
+                                            ? undefined
+                                            : isPartialList
+                                              ? scopeTab === 'all'
+                                                  ? pagination?.total
+                                                  : undefined
+                                              : scopeCounts.all,
                                 },
                                 {
                                     value: 'fleet',
                                     label: 'Vehicles',
                                     count:
-                                        scopeParam === ''
+                                        scopeParam === '' && !isPartialList
                                             ? scopeCounts.fleet
                                             : undefined,
                                 },
@@ -66,7 +72,7 @@ export function FleetSurfaceFiltersPanel({
                                     value: 'equipment',
                                     label: 'Cranes & equipment',
                                     count:
-                                        scopeParam === ''
+                                        scopeParam === '' && !isPartialList
                                             ? scopeCounts.equipment
                                             : undefined,
                                 },
@@ -129,6 +135,7 @@ export function FleetSurfaceFiltersPanel({
                                 }
                                 onFilterChange={setTriageFilter}
                                 counts={triageCounts}
+                                pageOnly={isPartialList}
                             />
                             <div className="ml-auto flex gap-2">
                                 {historyToggle}

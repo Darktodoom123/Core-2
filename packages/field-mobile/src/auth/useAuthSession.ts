@@ -1,6 +1,7 @@
 import { useReducer, useRef, useEffect, useCallback, useMemo } from 'react';
 import { FieldApiClient, ApiClientError } from '../services/apiClient';
 import { getInstallationId } from '../services/notificationService';
+import { WalletService } from '../services/walletService';
 import type { AuthProviderInputs } from './AuthContext.inputs';
 import {
     isSuspendedAccountError,
@@ -62,6 +63,43 @@ export function useAuthSession({
         dispatch({ type: 'CLEAR_ERROR' });
     }, []);
 
+    /**
+     * Drops everything that could sign this person in again. Each step runs
+     * even when another fails: a storage error must never leave a refused
+     * account with a way in. At sign-in the refused login is given, because
+     * the phone may be keeping a session that belongs to someone else.
+     */
+    const discardLocalSession = useCallback(
+        async (refusedLogin?: string) => {
+            const cachedUser = await Promise.resolve(
+                tokenStorage.getOfflineSession?.(),
+            )
+                .then((session) => session?.user)
+                .catch(() => undefined);
+            const cachedUserId = cachedUser?.id;
+            const login = refusedLogin?.trim().toLowerCase();
+
+            if (
+                login &&
+                cachedUser &&
+                cachedUser.username?.toLowerCase() !== login &&
+                cachedUser.email?.toLowerCase() !== login
+            ) {
+                return;
+            }
+
+            tokenRef.current = null;
+            await Promise.allSettled([
+                tokenStorage.clearOfflineSession?.(),
+                tokenStorage.clearToken(),
+                cachedUserId === undefined
+                    ? undefined
+                    : WalletService.clearWalletCache(cachedUserId),
+            ]);
+        },
+        [tokenStorage],
+    );
+
     const revokeStagedToken = useCallback(
         async (
             tokenToRevoke: string,
@@ -84,8 +122,19 @@ export function useAuthSession({
                     }
                 }
 
+                // A retry carries no options, so "forget this device" is read
+                // back from storage until the server has done it.
+                const forgetToken =
+                    logoutOptions?.deviceTrustToken ??
+                    (await tokenStorage
+                        .getPendingForgetDeviceToken?.()
+                        .catch(() => null));
+
                 await revocationClient.logout({
                     ...logoutOptions,
+                    ...(forgetToken
+                        ? { forgetDevice: true, deviceTrustToken: forgetToken }
+                        : {}),
                     installationId: instId,
                     registeredBefore:
                         logoutOptions?.registeredBefore ??
@@ -106,6 +155,10 @@ export function useAuthSession({
             try {
                 await tokenStorage.clearToken();
                 await tokenStorage.clearPendingRevocationToken();
+                // Harmless if it stays: the next sign-out just repeats it.
+                await tokenStorage
+                    .clearPendingForgetDeviceToken?.()
+                    .catch(() => undefined);
             } catch {
                 dispatch({
                     type: 'UNAUTHENTICATED',
@@ -208,13 +261,7 @@ export function useAuthSession({
                 const meUser = await verifyClient.fetchMe();
 
                 if (!meUser.is_active) {
-                    await tokenStorage.clearToken();
-
-                    if (tokenStorage.clearOfflineSession) {
-                        await tokenStorage.clearOfflineSession();
-                    }
-
-                    tokenRef.current = null;
+                    await discardLocalSession();
                     dispatch({
                         type: 'SUSPENDED',
                         error: 'This account is suspended. Contact a system administrator.',
@@ -224,10 +271,6 @@ export function useAuthSession({
                 }
 
                 if (!isAuthorizedFieldRole(meUser.role)) {
-                    if (tokenStorage.clearOfflineSession) {
-                        await tokenStorage.clearOfflineSession();
-                    }
-
                     if (await stageAndRevokeToken(activeToken)) {
                         dispatch({
                             type: 'SET_ERROR',
@@ -240,14 +283,16 @@ export function useAuthSession({
 
                 const now = Date.now();
 
-                if (tokenStorage.setOfflineSession) {
-                    await tokenStorage.setOfflineSession({
+                // The server just confirmed this person; failing to cache that
+                // for later must not read as being offline.
+                await tokenStorage
+                    .setOfflineSession?.({
                         user: meUser,
                         verifiedAt: now,
                         allowanceHours: 24,
                         lastObservedTime: now,
-                    });
-                }
+                    })
+                    .catch(() => undefined);
 
                 dispatch({
                     type: 'AUTHENTICATED',
@@ -272,13 +317,7 @@ export function useAuthSession({
                     }
 
                     if (err.status === 403) {
-                        await tokenStorage.clearToken();
-
-                        if (tokenStorage.clearOfflineSession) {
-                            await tokenStorage.clearOfflineSession();
-                        }
-
-                        tokenRef.current = null;
+                        await discardLocalSession();
 
                         if (isSuspendedAccountError(err)) {
                             dispatch({
@@ -301,13 +340,7 @@ export function useAuthSession({
                     }
 
                     if (err.status === 401) {
-                        await tokenStorage.clearToken();
-
-                        if (tokenStorage.clearOfflineSession) {
-                            await tokenStorage.clearOfflineSession();
-                        }
-
-                        tokenRef.current = null;
+                        await discardLocalSession();
                         dispatch({
                             type: 'UNAUTHENTICATED',
                             hasPendingRevocation: false,
@@ -387,6 +420,7 @@ export function useAuthSession({
         }
     }, [
         baseUrl,
+        discardLocalSession,
         fetchFn,
         revokeStagedToken,
         stageAndRevokeToken,
@@ -409,6 +443,7 @@ export function useAuthSession({
         handleTokenRefreshed,
         apiClient,
         clearError,
+        discardLocalSession,
         revokeStagedToken,
         stageAndRevokeToken,
         bootstrap,

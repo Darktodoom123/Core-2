@@ -32,7 +32,6 @@ export function LiveWorkspaceSection({
     assetsTotal,
     assetsPagination,
     fuelRequests,
-    fuelRequestsTotal,
     fuelRequestsStats,
     fuelRequestsPagination,
     fuelConfig,
@@ -60,7 +59,6 @@ export function LiveWorkspaceSection({
     assetsTotal?: number;
     assetsPagination?: PaginationMeta;
     fuelRequests: FuelRequestViewModel[];
-    fuelRequestsTotal?: number;
     fuelRequestsStats?: FuelRequestStatsViewModel;
     fuelRequestsPagination?: PaginationMeta;
     fuelConfig?: FuelConfigViewModel;
@@ -101,7 +99,6 @@ export function LiveWorkspaceSection({
                 <FuelSurface
                     requests={fuelRequests}
                     capabilities={capabilities}
-                    total={fuelRequestsTotal}
                     stats={fuelRequestsStats}
                     pagination={fuelRequestsPagination}
                     fuelConfig={fuelConfig}

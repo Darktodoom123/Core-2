@@ -1,5 +1,19 @@
 export type TimelineScale = 'week' | 'month' | 'quarter';
 
+/** The value when it is a real YYYY-MM-DD date, so "2026-02-31" or "2026-13-01" is refused. */
+export function validDateKey(value: string | null): string | null {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return null;
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return !Number.isNaN(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+        ? value
+        : null;
+}
+
 /** Four calendar intervals; labels and lanes share these exact boundaries. */
 export function timelineWindow(date: string, scale: TimelineScale) {
     const first = new Date(`${date}T00:00:00`);

@@ -66,6 +66,32 @@ export function getSosStripOffset(): number {
     return Math.max(rectHeight, cssOffset);
 }
 
+/**
+ * Reads a picker value as local time. A bare YYYY-MM-DD would otherwise be parsed
+ * as UTC midnight, which is the day before in time zones behind UTC.
+ */
+export function parsePickerValue(value: string): Date | null {
+    if (!value) {
+        return null;
+    }
+
+    const date = new Date(
+        /^\d{4}-\d{2}-\d{2}$/.test(value)
+            ? `${value}T00:00`
+            : value.replace(' ', 'T'),
+    );
+
+    return isNaN(date.getTime()) ? null : date;
+}
+
+export function formatTimeText(
+    hours: number,
+    minutes: number,
+    period: 'AM' | 'PM',
+): string {
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')} ${period}`;
+}
+
 // Format date into YYYY-MM-DDTHH:mm
 export function toLocalISOString(date: Date, includeTime = true): string {
     const pad = (n: number) => n.toString().padStart(2, '0');
@@ -84,10 +110,8 @@ export function toLocalISOString(date: Date, includeTime = true): string {
 export function formatDisplayValue(value: string, includeTime = true): string {
     if (!value) return '';
     try {
-        const date = new Date(
-            value.includes('T') ? value : value.replace(' ', 'T'),
-        );
-        if (isNaN(date.getTime())) return value;
+        const date = parsePickerValue(value);
+        if (!date) return value;
         const options: Intl.DateTimeFormatOptions = {
             month: 'short',
             day: 'numeric',

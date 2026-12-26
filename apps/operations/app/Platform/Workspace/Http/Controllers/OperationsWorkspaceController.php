@@ -645,20 +645,24 @@ final class OperationsWorkspaceController extends Controller
             'users' => OperationsWorkspaceViewModel::users($this->recordData->fetchUsers($user)),
             'gptRecommendations' => OperationsWorkspaceViewModel::gptRecommendations($this->recordData->fetchGptRecommendations($user)),
             'handledToday' => OperationsWorkspaceViewModel::handledToday($user),
-            'jobReports' => OperationsWorkspaceViewModel::jobReports($this->recordData->fetchJobReports($user)),
-            'jobReports_total' => app(WorkspaceJobReportsQuery::class)->count($user, $reportFilters),
-            'jobReports_pagination' => [
-                'current_page' => 1,
-                'last_page' => 1,
-                'per_page' => 25,
-                'total' => app(WorkspaceJobReportsQuery::class)->count($user, $reportFilters),
-            ],
+            'jobReports' => OperationsWorkspaceViewModel::jobReports(app(WorkspaceJobReportsQuery::class)->paginate($user, $reportFilters)->getCollection()),
+            'jobReports_total' => app(WorkspaceJobReportsQuery::class)->paginate($user, $reportFilters)->total(),
+            'jobReports_pagination' => (static function () use ($user, $reportFilters): array {
+                $paginator = app(WorkspaceJobReportsQuery::class)->paginate($user, $reportFilters);
+
+                return [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => $paginator->lastPage(),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                ];
+            })(),
             'reportExports' => OperationsWorkspaceViewModel::reportExports($this->recordData->fetchReportExports($user), $user),
             'notifications' => OperationsWorkspaceViewModel::notifications($this->recordData->fetchNotifications($user)),
             'notifications_total' => $this->recordData->countNotifications($user),
             'notifications_has_more' => $this->recordData->countNotifications($user) > 100,
             'archivedJobs' => OperationsWorkspaceViewModel::archivedJobs(app(WorkspaceArchivedJobsQuery::class)->paginate($user, $archiveFilters)->getCollection()),
-            'archivedJobs_total' => app(WorkspaceArchivedJobsQuery::class)->count($user),
+            'archivedJobs_total' => app(WorkspaceArchivedJobsQuery::class)->count($user, $archiveFilters),
             'archivedJobs_pagination' => (static function () use ($user, $archiveFilters): array {
                 $paginator = app(WorkspaceArchivedJobsQuery::class)->paginate($user, $archiveFilters);
 

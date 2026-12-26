@@ -17,6 +17,10 @@ export interface TokenStorageProvider {
     getDeviceTrustToken?(): Promise<string | null>;
     setDeviceTrustToken?(token: string): Promise<void>;
     clearDeviceTrustToken?(): Promise<void>;
+    /** Trust the server must still forget: a sign-out that has not reached it. */
+    getPendingForgetDeviceToken?(): Promise<string | null>;
+    stageDeviceTrustForForget?(token: string): Promise<void>;
+    clearPendingForgetDeviceToken?(): Promise<void>;
     getOfflineSession?(): Promise<OfflineSessionData | null>;
     setOfflineSession?(data: OfflineSessionData): Promise<void>;
     clearOfflineSession?(): Promise<void>;
@@ -57,6 +61,7 @@ export class SecureTokenStorage implements TokenStorageProvider {
     private readonly storageKey: string;
     private readonly pendingRevocationStorageKey: string;
     private readonly deviceTrustStorageKey: string;
+    private readonly pendingForgetStorageKey: string;
     private readonly offlineSessionStorageKey: string;
     private readonly secureStore: SecureStoreProvider;
 
@@ -67,6 +72,7 @@ export class SecureTokenStorage implements TokenStorageProvider {
         this.storageKey = storageKey;
         this.pendingRevocationStorageKey = `${storageKey}_pending_revocation`;
         this.deviceTrustStorageKey = `${storageKey}_device_trust`;
+        this.pendingForgetStorageKey = `${storageKey}_pending_forget_device`;
         this.offlineSessionStorageKey = `${storageKey}_offline_session`;
         this.secureStore = secureStore;
     }
@@ -110,6 +116,21 @@ export class SecureTokenStorage implements TokenStorageProvider {
 
     async clearDeviceTrustToken(): Promise<void> {
         await this.secureStore.deleteItemAsync(this.deviceTrustStorageKey);
+    }
+
+    async getPendingForgetDeviceToken(): Promise<string | null> {
+        return this.secureStore.getItemAsync(this.pendingForgetStorageKey);
+    }
+
+    async stageDeviceTrustForForget(token: string): Promise<void> {
+        await this.secureStore.setItemAsync(
+            this.pendingForgetStorageKey,
+            token,
+        );
+    }
+
+    async clearPendingForgetDeviceToken(): Promise<void> {
+        await this.secureStore.deleteItemAsync(this.pendingForgetStorageKey);
     }
 
     async getOfflineSession(): Promise<OfflineSessionData | null> {

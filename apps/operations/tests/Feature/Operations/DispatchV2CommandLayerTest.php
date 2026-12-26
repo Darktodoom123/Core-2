@@ -416,3 +416,22 @@ it('honors the command feature flag while leaving the legacy path available', fu
     expect($aggregate['attempt']->fresh()->status)->toBe(DispatchAttemptStatus::Draft)
         ->and(Schema::hasTable('dispatch_jobs'))->toBeTrue();
 });
+
+it('locks the handoff and its attempts before the job when creating an attempt', function (): void {
+    $dispatcher = v2CommandUser(RoleName::OperationsManager, 'V2 Lock Order Dispatcher');
+    $lead = v2CommandUser(RoleName::CraneOperator, 'V2 Lock Order Lead');
+    $aggregate = v2ReadyAggregate($dispatcher, $lead);
+
+    DB::enableQueryLog();
+    try {
+        app(DispatchV2CommandService::class)->create($dispatcher, $aggregate['job'], v2Mutation(1));
+    } catch (DispatchV2CommandException) {
+        // An open attempt may refuse the second one; only the lock order matters here.
+    }
+
+    $tables = collect(DB::getQueryLog())->pluck('query')
+        ->map(static fn (string $sql): ?string => preg_match('/^select .* from "(dispatch_handoffs|dispatch_execution_attempts|dispatch_jobs)"/', $sql, $match) === 1 ? $match[1] : null)
+        ->filter()->unique()->values()->all();
+
+    expect($tables)->toBe(['dispatch_handoffs', 'dispatch_execution_attempts', 'dispatch_jobs']);
+});

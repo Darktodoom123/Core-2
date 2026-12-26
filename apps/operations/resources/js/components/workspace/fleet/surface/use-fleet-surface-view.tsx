@@ -20,6 +20,7 @@ export function useFleetSurfaceView({
     assets,
     locations,
     initialViewMode,
+    pagination,
     selectedAssetProp,
     isServerPaginated,
     fleetQuery,
@@ -41,6 +42,7 @@ export function useFleetSurfaceView({
     triageFilter,
     setTriageFilter,
     scopeTab,
+    setLocalScopeTab,
     fallbackDefaultAssetId,
     setIsMobileDetailOpen,
     buildFleetFilterUrl,
@@ -326,9 +328,11 @@ export function useFleetSurfaceView({
                 : null,
         [locations, selectedAsset],
     );
+    // With server pages and no filter, a missing asset is just on another page.
     const selectionOutsideFilters = Boolean(
         selectedAsset &&
-        !filteredAssets.some((asset) => asset.id === selectedAsset.id),
+        !filteredAssets.some((asset) => asset.id === selectedAsset.id) &&
+        (!isServerPaginated || fleetQuery.hasFilters || triageFilter !== null),
     );
     const selectedAssetUnavailable =
         selectedAssetId !== null && selectedAsset === null;
@@ -363,7 +367,7 @@ export function useFleetSurfaceView({
         syncFleetFilterUrl(searchQuery, categoryFilter, next);
     };
 
-    const handleClearFilters = () => {
+    const resetLocalFilters = () => {
         setTriageFilter(null);
         setWindowError(null);
         setFreeFromDraft('');
@@ -371,6 +375,22 @@ export function useFleetSurfaceView({
         setWindowOpen(false);
         setAppliedFreeFrom('');
         setAppliedFreeUntil('');
+    };
+
+    const handleShowSelectedAsset = () => {
+        if (isServerPaginated && selectedAsset) {
+            resetLocalFilters();
+            fleetQuery.showAsset(selectedAsset.id);
+
+            return;
+        }
+
+        setLocalScopeTab('all');
+        handleClearFilters();
+    };
+
+    const handleClearFilters = () => {
+        resetLocalFilters();
 
         if (isServerPaginated) {
             fleetQuery.clearFilters();
@@ -441,14 +461,24 @@ export function useFleetSurfaceView({
         setIsMobileDetailOpen(true);
         changeView('list');
     };
+    // The browser only holds one page of assets, so these counts and filters say so.
+    const isPartialList = Boolean(pagination && pagination.last_page > 1);
     const chips: Array<{
         label: string;
         value: FleetAttentionFilter | null;
         count: number;
     }> = [
-        { label: 'All', value: null, count: counts.total },
         {
-            label: 'Needs attention',
+            label: 'All',
+            value: null,
+            count: isPartialList
+                ? (pagination?.total ?? counts.total)
+                : counts.total,
+        },
+        {
+            label: isPartialList
+                ? 'Needs attention on this page'
+                : 'Needs attention',
             value: 'needs_attention',
             count: triageCounts.needs_attention,
         },
@@ -467,6 +497,8 @@ export function useFleetSurfaceView({
         handleLocationSelect,
         changeView,
         handleClearFilters,
+        handleShowSelectedAsset,
+        isPartialList,
         hasActiveWindow,
         showFilters,
         viewToggle,

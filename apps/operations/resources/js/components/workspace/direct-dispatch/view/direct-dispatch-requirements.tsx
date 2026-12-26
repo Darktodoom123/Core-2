@@ -12,6 +12,7 @@ export function DirectDispatchRequirements({
     return (
         <section
             id="direct-dispatch-resource-requirements"
+            tabIndex={-1}
             className="mt-3 border-t border-divider pt-[15px]"
             aria-labelledby="direct-dispatch-resource-requirements-heading"
         >

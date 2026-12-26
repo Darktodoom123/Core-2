@@ -125,6 +125,11 @@ export function DetailPanelBody({ detail }: { detail: DetailPanelHookState }) {
                                                 type="button"
                                                 role="tab"
                                                 aria-selected={isSelected}
+                                                aria-controls={
+                                                    isSelected
+                                                        ? `${tablistId}-panel`
+                                                        : undefined
+                                                }
                                                 tabIndex={isSelected ? 0 : -1}
                                                 onClick={() =>
                                                     selectTab(tab.id)
@@ -157,6 +162,7 @@ export function DetailPanelBody({ detail }: { detail: DetailPanelHookState }) {
 
                                 {selectedTab && (
                                     <div
+                                        id={`${tablistId}-panel`}
                                         role="tabpanel"
                                         aria-labelledby={`${tablistId}-tab-${selectedTab.id}`}
                                         className="p-4"

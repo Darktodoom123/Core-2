@@ -8,6 +8,7 @@ export function useLifecycleControls({
     job,
     capabilities,
     reopenRequestKey = 0,
+    onReopenRequestHandled,
 }: LifecycleControlsPanelProps) {
     const [activeAction, dispatchAction] = useReducer(
         lifecyclePanelReducer,
@@ -114,7 +115,28 @@ export function useLifecycleControls({
         }
 
         dispatchAction({ type: 'OPEN', mode: 'reopen' });
-    }, [canReopen, reopenRequestKey]);
+        // This panel remounts on every job version; a request left set would open the form again.
+        onReopenRequestHandled?.();
+    }, [canReopen, onReopenRequestHandled, reopenRequestKey]);
+
+    // Each form replaces the button that opened it, so focus has to follow the swap.
+    const previousActionRef = useRef(activeAction);
+    useEffect(() => {
+        const previous = previousActionRef.current;
+        previousActionRef.current = activeAction;
+
+        if (previous === activeAction) {
+            return;
+        }
+
+        const panel = adminDetailsRef.current;
+        const target = activeAction
+            ? panel?.querySelector<HTMLElement>(`#${activeAction}-reason`)
+            : panel?.querySelector<HTMLElement>(
+                  `[data-admin-action="${previous}"]`,
+              );
+        target?.focus({ preventScroll: true });
+    }, [activeAction]);
 
     const closeCancelModal = () => {
         if (cancelForm.processing) {

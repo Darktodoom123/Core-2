@@ -56,5 +56,15 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
                 freeFrom: '',
                 freeUntil: '',
             }),
+        /** Drops every filter, scope included, but keeps the given asset open. */
+        showAsset: (selectedId: number) =>
+            list.update({
+                scope: 'all',
+                search: '',
+                category: 'all',
+                freeFrom: '',
+                freeUntil: '',
+                selectedId,
+            }),
     };
 }

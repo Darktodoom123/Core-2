@@ -40,6 +40,7 @@ export function DispatchDetailOverview({
         latest_gpt_recommendation,
         timeline,
         reopenRequestKey,
+        setReopenRequestKey,
         activationRequest,
         activateConfirmOpen,
         setActivateConfirmOpen,
@@ -328,6 +329,9 @@ export function DispatchDetailOverview({
                                 job={job}
                                 capabilities={capabilities}
                                 reopenRequestKey={reopenRequestKey}
+                                onReopenRequestHandled={() =>
+                                    setReopenRequestKey(0)
+                                }
                             />
                         </Suspense>
                     </div>

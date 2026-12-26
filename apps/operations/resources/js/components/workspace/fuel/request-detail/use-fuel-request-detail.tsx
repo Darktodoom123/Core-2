@@ -15,6 +15,8 @@ import type {
     FuelReviewDecision,
 } from './fuel-request-detail-types';
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 export function useFuelRequestDetail({
     request,
     capabilities,
@@ -178,20 +180,24 @@ export function useFuelRequestDetail({
 
         const remaining = expiresAt - Date.now();
 
-        if (remaining <= 0 || remaining > 86_400_000 * 7) {
+        if (remaining <= 0) {
             return;
         }
 
+        // Browsers fire a longer timeout at once, so wait in steps; each step re-arms.
         const timer = window.setTimeout(
             () => setNowMs(Date.now()),
-            remaining + 1,
+            Math.min(remaining + 1, MAX_TIMEOUT_MS),
         );
 
         return () => window.clearTimeout(timer);
-    }, [status, isPetronPo, request.po_expires_at]);
+    }, [status, isPetronPo, request.po_expires_at, nowMs]);
     const hasAuthorization = Boolean(
         request.fuel_source ||
+        request.authorized_station_name ||
         request.po_number ||
+        request.external_po_number ||
+        request.superseded_from_po_number ||
         request.superseded_by_request_id,
     );
 

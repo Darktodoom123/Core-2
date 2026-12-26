@@ -12,6 +12,7 @@ use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
+use App\Modules\Dispatch\Services\DispatchAggregateLock;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
@@ -155,6 +156,7 @@ final class ClaimEquipmentHandover
         for ($attempt = 0; $attempt < 3; $attempt++) {
             /** @var array{status: 'transferred', data: array<string, mixed>}|array{status: 'abort', code: int, message: string}|array{status: 'relock', dispatch_job_id: int} $attemptOutcome */
             $attemptOutcome = DB::transaction(function () use ($actor, $normalizedCode, $targetJobId, $pin): array {
+                DispatchAggregateLock::beforeJob($targetJobId);
                 DispatchJob::query()->whereKey($targetJobId)->lockForUpdate()->first();
 
                 /** @var EquipmentHandover|null $handover */
@@ -202,6 +204,7 @@ final class ClaimEquipmentHandover
 
         /** @var array{status: 'transferred', data: array<string, mixed>}|array{status: 'abort', code: int, message: string} $outcome */
         $outcome = DB::transaction(function () use ($actor, $job, $tokenHash): array {
+            DispatchAggregateLock::beforeJob($job->id);
             DispatchJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
 
             /** @var EquipmentHandover|null $handover */
@@ -241,6 +244,7 @@ final class ClaimEquipmentHandover
     {
         /** @var array{status: 'transferred', data: array<string, mixed>}|array{status: 'abort', code: int, message: string} $outcome */
         $outcome = DB::transaction(function () use ($actor, $jobId, $pin): array {
+            DispatchAggregateLock::beforeJob($jobId);
             DispatchJob::query()->whereKey($jobId)->lockForUpdate()->first();
 
             /** @var EquipmentHandover|null $handover */

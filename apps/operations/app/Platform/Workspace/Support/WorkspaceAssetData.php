@@ -66,7 +66,8 @@ final class WorkspaceAssetData
 
         if ($authorizedAssets === null) {
             $authorizedAssetsQuery = OperationalAsset::query()->visibleTo($user);
-            if (! empty($telemetryAssetIds)) {
+            // Reporting from a unit once does not keep it visible after the operator is taken off it.
+            if (! empty($telemetryAssetIds) && $user->can(PermissionName::TrackingViewAll->value)) {
                 $authorizedAssetsQuery->orWhereIn('id', $telemetryAssetIds);
             }
 

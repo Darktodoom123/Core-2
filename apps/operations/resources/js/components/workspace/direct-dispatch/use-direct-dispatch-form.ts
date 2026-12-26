@@ -127,6 +127,13 @@ export function useDirectDispatchForm({
                 return false;
             }
 
+            // A field inside closed details cannot take focus.
+            const details = field.closest('details');
+
+            if (details) {
+                details.open = true;
+            }
+
             field.focus({ preventScroll: false });
 
             return true;
@@ -218,18 +225,33 @@ export function useDirectDispatchForm({
             return false;
         }
 
-        if (!customRequirements.includes(trimmed)) {
-            setCustomRequirements((current) => [...current, trimmed]);
+        // Typing one that is already listed selects it instead of listing it twice.
+        const listed = [
+            ...intakeData.recommendedRequirements,
+            ...customRequirements,
+        ].find((item) => item.toLowerCase() === trimmed.toLowerCase());
+        const requirement = listed ?? trimmed;
+
+        if (!listed) {
+            setCustomRequirements((current) => [...current, requirement]);
         }
 
-        if (!form.data.requirements.includes(trimmed)) {
-            form.setData('requirements', [...form.data.requirements, trimmed]);
+        if (!form.data.requirements.includes(requirement)) {
+            form.setData('requirements', [
+                ...form.data.requirements,
+                requirement,
+            ]);
         }
 
         setCustomRequirement('');
 
         return true;
-    }, [customRequirement, customRequirements, form]);
+    }, [
+        customRequirement,
+        customRequirements,
+        form,
+        intakeData.recommendedRequirements,
+    ]);
 
     const removeCustomRequirement = useCallback(
         (requirement: string) => {

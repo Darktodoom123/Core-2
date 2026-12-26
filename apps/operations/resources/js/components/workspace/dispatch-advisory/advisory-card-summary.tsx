@@ -71,6 +71,7 @@ export function AdvisoryCardSummary({
                                                         expiresAt,
                                                     ) && (
                                                         <ExpiryCountdown
+                                                            key={expiresAt}
                                                             expiresAtMs={
                                                                 expiresAt
                                                             }

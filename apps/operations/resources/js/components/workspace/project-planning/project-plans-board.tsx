@@ -21,7 +21,7 @@ export function ProjectPlansBoard({ state }: { state: ProjectPlansState }) {
         setClosed,
         phaseId,
         setEditor,
-        setPlanToDelete,
+        requestDelete,
         draggedRef,
         search,
         start,
@@ -53,9 +53,11 @@ export function ProjectPlansBoard({ state }: { state: ProjectPlansState }) {
                         }
 
                         event.preventDefault();
+                        // Measured, because the label column is sized in rem.
                         const width =
-                            (event.currentTarget.firstElementChild?.getBoundingClientRect()
-                                .width ?? 760) - 320;
+                            event.currentTarget
+                                .querySelector('[data-timeline-axis]')
+                                ?.getBoundingClientRect().width || 440;
                         const moveDays = Math.round(
                             ((event.clientX - drag.x) / width) * days,
                         );
@@ -78,7 +80,10 @@ export function ProjectPlansBoard({ state }: { state: ProjectPlansState }) {
                     <div className="min-w-[760px]">
                         <div className="grid grid-cols-[20rem_1fr] border-b border-line bg-surface-subtle text-xs font-medium text-ink-soft">
                             <div className="p-3">Coverage / phase / asset</div>
-                            <div className="relative border-l border-line">
+                            <div
+                                data-timeline-axis
+                                className="relative border-l border-line"
+                            >
                                 {ticks.slice(0, -1).map((tick) => (
                                     <span
                                         key={tick}
@@ -203,7 +208,7 @@ export function ProjectPlansBoard({ state }: { state: ProjectPlansState }) {
                                                     }
                                                     className="text-danger enabled:hover:bg-danger-soft/60"
                                                     onClick={() =>
-                                                        setPlanToDelete(plan)
+                                                        requestDelete(plan)
                                                     }
                                                 >
                                                     <Trash2

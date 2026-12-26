@@ -150,6 +150,56 @@ describe('DetailPanel', () => {
         expect(onForceAbort).toHaveBeenCalledTimes(1);
     });
 
+    it('closes a More menu whose items are all locked with Escape', () => {
+        render(
+            <DetailPanel
+                mode="docked"
+                title="Dispatch DSP-2026-0106"
+                moreActions={[
+                    {
+                        id: 'abort',
+                        label: 'Force-abort dispatch',
+                        onClick: vi.fn(),
+                        disabled: true,
+                    },
+                ]}
+            />,
+        );
+
+        const moreButton = screen.getByRole('button', { name: 'More actions' });
+        fireEvent.click(moreButton);
+        const menu = screen.getByRole('menu', { name: 'More actions' });
+        expect(menu.contains(document.activeElement)).toBe(true);
+
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(moreButton).toHaveFocus();
+    });
+
+    it('keeps locked reasons readable for buttons when a note is shown', () => {
+        render(
+            <DetailPanel
+                mode="docked"
+                title="Dispatch DSP-2026-0107"
+                actionNote="Waiting for the inspection."
+                primaryAction={{ label: 'Activate', onClick: vi.fn() }}
+                secondaryActions={[
+                    {
+                        id: 'assign',
+                        label: 'Assign crew',
+                        onClick: vi.fn(),
+                        locked: true,
+                        lockedReason: 'Plan the resources first.',
+                    },
+                ]}
+            />,
+        );
+
+        expect(
+            screen.getByRole('button', { name: 'Assign crew' }),
+        ).toHaveAccessibleDescription('Plan the resources first.');
+    });
+
     it('renders loading, empty, error with Retry, and dirty states', () => {
         const onRetry = vi.fn();
 
