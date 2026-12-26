@@ -49,7 +49,7 @@
         "@types/node": "^22.20.8",
         "babel-plugin-react-compiler": "^1.0.0",
         "concurrently": "^10.1.0",
-        "fontaine": "^0.8.0",
+        "fontaine": "^1.1.1",
         "globals": "^17.15.0",
         "jsdom": "^29.1.1",
         "vitest": "^5.1.2"
