@@ -31,7 +31,7 @@ export const badgeVariants = cva(
                 info: 'bg-info-soft text-info',
                 unknown:
                     'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
-                dark: 'bg-ink text-white',
+                dark: 'bg-ink text-surface',
             },
             size: {
                 sm: 'min-h-5 px-2 text-[11px]',

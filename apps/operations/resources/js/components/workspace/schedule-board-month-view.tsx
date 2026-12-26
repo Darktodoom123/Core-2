@@ -323,7 +323,7 @@ export function ScheduleBoardMonthView({
                                                         className={cn(
                                                             'inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1',
                                                             isToday &&
-                                                                'bg-ink text-white',
+                                                                'bg-ink text-surface',
                                                         )}
                                                     >
                                                         {day.date.getDate()}

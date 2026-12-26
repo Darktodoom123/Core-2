@@ -324,7 +324,7 @@ export function LiveWorkspaceShell({
                 {sosIncidents.length > 0 && (
                     <a
                         href="#sos-alert-strip"
-                        className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                        className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                     >
                         Go to active SOS
                     </a>
@@ -332,7 +332,7 @@ export function LiveWorkspaceShell({
 
                 <a
                     href="#workspace-content"
-                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                 >
                     Skip to workspace
                 </a>

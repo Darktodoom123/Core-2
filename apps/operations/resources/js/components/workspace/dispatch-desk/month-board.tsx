@@ -183,7 +183,7 @@ export function MonthBoard({
                                         className={cn(
                                             'flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs font-semibold',
                                             key === today
-                                                ? 'bg-ink font-bold text-white'
+                                                ? 'bg-ink font-bold text-surface'
                                                 : inMonth
                                                   ? 'text-ink'
                                                   : 'text-muted',
