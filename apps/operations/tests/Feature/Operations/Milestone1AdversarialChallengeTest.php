@@ -18,7 +18,8 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
-use App\Platform\Workspace\Http\Controllers\OperationsWorkspaceController;
+use App\Platform\Workspace\Support\WorkspaceAssetData;
+use App\Platform\Workspace\Support\WorkspaceRecordData;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
@@ -871,9 +872,7 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         $manager = User::factory()->create(['is_active' => true]);
         $manager->syncRoles([RoleName::OperationsManager->value]);
 
-        $controller = app(OperationsWorkspaceController::class);
-        $fetchMethod = new ReflectionMethod($controller, 'fetchAssetsWithTotal');
-        $fetchMethod->setAccessible(true);
+        $assetData = app(WorkspaceAssetData::class);
 
         // Helper to seed N complete operational assets with all relations
         $seedAssets = function (int $count, string $prefix) use ($manager): void {
@@ -927,14 +926,14 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         };
 
         // 1. Warm up permissions / Spatie cache before measurement
-        $fetchMethod->invoke($controller, $manager, 1);
+        $assetData->fetchAssetsWithTotal($manager, 1);
 
         // 2. Benchmark small batch (5 assets)
         $seedAssets(5, 'SET-A');
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        [$assetsSmall, $totalSmall] = $fetchMethod->invoke($controller, $manager, 5);
+        [$assetsSmall, $totalSmall] = $assetData->fetchAssetsWithTotal($manager, 5);
         $queriesSmall = DB::getQueryLog();
         $queryCountSmall = count($queriesSmall);
 
@@ -946,7 +945,7 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        [$assetsLarge, $totalLarge] = $fetchMethod->invoke($controller, $manager, 50);
+        [$assetsLarge, $totalLarge] = $assetData->fetchAssetsWithTotal($manager, 50);
         $queriesLarge = DB::getQueryLog();
         $queryCountLarge = count($queriesLarge);
 
@@ -972,9 +971,7 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         $manager = User::factory()->create(['is_active' => true]);
         $manager->syncRoles([RoleName::OperationsManager->value]);
 
-        $controller = app(OperationsWorkspaceController::class);
-        $fetchMethod = new ReflectionMethod($controller, 'fetchJobReports');
-        $fetchMethod->setAccessible(true);
+        $recordData = app(WorkspaceRecordData::class);
 
         $seedReports = function (int $count, string $prefix) use ($manager): void {
             for ($i = 1; $i <= $count; $i++) {
@@ -1052,14 +1049,14 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         };
 
         // 1. Warm up permissions / Spatie cache before measurement
-        $fetchMethod->invoke($controller, $manager);
+        $recordData->fetchJobReports($manager);
 
         // 2. Small batch (5 reports)
         $seedReports(5, 'REP-A');
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        $reportsSmall = $fetchMethod->invoke($controller, $manager);
+        $reportsSmall = $recordData->fetchJobReports($manager);
         $queriesSmall = DB::getQueryLog();
         $queryCountSmall = count($queriesSmall);
 
@@ -1070,7 +1067,7 @@ describe('Eager Loading & N+1 Scalability Harness', function (): void {
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        $reportsLarge = $fetchMethod->invoke($controller, $manager);
+        $reportsLarge = $recordData->fetchJobReports($manager);
         $queriesLarge = DB::getQueryLog();
         $queryCountLarge = count($queriesLarge);
 
