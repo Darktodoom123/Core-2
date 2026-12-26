@@ -4,9 +4,9 @@
 # registry on 2026-08-25. Dependabot owns routine digest refreshes; runtime
 # Alpine packages also receive security updates during builds. Major PHP,
 # PostgreSQL, and Redis upgrades remain an explicit compatibility decision.
-FROM composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f AS composer-bin
+FROM composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e AS composer-bin
 
-FROM php:8.4.28-cli-alpine3.24@sha256:d64c04fbee7a93c48226fe40380b5e121856d90739dadb7c74574f9995338700 AS php-cli-base
+FROM php:8.4.29-cli-alpine3.24@sha256:5e72bd0fe476409ad3980703784075c780ebb86aa1f9aa62104fb419eedefcec AS php-cli-base
 
 RUN set -eux; \
     apk add --no-cache \
@@ -144,7 +144,7 @@ RUN set -eu; \
     npm run build; \
     rm -f apps/operations/database/database.sqlite
 
-FROM php:8.4.28-fpm-alpine3.24@sha256:c0e41e0c856bf97b2e749f40a804031ce938d0d496c4c7d91ad416d993172826 AS php-runtime-base
+FROM php:8.4.29-fpm-alpine3.24@sha256:b17790ec7569d9df9ce72528112213ddb2fb2ee7710b09d5b766e6e1a26fd1eb AS php-runtime-base
 
 RUN set -eux; \
     apk add --no-cache \
