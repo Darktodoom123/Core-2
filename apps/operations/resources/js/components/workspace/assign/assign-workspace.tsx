@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buttonVariants } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
 import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
@@ -94,7 +94,12 @@ export function AssignWorkspace({
     );
     const coverageCount = planning?.projects?.length ?? 0;
 
+    const [createRequest, setCreateRequest] = useState(0);
+    const handledCreateRef = useRef(0);
+
     const changeTab = (next: AssignTab) => {
+        // Leaving for another tab drops a create request that was still waiting.
+        handledCreateRef.current = createRequest;
         setTab(next);
         const current = new URL(window.location.href);
 
@@ -123,11 +128,7 @@ export function AssignWorkspace({
                 preserveScroll: true,
                 preserveState: true,
             });
-            window.setTimeout(() => {
-                window.dispatchEvent(
-                    new CustomEvent('core2:coverage-open-create'),
-                );
-            }, 0);
+            setCreateRequest((count) => count + 1);
         };
 
         window.addEventListener('core2:assign-new-coverage', handleNewCoverage);
@@ -138,6 +139,20 @@ export function AssignWorkspace({
                 handleNewCoverage,
             );
     }, []);
+
+    // The plans may still be loading, so hold the request until their listener is mounted.
+    useEffect(() => {
+        if (
+            createRequest === handledCreateRef.current ||
+            tab !== 'coverage' ||
+            !planning
+        ) {
+            return;
+        }
+
+        handledCreateRef.current = createRequest;
+        window.dispatchEvent(new CustomEvent('core2:coverage-open-create'));
+    }, [createRequest, planning, tab]);
 
     const activeScopeTab: 'people' | 'coverage' =
         tab === 'coverage' ? 'coverage' : 'people';

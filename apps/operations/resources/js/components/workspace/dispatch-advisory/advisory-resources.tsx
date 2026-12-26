@@ -20,8 +20,6 @@ export function AdvisoryResources({
         selectedAssetIds,
         togglePersonnel,
         toggleAsset,
-        expired,
-        stale,
         ready,
         personnel,
         assets,
@@ -31,12 +29,7 @@ export function AdvisoryResources({
     return (
         <>
             {showResources ? (
-                <div
-                    className={cn(
-                        'space-y-3 divide-y divide-line/60 transition-all duration-200',
-                        (expired || stale) && 'border-line',
-                    )}
-                >
+                <div className="space-y-3 divide-y divide-line/60 transition-all duration-200">
                     <ResourceGroup
                         label="Suggested crew"
                         icon={
@@ -61,11 +54,9 @@ export function AdvisoryResources({
                                     key={`${person.user_id}-${person.assignment_type}`}
                                     className={cn(
                                         'group relative flex items-center gap-2.5 rounded-lg border p-2 transition-all duration-150',
-                                        expired || stale
-                                            ? 'border-line bg-surface-subtle'
-                                            : isSelected
-                                              ? 'border-line-strong bg-surface shadow-2xs'
-                                              : 'border-line bg-surface-subtle/30 hover:border-line-strong hover:bg-surface',
+                                        isSelected
+                                            ? 'border-line-strong bg-surface shadow-2xs'
+                                            : 'border-line bg-surface-subtle/30 hover:border-line-strong hover:bg-surface',
                                     )}
                                 >
                                     {ready && canReview && (
@@ -87,8 +78,7 @@ export function AdvisoryResources({
                                     <div
                                         className={cn(
                                             'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-[11px] font-semibold text-ink transition-colors',
-                                            !(expired || stale) &&
-                                                'group-hover:border-line-strong group-hover:bg-surface',
+                                            'group-hover:border-line-strong group-hover:bg-surface',
                                         )}
                                         aria-hidden="true"
                                     >
@@ -96,8 +86,7 @@ export function AdvisoryResources({
                                             <User
                                                 className={cn(
                                                     'h-3.5 w-3.5 text-ink-soft transition-colors',
-                                                    !(expired || stale) &&
-                                                        'group-hover:text-ink',
+                                                    'group-hover:text-ink',
                                                 )}
                                             />
                                         )}
@@ -195,11 +184,9 @@ export function AdvisoryResources({
                                         key={`${asset.operational_asset_id}-${asset.assignment_type}`}
                                         className={cn(
                                             'group relative flex items-center gap-2.5 rounded-lg border p-2 transition-all duration-150',
-                                            expired || stale
-                                                ? 'border-line bg-surface-subtle'
-                                                : isSelected
-                                                  ? 'border-line-strong bg-surface shadow-2xs'
-                                                  : 'border-line bg-surface-subtle/30 hover:border-line-strong hover:bg-surface',
+                                            isSelected
+                                                ? 'border-line-strong bg-surface shadow-2xs'
+                                                : 'border-line bg-surface-subtle/30 hover:border-line-strong hover:bg-surface',
                                         )}
                                     >
                                         {ready && canReview && (
@@ -221,16 +208,14 @@ export function AdvisoryResources({
                                         <div
                                             className={cn(
                                                 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-subtle text-ink transition-colors',
-                                                !(expired || stale) &&
-                                                    'group-hover:border-line-strong',
+                                                'group-hover:border-line-strong',
                                             )}
                                             aria-hidden="true"
                                         >
                                             <IconComponent
                                                 className={cn(
                                                     'h-3.5 w-3.5 text-ink-soft transition-colors',
-                                                    !(expired || stale) &&
-                                                        'group-hover:text-ink',
+                                                    'group-hover:text-ink',
                                                 )}
                                             />
                                         </div>

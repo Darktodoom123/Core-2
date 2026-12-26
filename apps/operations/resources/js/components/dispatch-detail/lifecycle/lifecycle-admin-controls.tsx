@@ -18,6 +18,7 @@ export function LifecycleAdminControls({
         restoreForm,
         reopenErrors,
         archiveErrors,
+        restoreErrors,
         reopenError,
         archiveError,
         restoreError,
@@ -40,7 +41,7 @@ export function LifecycleAdminControls({
                 <details
                     ref={adminDetailsRef}
                     id="administrative-actions"
-                    className="overflow-hidden rounded-xl border border-line bg-surface"
+                    className="group overflow-hidden rounded-xl border border-line bg-surface"
                     aria-busy={
                         reopenForm.processing ||
                         archiveForm.processing ||
@@ -57,7 +58,12 @@ export function LifecycleAdminControls({
                                 Reopening, archive, and restore controls.
                             </span>
                         </span>
-                        <span className="text-sm text-ink-soft">Show</span>
+                        <span className="text-sm text-ink-soft group-open:hidden">
+                            Show
+                        </span>
+                        <span className="hidden text-sm text-ink-soft group-open:inline">
+                            Hide
+                        </span>
                     </summary>
                     <div className="space-y-4 px-4 py-4 sm:px-5">
                         {activeAction === 'reopen' ? (
@@ -103,6 +109,7 @@ export function LifecycleAdminControls({
                                     <textarea
                                         id="reopen-reason"
                                         rows={2}
+                                        maxLength={1000}
                                         className="focus-visible:border-border-focus mt-1 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                         value={reopenForm.data.reason}
                                         onChange={(e) =>
@@ -189,6 +196,7 @@ export function LifecycleAdminControls({
                                     <textarea
                                         id="archive-reason"
                                         rows={2}
+                                        maxLength={1000}
                                         className="mt-1 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-danger focus-visible:ring-1 focus-visible:ring-danger focus-visible:outline-hidden"
                                         value={archiveForm.data.reason}
                                         onChange={(e) =>
@@ -277,6 +285,7 @@ export function LifecycleAdminControls({
                                     <textarea
                                         id="restore-reason"
                                         rows={2}
+                                        maxLength={1000}
                                         className="focus-visible:border-border-focus mt-1 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                         value={restoreForm.data.reason}
                                         onChange={(e) =>
@@ -286,7 +295,28 @@ export function LifecycleAdminControls({
                                             )
                                         }
                                         placeholder="Reason for restoring this dispatch..."
+                                        aria-invalid={
+                                            restoreErrors.reason
+                                                ? 'true'
+                                                : undefined
+                                        }
+                                        aria-describedby={
+                                            restoreErrors.reason
+                                                ? 'restore-reason-error'
+                                                : undefined
+                                        }
                                     />
+                                    {restoreErrors.reason && (
+                                        <p
+                                            id="restore-reason-error"
+                                            className="mt-1 text-xs text-danger"
+                                            role="alert"
+                                            aria-live="assertive"
+                                            aria-atomic="true"
+                                        >
+                                            {restoreErrors.reason}
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex gap-2">
                                     <Button
@@ -316,6 +346,7 @@ export function LifecycleAdminControls({
                                     <Button
                                         type="button"
                                         variant="secondary"
+                                        data-admin-action="reopen"
                                         onClick={() =>
                                             dispatchAction({
                                                 type: 'OPEN',
@@ -331,6 +362,7 @@ export function LifecycleAdminControls({
                                         type="button"
                                         variant="quiet"
                                         className="text-ink-soft hover:text-danger"
+                                        data-admin-action="archive"
                                         onClick={() =>
                                             dispatchAction({
                                                 type: 'OPEN',
@@ -345,6 +377,7 @@ export function LifecycleAdminControls({
                                     <Button
                                         type="button"
                                         variant="secondary"
+                                        data-admin-action="restore"
                                         onClick={() =>
                                             dispatchAction({
                                                 type: 'OPEN',

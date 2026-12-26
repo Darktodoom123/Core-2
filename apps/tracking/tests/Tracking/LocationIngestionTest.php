@@ -1,11 +1,15 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tracking\Models\LatestLocation;
 use Tracking\Models\LocationSample;
 use Tracking\Models\TrackingCommandReceipt;
+use Tracking\Services\TelemetryIngestService;
 
 uses(RefreshDatabase::class);
 
@@ -620,4 +624,75 @@ it('computes idempotent payload_hash before retention-mutated remarks across the
     $replay->assertStatus(201);
 
     expect(LocationSample::query()->where('command_id', $commandId)->count())->toBe(1);
+});
+
+it('locks the batch users and the holders of its assets in one ordered query', function (): void {
+    LatestLocation::create([
+        'user_id' => 502,
+        'operational_asset_id' => 960,
+        'latitude' => 14.5,
+        'longitude' => 121.0,
+        'sharing_enabled' => true,
+        'captured_at' => CarbonImmutable::now()->subHour(),
+        'received_at' => CarbonImmutable::now()->subHour(),
+    ]);
+
+    DB::enableQueryLog();
+    $this->postJson('/internal/v1/locations', [
+        'command_id' => '00000000-0000-0000-0000-000000000960',
+        'user_id' => 501,
+        'operational_asset_id' => 960,
+        'latitude' => 14.6,
+        'longitude' => 121.1,
+        'captured_at' => CarbonImmutable::now()->toIso8601String(),
+    ])->assertStatus(201);
+
+    $reads = collect(DB::getQueryLog())->pluck('query')
+        ->filter(static fn (string $sql): bool => str_starts_with($sql, 'select') && str_contains($sql, 'from "latest_locations"'))
+        ->values();
+
+    expect($reads)->toHaveCount(1)
+        ->and($reads[0])->toContain('"user_id" in', '"operational_asset_id" in', 'order by "id" asc')
+        ->and(LatestLocation::where('user_id', 501)->firstOrFail()->operational_asset_id)->toBe(960)
+        ->and(LatestLocation::where('user_id', 502)->firstOrFail()->operational_asset_id)->toBeNull();
+});
+
+it('retries a batch that lost a race for a unique index', function (): void {
+    $thrown = false;
+    DB::listen(static function (QueryExecuted $query) use (&$thrown): void {
+        if (! $thrown && str_starts_with($query->sql, 'insert into "location_samples"')) {
+            $thrown = true;
+
+            throw new UniqueConstraintViolationException('sqlite', $query->sql, [], new Exception('duplicate command'));
+        }
+    });
+
+    app(TelemetryIngestService::class)->ingest([
+        'user_id' => 503,
+        'latitude' => 14.6,
+        'longitude' => 121.1,
+        'captured_at' => CarbonImmutable::now()->toIso8601String(),
+    ], '00000000-0000-0000-0000-000000000961');
+
+    expect($thrown)->toBeTrue()
+        ->and(LocationSample::count())->toBe(1);
+});
+
+it('does not retry an error that a second try cannot fix', function (): void {
+    $attempts = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$attempts): void {
+        if (str_starts_with($query->sql, 'insert into "location_samples"')) {
+            $attempts++;
+
+            throw new QueryException('sqlite', $query->sql, [], new Exception('no such column'));
+        }
+    });
+
+    expect(fn () => app(TelemetryIngestService::class)->ingest([
+        'user_id' => 504,
+        'latitude' => 14.6,
+        'longitude' => 121.1,
+        'captured_at' => CarbonImmutable::now()->toIso8601String(),
+    ]))->toThrow(QueryException::class)
+        ->and($attempts)->toBe(1);
 });

@@ -74,7 +74,7 @@ export function DirectDispatchRequestFields({
                     required
                 />
 
-                <fieldset id="direct-dispatch-priority">
+                <fieldset id="direct-dispatch-priority" tabIndex={-1}>
                     <legend className="text-[13px] font-semibold text-ink">
                         Priority
                     </legend>

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { focusableWithin } from '@/hooks/use-focus-trap';
+import { useOverlayLayer } from '@/hooks/use-overlay-stack';
 import {
+    formatTimeText,
     getSosStripOffset,
+    parsePickerValue,
     parseTimeString,
     toLocalISOString,
 } from './date-time-picker-helpers';
@@ -42,12 +47,10 @@ export function useDateTimePicker({
     }, []);
 
     // Initial parsing from `value`
-    const parsedDate = value
-        ? new Date(value.includes('T') ? value : value.replace(' ', 'T'))
-        : null;
-    const isValidDate = parsedDate && !isNaN(parsedDate.getTime());
+    const parsedDate = parsePickerValue(value);
+    const isValidDate = parsedDate !== null;
 
-    const currentDate = isValidDate ? parsedDate : new Date();
+    const currentDate = parsedDate ?? new Date();
 
     const [viewYear, setViewYear] = useState(currentDate.getFullYear());
     const [viewMonth, setViewMonth] = useState(currentDate.getMonth());
@@ -74,10 +77,8 @@ export function useDateTimePicker({
     // Synchronize internal state when `value` changes externally
     useEffect(() => {
         if (value) {
-            const d = new Date(
-                value.includes('T') ? value : value.replace(' ', 'T'),
-            );
-            if (!isNaN(d.getTime())) {
+            const d = parsePickerValue(value);
+            if (d) {
                 setSelectedDate(d);
                 setViewYear(d.getFullYear());
                 setViewMonth(d.getMonth());
@@ -87,9 +88,7 @@ export function useDateTimePicker({
                 setHours(h12);
                 setMinutes(m);
                 setAmPm(period);
-                setManualTimeInput(
-                    `${h12.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')} ${period}`,
-                );
+                setManualTimeInput(formatTimeText(h12, m, period));
             }
         } else {
             setSelectedDate(null);
@@ -188,6 +187,41 @@ export function useDateTimePicker({
         };
     }, [isOpen]);
 
+    // The popover is modal: it takes focus and is the top layer, so a dialog behind
+    // it does not pull Tab back.
+    useOverlayLayer(isOpen);
+
+    useEffect(() => {
+        if (isOpen) {
+            popoverRef.current?.focus({ preventScroll: true });
+        }
+    }, [isOpen]);
+
+    const closeAndRefocus = () => {
+        setIsOpen(false);
+        triggerRef.current?.focus();
+    };
+
+    const handlePopoverKeyDown = (
+        event: ReactKeyboardEvent<HTMLDivElement>,
+    ) => {
+        if (event.key !== 'Tab') {
+            return;
+        }
+
+        const items = focusableWithin(popoverRef.current);
+        const active = document.activeElement;
+        const leavingStart =
+            event.shiftKey &&
+            (active === items[0] || active === popoverRef.current);
+        const leavingEnd = !event.shiftKey && active === items.at(-1);
+
+        if (leavingStart || leavingEnd) {
+            event.preventDefault();
+            (leavingStart ? items.at(-1) : items[0])?.focus();
+        }
+    };
+
     // Close popover on Escape before parent dialogs/views receive it, and restore focus
     useEffect(() => {
         if (!isOpen) {
@@ -202,8 +236,7 @@ export function useDateTimePicker({
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            setIsOpen(false);
-            triggerRef.current?.focus();
+            closeAndRefocus();
         };
 
         document.addEventListener('keydown', handleEscape, true);
@@ -288,16 +321,14 @@ export function useDateTimePicker({
         if (period === 'PM') actualHour += 12;
         result.setHours(actualHour, m, 0, 0);
         setSelectedDate(result);
-        setManualTimeInput(
-            `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')} ${period}`,
-        );
+        setManualTimeInput(formatTimeText(h, m, period));
         onChange(toLocalISOString(result, includeTime));
     };
 
     const handleSelectDay = (gridDate: Date) => {
         commitValue(gridDate, hours, minutes, ampm);
         if (!includeTime) {
-            setIsOpen(false);
+            closeAndRefocus();
         }
     };
 
@@ -315,17 +346,28 @@ export function useDateTimePicker({
         commitValue(base, clampedHour, clampedMin, newAmPm);
     };
 
-    // Handle manual time input typing e.g. "14:30" or "2:30 pm"
-    const handleManualTimeInputChange = (rawText: string) => {
-        setManualTimeInput(rawText);
-        const parsed = parseTimeString(rawText);
-        if (parsed) {
-            setHours(parsed.hours);
-            setMinutes(parsed.minutes);
-            setAmPm(parsed.ampm);
-            const base = selectedDate || new Date();
-            commitValue(base, parsed.hours, parsed.minutes, parsed.ampm);
+    /**
+     * Applies typed time such as "14:30" or "2:30 pm" once typing is done. "2:30" is
+     * already a valid time on the way to "2:30 PM", so it cannot be applied per key.
+     */
+    const commitManualTime = () => {
+        const currentText = selectedDate
+            ? formatTimeText(hours, minutes, ampm)
+            : '';
+
+        if (manualTimeInput === currentText) {
+            return;
         }
+
+        const parsed = parseTimeString(manualTimeInput);
+
+        if (!parsed) {
+            setManualTimeInput(currentText);
+
+            return;
+        }
+
+        handleTimeChange(parsed.hours, parsed.minutes, parsed.ampm);
     };
 
     // Quick Presets for Date + Time
@@ -357,39 +399,16 @@ export function useDateTimePicker({
         setHours(h12);
         setMinutes(m);
         setAmPm(period);
-        setManualTimeInput(
-            `${h12.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')} ${period}`,
-        );
+        setManualTimeInput(formatTimeText(h12, m, period));
 
         onChange(toLocalISOString(target, includeTime));
-    };
-
-    // Quick Presets for Date-Only selection
-    const handleDatePreset = (
-        preset: 'today' | 'yesterday' | 'start-of-month' | '30-days-ago',
-    ) => {
-        const target = new Date();
-
-        if (preset === 'yesterday') {
-            target.setDate(target.getDate() - 1);
-        } else if (preset === 'start-of-month') {
-            target.setDate(1);
-        } else if (preset === '30-days-ago') {
-            target.setDate(target.getDate() - 30);
-        }
-
-        setViewYear(target.getFullYear());
-        setViewMonth(target.getMonth());
-        setSelectedDate(target);
-        onChange(toLocalISOString(target, false));
-        setIsOpen(false);
     };
 
     const handleClear = () => {
         setSelectedDate(null);
         setManualTimeInput('');
         onChange('');
-        setIsOpen(false);
+        closeAndRefocus();
     };
 
     const todayDate = new Date();
@@ -448,9 +467,10 @@ export function useDateTimePicker({
         commitValue,
         handleSelectDay,
         handleTimeChange,
-        handleManualTimeInputChange,
+        commitManualTime,
+        closeAndRefocus,
+        handlePopoverKeyDown,
         handlePreset,
-        handleDatePreset,
         handleClear,
         todayDate,
         isSameDay,

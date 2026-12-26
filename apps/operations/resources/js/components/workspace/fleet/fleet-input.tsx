@@ -1,4 +1,4 @@
-import React from 'react';
+import { useId } from 'react';
 import { cn } from '@/lib/utils';
 
 export interface FleetInputProps {
@@ -24,6 +24,8 @@ export function FleetInput({
     max,
     className,
 }: FleetInputProps) {
+    const errorId = useId();
+
     return (
         <label className={cn('block text-sm font-medium text-ink', className)}>
             {label}
@@ -35,6 +37,7 @@ export function FleetInput({
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 aria-invalid={error ? 'true' : undefined}
+                aria-describedby={error ? errorId : undefined}
                 className={cn(
                     'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm text-ink transition-colors placeholder:text-ink-soft/60 focus-visible:outline-hidden',
                     error
@@ -43,7 +46,11 @@ export function FleetInput({
                 )}
             />
             {error && (
-                <span role="alert" className="mt-1 block text-xs text-danger">
+                <span
+                    id={errorId}
+                    role="alert"
+                    className="mt-1 block text-xs text-danger"
+                >
                     {error}
                 </span>
             )}

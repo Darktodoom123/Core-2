@@ -520,3 +520,45 @@ it('exposes deep-linked page-2 assets via selectedAsset without exceeding per_pa
         ->and($trackingProps['assets_pagination']['current_page'])->toBe(2)
         ->and($trackingProps['assets_pagination']['total'])->toBe(52);
 });
+
+it('applies the search to report and archive totals reloaded from another section', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    foreach (['Needle', 'Other'] as $name) {
+        $attributes = [
+            'client' => "{$name} Client",
+            'title' => "{$name} Lift",
+            'site' => 'Site A',
+            'status' => DispatchStatus::Cancelled,
+            'priority' => DispatchPriority::Routine,
+            'created_by' => $manager->id,
+        ];
+        $job = DispatchJob::query()->create([...$attributes, 'reference' => "DSP-{$name}"]);
+        JobReport::query()->create([
+            'dispatch_job_id' => $job->id,
+            'author_id' => $manager->id,
+            'work_summary' => "{$name} summary",
+            'submitted_at' => now(),
+        ]);
+        DispatchJob::query()->create([...$attributes, 'reference' => "ARC-{$name}"])->delete();
+    }
+
+    $manifest = public_path('build/manifest.json');
+    $props = $this->actingAs($manager)
+        ->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => file_exists($manifest) ? hash_file('xxh128', $manifest) : '',
+            'X-Inertia-Partial-Component' => 'workspace',
+            'X-Inertia-Partial-Data' => 'jobReports,jobReports_total,jobReports_pagination,archivedJobs,archivedJobs_total',
+        ])
+        ->get('/operations?view=fleet&report_search=Needle&archive_search=Needle')
+        ->assertOk()
+        ->json('props');
+
+    expect($props['jobReports'])->toHaveCount(1)
+        ->and($props['jobReports_total'])->toBe(1)
+        ->and($props['jobReports_pagination']['total'])->toBe(1)
+        ->and($props['archivedJobs'])->toHaveCount(1)
+        ->and($props['archivedJobs_total'])->toBe(1);
+});

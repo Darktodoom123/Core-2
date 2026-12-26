@@ -49,11 +49,17 @@ export function useFuelSurface({
     const [exportOpen, setExportOpen] = useState(false);
     const [exportSession, setExportSession] = useState(0);
     const [exportNotice, setExportNotice] = useState<string | null>(null);
-    const [weeklySummary, setWeeklySummary] =
-        useState<WeeklyFuelSummaryData | null>(null);
+    const [loadedSummary, setLoadedSummary] = useState<{
+        source: string;
+        data: WeeklyFuelSummaryData;
+    } | null>(null);
+    // Never show one fuel source's figures under another source's filter.
+    const weeklySummary =
+        loadedSummary?.source === state.fuelSource ? loadedSummary.data : null;
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryError, setSummaryError] = useState<string | null>(null);
     const detailRef = useRef<HTMLDivElement>(null);
+    const openedRowRef = useRef<string | null>(null);
 
     // Shell header "Export fuel" button opens the fuel export modal (Penpot F31).
     useEffect(() => {
@@ -119,7 +125,10 @@ export function useFuelSurface({
                 };
 
                 if (!controller.signal.aborted && payload.data) {
-                    setWeeklySummary(payload.data);
+                    setLoadedSummary({
+                        source: state.fuelSource,
+                        data: payload.data,
+                    });
                 }
             } catch (error: unknown) {
                 if (!controller.signal.aborted) {
@@ -139,7 +148,8 @@ export function useFuelSurface({
         void load();
 
         return () => controller.abort();
-    }, [state.tab, state.fuelSource, canViewSummary]);
+        // An action such as a proxy refuel changes the totals, so it reloads them.
+    }, [state.tab, state.fuelSource, canViewSummary, actionRevision]);
 
     const counts = fuelCounts(stats, requests);
     const records = fuelRecords(requests);
@@ -205,6 +215,9 @@ export function useFuelSurface({
     };
 
     const select = (id: number) => {
+        // One request can have several log rows; remember which one was used.
+        const row = document.activeElement?.id ?? '';
+        openedRowRef.current = row.startsWith('fuel-') ? row : null;
         setServerErrors({});
         query.selectRequest(id);
         setMobileDetail(true);
@@ -218,13 +231,17 @@ export function useFuelSurface({
 
     // Return focus to the row that opened the detail.
     const focusSelectedRow = () => {
-        const rowId =
+        const openedRow = openedRowRef.current;
+        const defaultRow =
             state.tab === 'requests'
                 ? `fuel-row-${selected?.id}`
                 : `fuel-log-row-${selected?.logs?.[0]?.id}`;
 
         window.requestAnimationFrame(() =>
-            document.getElementById(rowId)?.focus(),
+            (
+                (openedRow && document.getElementById(openedRow)) ||
+                document.getElementById(defaultRow)
+            )?.focus(),
         );
     };
 
@@ -342,7 +359,6 @@ export function useFuelSurface({
         exportNotice,
         setExportNotice,
         weeklySummary,
-        setWeeklySummary,
         summaryLoading,
         setSummaryLoading,
         summaryError,

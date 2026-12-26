@@ -56,14 +56,9 @@ export function useDispatchAdvisoryCard({
             ? selectionState.assetIds
             : defaultAssetIds;
     const [clockNow, setClockNow] = useState(() => Date.now());
-    const [elapsedState, setElapsedState] = useState<{
-        key: string | null;
-        seconds: number;
-    }>({ key: currentRecKey, seconds: 0 });
-    const elapsedSeconds =
-        pending && elapsedState.key === currentRecKey
-            ? elapsedState.seconds
-            : 0;
+    // One wait covers the whole request: moving from queued to processing keeps counting.
+    const waitKey = rec ? `${rec.id}:${rec.context_hash}` : null;
+    const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
     const togglePersonnel = (userId: number) => {
         setSelectionState((prev) => {
@@ -114,17 +109,16 @@ export function useDispatchAdvisoryCard({
             return;
         }
 
-        const timer = window.setInterval(() => {
-            setElapsedState((prev) => ({
-                key: currentRecKey,
-                seconds: prev.key === currentRecKey ? prev.seconds + 1 : 1,
-            }));
-        }, 1000);
+        const timer = window.setInterval(
+            () => setElapsedSeconds((seconds) => seconds + 1),
+            1000,
+        );
 
         return () => {
             window.clearInterval(timer);
+            setElapsedSeconds(0);
         };
-    }, [currentRecKey, pending]);
+    }, [waitKey, pending]);
 
     useEffect(() => {
         if (!rec?.expires_at || rec.status === 'accepted') {
@@ -302,8 +296,6 @@ export function useDispatchAdvisoryCard({
         selectedAssetIds,
         clockNow,
         setClockNow,
-        elapsedState,
-        setElapsedState,
         elapsedSeconds,
         togglePersonnel,
         toggleAsset,

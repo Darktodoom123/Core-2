@@ -327,4 +327,68 @@ describe('DVIR once it is stored on the phone', () => {
             ).toBeTruthy();
         },
     );
+
+    it('names the only unit when assignments load after the screen opens', async () => {
+        const commandOutbox = outbox();
+        const view = await renderReady({
+            assetAssignments: [],
+            commandOutbox: commandOutbox as never,
+        });
+        await view.rerender(
+            <DvirScreen
+                assetAssignments={[twoUnits[0]] as never}
+                assetCode="CRN-501"
+                assetKind="crane"
+                commandOutbox={commandOutbox as never}
+                initialMode="pre_trip"
+                inspectorName="BJ Bello"
+            />,
+        );
+        await fireEvent.changeText(
+            view.getByTestId('input-engine-hours'),
+            '1855',
+        );
+        await fireEvent.press(view.getByTestId('dvir-attestation'));
+        await submit(view);
+
+        expect(commandOutbox.enqueueSubmitDvir).toHaveBeenCalledWith(
+            expect.objectContaining({ operational_asset_id: 501 }),
+        );
+    });
+
+    it('does not carry "Replacement requested" over to another unit', async () => {
+        const props = {
+            assetAssignments: twoUnits as never,
+            canRequestReplacement: true,
+            commandOutbox: outbox() as never,
+            onRequestReplacement: jest.fn(),
+        };
+        const view = await renderReady(
+            { ...props, selectedAssetId: 501 },
+            true,
+        );
+        await submit(view);
+        await fireEvent.press(
+            view.getByTestId('fallback-request-replacement-btn'),
+        );
+        await fireEvent.changeText(
+            view.getByTestId('replacement-request-note'),
+            'Hoist brake slipping',
+        );
+        await fireEvent.press(view.getByTestId('replacement-request-send'));
+        expect(view.getByTestId('replacement-requested-notice')).toBeTruthy();
+
+        await view.rerender(
+            <DvirScreen
+                {...props}
+                assetCode="CRN-501"
+                assetKind="crane"
+                initialMode="pre_trip"
+                inspectorName="BJ Bello"
+                selectedAssetId={502}
+            />,
+        );
+
+        expect(view.queryByTestId('replacement-requested-notice')).toBeNull();
+    });
 });

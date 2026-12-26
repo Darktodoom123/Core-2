@@ -233,6 +233,121 @@ describe('Emergency SOS, UX v2', () => {
         });
     });
 
+    it('sends the GPS fix that arrives while the button is held', async () => {
+        jest.useFakeTimers();
+        const onActivate = jest.fn().mockResolvedValue(undefined);
+        let locate: (value: unknown) => void = () => {};
+        const onGetLocation = jest.fn(
+            () =>
+                new Promise((resolve) => {
+                    locate = resolve;
+                }),
+        );
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="preparing"
+                isOnline
+                jobs={[job]}
+                onActivate={onActivate}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                onGetLocation={onGetLocation as never}
+                visible
+            />,
+        );
+
+        await act(async () => {
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
+        });
+        await act(async () => {
+            jest.advanceTimersByTime(1_000);
+        });
+        await act(async () => {
+            locate({
+                latitude: 14.6,
+                longitude: 121.0,
+                accuracyMetres: 8,
+                observedAt: '2026-12-26T00:00:00Z',
+            });
+        });
+        await act(async () => {
+            jest.advanceTimersByTime(1_200);
+        });
+
+        expect(onActivate).toHaveBeenCalledTimes(1);
+        expect(onActivate.mock.calls[0][0].location).toMatchObject({
+            latitude: 14.6,
+            longitude: 121.0,
+        });
+    });
+
+    it('starts the next alert without the last one\u2019s details', async () => {
+        const view = await render(sheet('preparing'));
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        await act(async () => {
+            fireEvent.press(
+                view.getByTestId('sos-category-critical_asset_malfunction'),
+            );
+        });
+        expect(view.getByText('Details added')).toBeTruthy();
+
+        await view.rerender(sheet('delivered'));
+        await view.rerender(sheet('preparing'));
+
+        expect(view.queryByText('Details added')).toBeNull();
+    });
+
+    it('keeps the typed details when an alert could not be saved', async () => {
+        const view = await render(sheet('preparing'));
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        await act(async () => {
+            fireEvent.press(
+                view.getByTestId('sos-category-critical_asset_malfunction'),
+            );
+        });
+
+        await view.rerender(sheet('sending'));
+        await view.rerender(sheet('preparing'));
+
+        expect(view.getByText('Details added')).toBeTruthy();
+    });
+
+    it('says so when cancelling a false alarm fails', async () => {
+        jest.useFakeTimers();
+        const props = {
+            actions: [],
+            isOnline: true,
+            jobs: [job],
+            onActivate: jest.fn().mockResolvedValue(undefined),
+            onCancelAlert: jest.fn().mockRejectedValue(new Error('disk full')),
+            onClassify: jest.fn().mockResolvedValue(undefined),
+            onClose: jest.fn(),
+            visible: true,
+        };
+        const view = await render(
+            <EmergencySosSheet {...props} deliveryState="preparing" />,
+        );
+        await act(async () => {
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
+        });
+        await act(async () => {
+            jest.advanceTimersByTime(2_200);
+        });
+        await view.rerender(
+            <EmergencySosSheet {...props} deliveryState="sending" />,
+        );
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-cancel-alert-btn'));
+        });
+
+        expect(view.getByText(/could not be cancelled/)).toBeTruthy();
+    });
+
     it('frame 13: a red band, what happens next, your alert and Call 911 pinned below', async () => {
         const view = await render(sheet('delivered'));
 

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { primePlace } from '@/services/reverse-geocoder';
 import type { PlaceViewModel } from '@/types/workspace';
 import type { LngLat } from '../geojson';
@@ -353,6 +353,10 @@ export function useSiteLocationPicker({
         }
     };
 
+    // Only the latest search may move the pin, and none may after the picker closes.
+    const searchRef = useRef<AbortController | null>(null);
+    useEffect(() => () => searchRef.current?.abort(), []);
+
     const handleCenterOnSite = async (queryText?: string) => {
         const domInput =
             typeof document !== 'undefined'
@@ -376,6 +380,9 @@ export function useSiteLocationPicker({
             return;
         }
 
+        searchRef.current?.abort();
+        const controller = new AbortController();
+        searchRef.current = controller;
         setError(null);
         setIsSearching(true);
 
@@ -384,6 +391,7 @@ export function useSiteLocationPicker({
                 `/operations/places/search?${new URLSearchParams({ q: query })}`,
                 {
                     credentials: 'same-origin',
+                    signal: controller.signal,
                     headers: {
                         Accept: 'application/json',
                         'X-Requested-With': 'XMLHttpRequest',
@@ -399,6 +407,10 @@ export function useSiteLocationPicker({
                         place?: PlaceViewModel;
                     };
                 };
+
+                if (controller.signal.aborted) {
+                    return;
+                }
 
                 if (json.data) {
                     const lat = Number(json.data.latitude.toFixed(7));
@@ -420,11 +432,17 @@ export function useSiteLocationPicker({
                 `Could not find coordinates for "${query}". You can click directly on the map or enter coordinates manually.`,
             );
         } catch {
+            if (controller.signal.aborted) {
+                return;
+            }
+
             setError(
                 'Geocoding request could not be completed. You can click directly on the map.',
             );
         } finally {
-            setIsSearching(false);
+            if (!controller.signal.aborted) {
+                setIsSearching(false);
+            }
         }
     };
 

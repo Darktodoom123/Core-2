@@ -126,6 +126,8 @@ final class DispatchV2TransactionEnvelope
         Closure $operation,
         Closure $replay,
     ): Model {
+        // The job may already have a handoff and attempts.
+        DispatchAggregateLock::beforeJob($jobId);
         $legacyJob = DispatchJob::query()->withTrashed()->lockForUpdate()->find($jobId);
         if (! $legacyJob instanceof DispatchJob) {
             throw $this->notFound();

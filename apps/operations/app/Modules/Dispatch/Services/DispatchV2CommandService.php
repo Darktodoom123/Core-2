@@ -173,7 +173,7 @@ final class DispatchV2CommandService
                 ]);
             }
 
-            $attemptNumber = ((int) $handoff->attempts()->lockForUpdate()->get()->max('attempt_number')) + 1;
+            $attemptNumber = ((int) $handoff->attempts()->orderBy('id')->lockForUpdate()->get()->max('attempt_number')) + 1;
 
             $attempt = DispatchExecutionAttempt::query()->create([
                 'handoff_id' => $handoff->id,
@@ -410,7 +410,7 @@ final class DispatchV2CommandService
                 }
 
                 $legacyJob = $lockedAttempt->legacy_dispatch_job_id !== null
-                    ? DispatchJob::query()->find($lockedAttempt->legacy_dispatch_job_id)
+                    ? DispatchJob::query()->lockForUpdate()->find($lockedAttempt->legacy_dispatch_job_id)
                     : null;
 
                 if ($legacyJob !== null && in_array($next, [DispatchAttemptStatus::EnRoute, DispatchAttemptStatus::Arrived, DispatchAttemptStatus::Working], true)) {
@@ -458,8 +458,8 @@ final class DispatchV2CommandService
                 $lockedAttempt->refresh();
 
                 if ($next === DispatchAttemptStatus::Completed && $legacyJob !== null) {
-                    $userIds = $legacyJob->personnelAssignments()->whereNull('active_until')->orderBy('id')->pluck('user_id')->all();
-                    $assetIds = $legacyJob->assetAssignments()->whereNull('active_until')->orderBy('id')->pluck('operational_asset_id')->all();
+                    $userIds = $legacyJob->personnelAssignments()->whereNull('active_until')->orderBy('id')->lockForUpdate()->pluck('user_id')->all();
+                    $assetIds = $legacyJob->assetAssignments()->whereNull('active_until')->orderBy('id')->lockForUpdate()->pluck('operational_asset_id')->all();
                     ($this->unitLinks ?? app(UnitLinkReleaser::class))->forDispatchJob(
                         $legacyJob->id,
                         UnitLinkReleaseReason::DispatchCompleted,
@@ -593,6 +593,7 @@ final class DispatchV2CommandService
                 $handoffAttempts = DispatchExecutionAttempt::query()
                     ->where('handoff_id', $handoff->id)
                     ->where('workspace_key', $lockedAttempt->workspace_key)
+                    ->orderBy('id')
                     ->lockForUpdate()
                     ->get();
                 $nextNumber = ((int) $handoffAttempts->max('attempt_number')) + 1;

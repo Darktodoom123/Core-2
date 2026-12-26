@@ -117,7 +117,12 @@ export function useDvirScreen({
         userSelectedAssetId ??
         (selectedAssetId !== undefined && selectedAssetId !== null
             ? selectedAssetId
-            : uncontrolledAssetId);
+            : uncontrolledAssetId) ??
+        // Assignments can load after the screen opens; the only unit is the
+        // one the form shows, so it is the one the inspection names.
+        (assetAssignments?.length === 1
+            ? assetAssignments[0].operational_asset_id
+            : null);
 
     const activeAssignment =
         assetAssignments?.find(
@@ -303,7 +308,15 @@ export function useDvirScreen({
         setSavedSyncState('on_phone');
         setSyncError(null);
         setDefectFallbackModalOpen(false);
+        setReplacementOpen(false);
+        setReplacementRequested(false);
     }, [currentTrackedAssetKey, setSyncError]);
+
+    const modeRef = useRef(mode);
+
+    useEffect(() => {
+        modeRef.current = mode;
+    }, [mode]);
 
     const modeBeforeHistoryRef = useRef<'pre_trip' | 'post_trip'>(
         initialMode === 'post_trip' ? 'post_trip' : 'pre_trip',
@@ -488,11 +501,16 @@ export function useDvirScreen({
 
     const reportSaveFailure = (error: unknown, isSameForm: boolean) => {
         if (isSameForm) {
-            setSyncError(
+            const message =
                 error instanceof DvirPhotoStorageError
                     ? error.message
-                    : NOT_SAVED_MESSAGE,
-            );
+                    : NOT_SAVED_MESSAGE;
+            setSyncError(message);
+
+            // History hides the footer that would say so.
+            if (modeRef.current === 'history') {
+                Alert.alert('Inspection not saved', message);
+            }
         } else {
             // The form is gone, so nothing on it could tell them.
             Alert.alert(

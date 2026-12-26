@@ -63,15 +63,9 @@ final class WorkspaceArchivedJobsQuery
         return $paginator;
     }
 
-    public function count(User $user): int
+    /** @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $filters */
+    public function count(User $user, array $filters = []): int
     {
-        if (
-            ! $user->can(PermissionName::ArchiveManage->value)
-            && ! $user->can(PermissionName::DispatchViewAll->value)
-        ) {
-            return 0;
-        }
-
-        return DispatchJob::onlyTrashed()->visibleTo($user)->count();
+        return $this->paginate($user, $filters)->total();
     }
 }

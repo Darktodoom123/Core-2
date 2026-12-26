@@ -42,8 +42,9 @@ export function MaintenanceReleaseModal({
                     <div className="flex w-full flex-col gap-3">
                         <p className="text-xs leading-5 text-ink-soft">
                             The unit becomes Available for dispatch. Without a
-                            passed post-repair inspection, only a manager
-                            override with a reason can release it.
+                            passed post-repair inspection, use “Release without
+                            post-repair inspection” in the unit’s More actions
+                            menu, which records your reason.
                         </p>
                         <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
                             <Button
@@ -135,6 +136,7 @@ export function MaintenanceReleaseModal({
                         )}
                         <FleetInput
                             label="Parts used (comma separated)"
+                            error={releaseForm.errors.parts}
                             value={releaseForm.data.parts}
                             onChange={(v) => releaseForm.setData('parts', v)}
                         />
@@ -196,6 +198,7 @@ export function MaintenanceReleaseModal({
                         </div>
                         <FleetInput
                             label="Remarks"
+                            error={releaseForm.errors.remarks}
                             value={releaseForm.data.remarks}
                             onChange={(v) => releaseForm.setData('remarks', v)}
                         />

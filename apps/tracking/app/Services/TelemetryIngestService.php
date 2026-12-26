@@ -3,14 +3,22 @@
 namespace Tracking\Services;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use Tracking\Models\LatestLocation;
 use Tracking\Models\LocationSample;
 use Tracking\Models\TrackingCommandReceipt;
 
 final class TelemetryIngestService
 {
+    use DetectsConcurrencyErrors;
+
+    private const MAX_ATTEMPTS = 4;
+
     public function __construct(
         private readonly TelemetryProjectionRows $rows,
     ) {}
@@ -143,31 +151,14 @@ final class TelemetryIngestService
             }
         }
 
-        // Batch-preload current asset holders so their user_ids participate in ascending lock order
         $uniqueAssetIds = array_keys($assetIds);
-        if ($uniqueAssetIds !== []) {
-            $assetHolderUserIds = LatestLocation::onWriteConnection()
-                ->whereIn('operational_asset_id', $uniqueAssetIds)
-                ->whereNotNull('user_id')
-                ->pluck('user_id');
-
-            foreach ($assetHolderUserIds as $holderId) {
-                if ((int) $holderId > 0) {
-                    $userIds[(int) $holderId] = true;
-                }
-            }
-        }
-
-        // Ascending sort of user IDs to avoid row-level lock deadlocks across concurrent batches
-        $sortedUserIds = array_keys($userIds);
-        sort($sortedUserIds, SORT_NUMERIC);
-
+        $uniqueUserIds = array_keys($userIds);
         $uniqueCommandIds = array_keys($commandIds);
         $dateFormat = (new LocationSample)->getDateFormat();
         $txNowFormatted = $now->format($dateFormat);
         $nowUnix = $now->getTimestamp();
 
-        $runTransaction = function () use ($normalizedSamples, $sortedUserIds, $uniqueAssetIds, $uniqueCommandIds, $dateFormat, $txNowFormatted, $nowUnix): array {
+        $runTransaction = function () use ($normalizedSamples, $uniqueUserIds, $uniqueAssetIds, $uniqueCommandIds, $dateFormat, $txNowFormatted, $nowUnix): array {
             /** @var array<int, array<string, mixed>> $latestByUser */
             $latestByUser = [];
             /** @var array<int, int> $assetHolderByAssetId Maps operational_asset_id => user_id */
@@ -175,12 +166,17 @@ final class TelemetryIngestService
             /** @var array<int, array<string, mixed>> $nullUserAssetHolders */
             $nullUserAssetHolders = [];
 
-            // Pessimistic row locking in ascending user ID order on the write connection
-            if ($sortedUserIds !== []) {
+            // Lock every projection this batch can touch (its users and the current holders of its
+            // assets) in one query and one order, so concurrent batches cannot deadlock. An asset
+            // claimed after this point trips the unique index and the batch is retried.
+            if ($uniqueUserIds !== [] || $uniqueAssetIds !== []) {
                 $lockedProjections = LatestLocation::onWriteConnection()
                     ->toBase()
-                    ->whereIn('user_id', $sortedUserIds)
-                    ->orderBy('user_id', 'asc')
+                    ->where(static function (Builder $query) use ($uniqueUserIds, $uniqueAssetIds): void {
+                        $query->whereIn('user_id', $uniqueUserIds)
+                            ->orWhereIn('operational_asset_id', $uniqueAssetIds);
+                    })
+                    ->orderBy('id', 'asc')
                     ->lockForUpdate()
                     ->get();
 
@@ -197,37 +193,6 @@ final class TelemetryIngestService
                 }
             }
 
-            // Guard against a concurrent worker claiming an asset between pre-lookup and tx lock
-            if ($uniqueAssetIds !== []) {
-                $missingAssetIds = array_values(array_diff(
-                    $uniqueAssetIds,
-                    array_keys($assetHolderByAssetId),
-                    array_keys($nullUserAssetHolders)
-                ));
-                if ($missingAssetIds !== []) {
-                    $concurrentHolders = LatestLocation::onWriteConnection()
-                        ->toBase()
-                        ->whereIn('operational_asset_id', $missingAssetIds)
-                        ->orderBy('id', 'asc')
-                        ->lockForUpdate()
-                        ->get();
-
-                    foreach ($concurrentHolders as $holder) {
-                        $state = $this->rows->hydrateProjectionState($holder);
-                        if ($state['user_id'] !== null) {
-                            if (! isset($latestByUser[$state['user_id']])) {
-                                $latestByUser[$state['user_id']] = $state;
-                            }
-                            if ($state['operational_asset_id'] !== null) {
-                                $assetHolderByAssetId[$state['operational_asset_id']] = $state['user_id'];
-                            }
-                        } elseif ($state['operational_asset_id'] !== null) {
-                            $nullUserAssetHolders[$state['operational_asset_id']] = $state;
-                        }
-                    }
-                }
-            }
-
             // Batch-preload existing command receipts for strict idempotency checks
             /** @var array<string, array{payload_hash: ?string, response_payload: array<string, mixed>|string|null, status_code: int, location_sample_id: ?int, user_id: ?int}> $receiptsByCommandId */
             $receiptsByCommandId = [];
@@ -235,6 +200,7 @@ final class TelemetryIngestService
                 $existingReceipts = TrackingCommandReceipt::onWriteConnection()
                     ->toBase()
                     ->whereIn('command_id', $uniqueCommandIds)
+                    ->orderBy('command_id')
                     ->lockForUpdate()
                     ->get(['command_id', 'payload_hash', 'response_payload', 'status_code', 'location_sample_id', 'user_id']);
 
@@ -702,16 +668,25 @@ final class TelemetryIngestService
             return array_values($resultsByIndex);
         };
 
-        for ($attempt = 0; $attempt < 3; $attempt++) {
+        for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction($runTransaction, 2);
+                return DB::transaction($runTransaction);
             } catch (QueryException $e) {
-                if ($attempt === 2) {
+                if ($attempt >= self::MAX_ATTEMPTS || ! $this->isRetryable($e)) {
                     throw $e;
                 }
+
+                Sleep::usleep(random_int(10_000, 30_000) * $attempt);
             }
         }
+    }
 
-        return DB::transaction($runTransaction, 2);
+    /**
+     * Only a clash with another worker can succeed on a second try: a deadlock, or a unique
+     * index hit because the other worker saved the same command, user or asset first.
+     */
+    private function isRetryable(QueryException $e): bool
+    {
+        return $e instanceof UniqueConstraintViolationException || $this->causedByConcurrencyError($e);
     }
 }

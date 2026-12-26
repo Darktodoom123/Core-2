@@ -96,6 +96,38 @@ describe('Assign', () => {
         );
     });
 
+    it('holds a new coverage plan request until the plans have loaded', () => {
+        const opened = vi.fn();
+        window.addEventListener('core2:coverage-open-create', opened);
+        const props = { users: [], assets: [], jobs: [], refreshing: false };
+
+        try {
+            const { rerender } = render(
+                <AssignWorkspace {...props} planning={null} />,
+            );
+            fireEvent(window, new CustomEvent('core2:assign-new-coverage'));
+            expect(opened).not.toHaveBeenCalled();
+
+            rerender(
+                <AssignWorkspace
+                    {...props}
+                    planning={
+                        {
+                            projects: [],
+                            total: 0,
+                            can_edit: true,
+                        } as unknown as ComponentProps<
+                            typeof AssignWorkspace
+                        >['planning']
+                    }
+                />,
+            );
+            expect(opened).toHaveBeenCalledOnce();
+        } finally {
+            window.removeEventListener('core2:coverage-open-create', opened);
+        }
+    });
+
     it('syncs active tab and operator_search when Inertia page URL updates', () => {
         currentPageUrl = '/?view=assign&operator_search=Rico';
         const { rerender } = render(

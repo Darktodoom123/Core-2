@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo } from 'react';
+import { useEffect, useCallback, useMemo, useRef } from 'react';
 import { ApiClientError, isLoginChallenge } from '../services/apiClient';
 import { WalletService } from '../services/walletService';
 import type { AuthProviderInputs } from './AuthContext.inputs';
@@ -20,13 +20,53 @@ export function useAuthActions({
     tokenRef,
     apiClient,
     clearError,
+    discardLocalSession,
     revokeStagedToken,
     stageAndRevokeToken,
     bootstrap,
 }: AuthProviderInputs & AuthSessionState) {
+    // The code step does not repeat the login it belongs to.
+    const loginRef = useRef('');
+
+    /** Gives back a token issued to an account this app does not serve. */
+    const rejectFieldRole = useCallback(
+        async (issuedToken: string) => {
+            let isRevoked = await stageAndRevokeToken(issuedToken);
+
+            if (!isRevoked) {
+                const stagedToken = await tokenStorage
+                    .getPendingRevocationToken()
+                    .catch(() => null);
+
+                if (stagedToken === issuedToken) {
+                    dispatch({
+                        type: 'UNAUTHENTICATED',
+                        hasPendingRevocation: true,
+                        error: 'Secure sign-out is pending. Reconnect and retry before signing in again.',
+                    });
+
+                    return;
+                }
+
+                // Storage would not keep the token for a retry, so this is the
+                // only chance to revoke it.
+                isRevoked = await revokeStagedToken(issuedToken);
+            }
+
+            if (isRevoked) {
+                dispatch({
+                    type: 'UNAUTHENTICATED',
+                    error: 'This account role cannot use the field mobile application.',
+                });
+            }
+        },
+        [dispatch, revokeStagedToken, stageAndRevokeToken, tokenStorage],
+    );
+
     const login = useCallback(
         async (username: string, password: string, deviceName?: string) => {
             dispatch({ type: 'UNAUTHENTICATED', error: null });
+            loginRef.current = username;
 
             try {
                 const pendingToken =
@@ -57,12 +97,7 @@ export function useAuthActions({
                 }
 
                 if (!isAuthorizedFieldRole(result.user.role)) {
-                    if (await stageAndRevokeToken(result.token)) {
-                        dispatch({
-                            type: 'SET_ERROR',
-                            error: 'This account role cannot use the field mobile application.',
-                        });
-                    }
+                    await rejectFieldRole(result.token);
 
                     return;
                 }
@@ -95,6 +130,7 @@ export function useAuthActions({
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
                         if (isSuspendedAccountError(err)) {
+                            await discardLocalSession(loginRef.current);
                             dispatch({
                                 type: 'SUSPENDED',
                                 error:
@@ -146,8 +182,9 @@ export function useAuthActions({
         },
         [
             apiClient,
+            discardLocalSession,
+            rejectFieldRole,
             revokeStagedToken,
-            stageAndRevokeToken,
             tokenStorage,
             dispatch,
             tokenRef,
@@ -176,14 +213,7 @@ export function useAuthActions({
                 );
 
                 if (!isAuthorizedFieldRole(result.user.role)) {
-                    if (await stageAndRevokeToken(result.token)) {
-                        dispatch({
-                            type: 'UNAUTHENTICATED',
-                            error: 'This account role cannot use the field mobile application.',
-                        });
-                    } else {
-                        dispatch({ type: 'CHALLENGE_CANCELLED' });
-                    }
+                    await rejectFieldRole(result.token);
 
                     return;
                 }
@@ -216,6 +246,7 @@ export function useAuthActions({
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
                         if (isSuspendedAccountError(err)) {
+                            await discardLocalSession(loginRef.current);
                             dispatch({
                                 type: 'SUSPENDED',
                                 error:
@@ -263,7 +294,8 @@ export function useAuthActions({
         [
             apiClient,
             challengeData,
-            stageAndRevokeToken,
+            discardLocalSession,
+            rejectFieldRole,
             tokenStorage,
             dispatch,
             tokenRef,
@@ -344,6 +376,12 @@ export function useAuthActions({
 
                 if (options?.forgetDevice && tokenStorage.getDeviceTrustToken) {
                     deviceTrustToken = await tokenStorage.getDeviceTrustToken();
+
+                    if (deviceTrustToken) {
+                        await tokenStorage.stageDeviceTrustForForget?.(
+                            deviceTrustToken,
+                        );
+                    }
 
                     if (tokenStorage.clearDeviceTrustToken) {
                         await tokenStorage.clearDeviceTrustToken();

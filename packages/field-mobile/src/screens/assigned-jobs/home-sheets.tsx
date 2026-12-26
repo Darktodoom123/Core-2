@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { DeclineReasonSheet } from '../../components/sheets/DeclineReasonSheet';
 import { DispatchIntakeSheet } from '../../components/sheets/DispatchIntakeSheet';
 import { NotificationsSheet } from '../../components/sheets/notifications-sheet';
@@ -73,6 +74,11 @@ export function HomeSheets({ state }: { state: AssignedJobsScreenState }) {
         effectiveAssetCode,
         handleHandoverClaimed,
     } = state;
+    // Stable, so a refresh mid-swipe keeps the sheet's gesture handler.
+    const closeNotifications = useCallback(
+        () => setNotificationsSheetOpen(false),
+        [setNotificationsSheetOpen],
+    );
 
     return (
         <>
@@ -123,7 +129,7 @@ export function HomeSheets({ state }: { state: AssignedJobsScreenState }) {
 
                     setNotificationsSheetOpen(false);
                 }}
-                onClose={() => setNotificationsSheetOpen(false)}
+                onClose={closeNotifications}
                 onDeclineJob={(jobId) => {
                     const targetJob = allJobs.find((j) => j.id === jobId);
 

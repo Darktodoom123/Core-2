@@ -56,7 +56,7 @@ function openerOutside(container: HTMLElement | null): HTMLElement | null {
     return priorFocus && !container.contains(priorFocus) ? priorFocus : null;
 }
 
-function focusableWithin(container: HTMLElement | null): HTMLElement[] {
+export function focusableWithin(container: HTMLElement | null): HTMLElement[] {
     return Array.from(
         container?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [],
     );

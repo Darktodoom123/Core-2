@@ -21,7 +21,7 @@ export function DetailPanelActions({
         moreContainerRef,
         moreTriggerRef,
         menuRef,
-        focusMenuItemAt,
+        toggleMenu,
         handleTriggerKeyDown,
         handleMenuKeyDown,
         defaultMoreItems,
@@ -118,19 +118,7 @@ export function DetailPanelActions({
                                         aria-haspopup="menu"
                                         aria-expanded={menuOpen}
                                         aria-label={moreButtonLabel}
-                                        onClick={() => {
-                                            setMenuOpen((prev) => {
-                                                const next = !prev;
-                                                if (next) {
-                                                    window.requestAnimationFrame?.(
-                                                        () =>
-                                                            focusMenuItemAt(0),
-                                                    );
-                                                }
-
-                                                return next;
-                                            });
-                                        }}
+                                        onClick={toggleMenu}
                                         onKeyDown={handleTriggerKeyDown}
                                     >
                                         <MoreHorizontal
@@ -143,6 +131,7 @@ export function DetailPanelActions({
                                         <div
                                             ref={menuRef}
                                             role="menu"
+                                            tabIndex={-1}
                                             aria-label={moreButtonLabel}
                                             onKeyDown={handleMenuKeyDown}
                                             className="elevation-3 absolute right-0 z-(--z-drawer) mt-1.5 min-w-52 rounded-lg border border-border-raised bg-surface py-1 text-sm text-ink"
@@ -222,21 +211,22 @@ export function DetailPanelActions({
                         (action) => action.locked && action.lockedReason,
                     )) && (
                     <div className="pt-1.5 pb-1 text-xs text-muted">
-                        {actionNote ??
-                            secondaryActions
-                                .filter(
-                                    (action) =>
-                                        action.locked && action.lockedReason,
-                                )
-                                .map((action) => (
-                                    <span
-                                        key={action.id}
-                                        id={`${primaryLockedReasonId}-${action.id}`}
-                                        className="block"
-                                    >
-                                        {action.lockedReason}
-                                    </span>
-                                ))}
+                        {actionNote}
+                        {/* With a note, the reasons stay for the buttons' aria-describedby. */}
+                        {secondaryActions
+                            .filter(
+                                (action) =>
+                                    action.locked && action.lockedReason,
+                            )
+                            .map((action) => (
+                                <span
+                                    key={action.id}
+                                    id={`${primaryLockedReasonId}-${action.id}`}
+                                    className={actionNote ? 'sr-only' : 'block'}
+                                >
+                                    {action.lockedReason}
+                                </span>
+                            ))}
                     </div>
                 )}
         </>

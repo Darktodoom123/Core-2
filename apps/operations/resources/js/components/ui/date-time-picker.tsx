@@ -34,7 +34,10 @@ export function DateTimePicker(props: DateTimePickerProps) {
         errorId,
         updatePosition,
         handleClear,
+        handlePopoverKeyDown,
     } = picker;
+    const fieldName = label?.replace(/\s*\((optional)\)/i, '').trim();
+    const canClear = Boolean(value) && !disabled;
 
     const popoverContent = (
         <AnimatePresence>
@@ -56,7 +59,9 @@ export function DateTimePicker(props: DateTimePickerProps) {
                     role="dialog"
                     aria-modal="true"
                     aria-label="Date and time picker"
-                    className="max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-line bg-surface p-3.5 shadow-2xl ring-1 ring-black/10 dark:ring-white/10"
+                    tabIndex={-1}
+                    onKeyDown={handlePopoverKeyDown}
+                    className="max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-line bg-surface p-3.5 shadow-2xl outline-hidden ring-1 ring-black/10 dark:ring-white/10"
                 >
                     <DateTimePickerPresets picker={picker} />
 
@@ -78,7 +83,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
                         htmlFor={id}
                         className="text-xs font-semibold text-ink-soft"
                     >
-                        {label.replace(/\s*\((optional)\)/i, '').trim()}
+                        {fieldName}
                         {required && (
                             <span className="ml-0.5 text-danger">*</span>
                         )}
@@ -123,30 +128,22 @@ export function DateTimePicker(props: DateTimePickerProps) {
                     >
                         {value ? formatDisplayValue(value, includeTime) : placeholder}
                     </span>
-                    <div className="flex items-center gap-1.5 text-ink-soft">
-                        {value && !disabled && (
-                            <span
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleClear();
-                                }}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                        e.stopPropagation();
-                                        handleClear();
-                                    }
-                                }}
-                                className="rounded p-0.5 hover:bg-surface-subtle hover:text-ink transition-colors"
-                                title="Clear date"
-                            >
-                                <X className="h-4 w-4" />
-                            </span>
-                        )}
-                        <CalendarIcon className="h-4 w-4 text-brand-strong" />
-                    </div>
+                    <CalendarIcon
+                        className={cn('h-4 w-4 shrink-0 text-brand-strong', canClear && 'ml-8')}
+                        aria-hidden="true"
+                    />
                 </button>
+                {canClear && (
+                    <button
+                        type="button"
+                        onClick={handleClear}
+                        aria-label="Clear date"
+                        title="Clear date"
+                        className="absolute right-9 inline-flex h-6 w-6 items-center justify-center rounded text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring"
+                    >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                )}
             </div>
 
             {error && (

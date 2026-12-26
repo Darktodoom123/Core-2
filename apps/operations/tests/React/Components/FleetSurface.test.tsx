@@ -3645,6 +3645,35 @@ describe('Operational asset profile', () => {
         );
     });
 
+    it('says when fleet counts cover one page only', () => {
+        mockPageUrl = '/?view=assets';
+        window.history.replaceState({}, '', mockPageUrl);
+
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'CRN-001', 'crane', 'available')]}
+                assetsTotal={75}
+                pagination={{
+                    current_page: 1,
+                    last_page: 2,
+                    per_page: 50,
+                    total: 75,
+                }}
+                locations={[]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(
+            screen.getByRole('button', {
+                name: /^Needs attention on this page/,
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'All (75)' }),
+        ).toBeInTheDocument();
+    });
+
     it('displays open_unit_link without active shift and submits non-destructive Force-release unit link modal', () => {
         vi.mocked(router.post).mockClear();
 

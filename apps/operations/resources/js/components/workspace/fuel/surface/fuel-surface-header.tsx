@@ -16,6 +16,7 @@ export function FuelSurfaceHeader({ surface }: { surface: FuelSurfaceState }) {
         loggedLitresTotal,
         globalAnomalyCount,
         isMultiPage,
+        filtered,
         awaitingReviewCount,
     } = surface;
 
@@ -56,7 +57,13 @@ export function FuelSurfaceHeader({ surface }: { surface: FuelSurfaceState }) {
                     <span className="font-semibold text-ink">
                         {loggedLitresTotal.toLocaleString()} L
                     </span>{' '}
-                    logged{isMultiPage ? ' (this page)' : ''} ·{' '}
+                    logged
+                    {isMultiPage
+                        ? ' (this page)'
+                        : filtered
+                          ? ' (this list)'
+                          : ''}{' '}
+                    ·{' '}
                     <span
                         className={cn(
                             'font-semibold',
@@ -72,7 +79,7 @@ export function FuelSurfaceHeader({ surface }: { surface: FuelSurfaceState }) {
                     <span className="font-semibold text-ink">
                         {awaitingReviewCount}
                     </span>{' '}
-                    awaiting review
+                    awaiting review{isMultiPage || filtered ? ' overall' : ''}
                 </p>
             )}
         </div>

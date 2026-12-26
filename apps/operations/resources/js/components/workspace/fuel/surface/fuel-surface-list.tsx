@@ -139,7 +139,11 @@ export function FuelSurfaceList({ surface }: { surface: FuelSurfaceState }) {
                 {list}
                 {rows > 0 && (
                     <ListPager
-                        noun={['request', 'requests']}
+                        noun={
+                            state.tab === 'requests'
+                                ? ['request', 'requests']
+                                : ['request with logs', 'requests with logs']
+                        }
                         label="Fuel request pages"
                         page={pagination}
                         shown={requests.length}

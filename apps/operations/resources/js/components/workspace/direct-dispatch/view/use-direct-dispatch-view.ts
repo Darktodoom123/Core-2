@@ -54,9 +54,16 @@ export function useDirectDispatchView({
             ),
     );
 
-    // Errors in the optional details open the disclosure so they are seen.
-    if (moreHasError && !moreOpen) {
-        setMoreOpen(true);
+    // New errors in the optional details open them so they are seen; after that
+    // the disclosure stays as the user leaves it.
+    const [hadMoreError, setHadMoreError] = useState(false);
+
+    if (moreHasError !== hadMoreError) {
+        setHadMoreError(moreHasError);
+
+        if (moreHasError) {
+            setMoreOpen(true);
+        }
     }
 
     const resourceTotals = resourceRequirementTotals(

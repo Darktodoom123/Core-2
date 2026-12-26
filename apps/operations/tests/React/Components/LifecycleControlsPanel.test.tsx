@@ -16,6 +16,7 @@ const inertiaMocks = vi.hoisted(() => ({
     transform: vi.fn(),
     routerPost: vi.fn(),
     reload: vi.fn(),
+    serverErrors: {} as Record<string, string>,
 }));
 
 vi.mock('@inertiajs/react', () => ({
@@ -29,7 +30,7 @@ vi.mock('@inertiajs/react', () => ({
 
         return {
             data,
-            errors,
+            errors: { ...errors, ...inertiaMocks.serverErrors },
             processing: false,
             setData: (keyOrFn: unknown, val?: unknown) => {
                 if (typeof keyOrFn === 'function') {
@@ -418,8 +419,68 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
         );
 
         expect(details).toHaveAttribute('open');
+        expect(screen.getByLabelText(/Reopen reason/i)).toBeInTheDocument();
+    });
+
+    it('moves focus into the opened reason form and back to its button', () => {
+        render(
+            <LifecycleControlsPanel
+                job={makeJob()}
+                capabilities={makeCapabilities({ archive: true })}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /^Archive/ }));
+        const reason = document.querySelector('#archive-reason');
+        expect(reason).toHaveFocus();
+        expect(reason).toHaveAttribute('maxlength', '1000');
+
+        fireEvent.click(
+            within(reason!.closest('form')!).getByRole('button', {
+                name: 'Dismiss',
+            }),
+        );
         expect(
-            screen.getByLabelText(/Reopen reason/i),
-        ).toBeInTheDocument();
+            document.querySelector('[data-admin-action="archive"]'),
+        ).toHaveFocus();
+    });
+
+    it('shows why the server refused a restore', () => {
+        inertiaMocks.serverErrors = { reason: 'Give a longer reason.' };
+
+        try {
+            render(
+                <LifecycleControlsPanel
+                    job={makeJob()}
+                    capabilities={makeCapabilities({ restore: true })}
+                />,
+            );
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Restore archived job' }),
+            );
+
+            const reason = document.querySelector('#restore-reason');
+            expect(reason).toHaveAttribute('aria-invalid', 'true');
+            expect(reason).toHaveAccessibleDescription('Give a longer reason.');
+        } finally {
+            inertiaMocks.serverErrors = {};
+        }
+    });
+
+    it('reports a reopen request once it is handled', () => {
+        const onReopenRequestHandled = vi.fn();
+        render(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'cancelled', label: 'Cancelled' },
+                })}
+                capabilities={makeCapabilities({ cancel: false, reopen: true })}
+                reopenRequestKey={1}
+                onReopenRequestHandled={onReopenRequestHandled}
+            />,
+        );
+
+        expect(screen.getByLabelText(/Reopen reason/i)).toBeInTheDocument();
+        expect(onReopenRequestHandled).toHaveBeenCalledOnce();
     });
 });

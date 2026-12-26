@@ -85,6 +85,17 @@ export function useFleetSurfaceFilters({
             setViewMode(nextView);
         }
 
+        if (
+            synced.freeFrom !== appliedFreeFrom ||
+            synced.freeUntil !== appliedFreeUntil
+        ) {
+            setAppliedFreeFrom(synced.freeFrom);
+            setFreeFromDraft(toLocalDateTimeInput(synced.freeFrom));
+            setAppliedFreeUntil(synced.freeUntil);
+            setFreeUntilDraft(toLocalDateTimeInput(synced.freeUntil));
+            setWindowOpen(Boolean(synced.freeFrom && synced.freeUntil));
+        }
+
         if (!isServerPaginated) {
             if (synced.search !== localSearchQuery) {
                 setLocalSearchQuery(synced.search);
@@ -92,20 +103,6 @@ export function useFleetSurfaceFilters({
 
             if (synced.category !== localCategoryFilter) {
                 setLocalCategoryFilter(synced.category);
-            }
-
-            if (synced.freeFrom !== appliedFreeFrom) {
-                setAppliedFreeFrom(synced.freeFrom);
-                setFreeFromDraft(toLocalDateTimeInput(synced.freeFrom));
-            }
-
-            if (synced.freeUntil !== appliedFreeUntil) {
-                setAppliedFreeUntil(synced.freeUntil);
-                setFreeUntilDraft(toLocalDateTimeInput(synced.freeUntil));
-            }
-
-            if (Boolean(synced.freeFrom && synced.freeUntil) !== windowOpen) {
-                setWindowOpen(Boolean(synced.freeFrom && synced.freeUntil));
             }
 
             const nextScope: 'all' | 'fleet' | 'equipment' =

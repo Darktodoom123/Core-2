@@ -37,4 +37,5 @@ export interface LifecycleControlsPanelProps {
     capabilities: DispatchDetailPageProps['capabilities'];
     /** Increment to open the Reopen as Draft form from an external button (e.g. cancelled header banner). */
     reopenRequestKey?: number;
+    onReopenRequestHandled?: () => void;
 }

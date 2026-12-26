@@ -3,8 +3,15 @@ import { FuelButton } from '../fuel-controls';
 import type { FuelLogFormState } from './use-fuel-log-form';
 
 export function FuelLogSaveActions({ state }: { state: FuelLogFormState }) {
-    const { busy, isOnline, outboxReady, onCancel, theme, locked, save } =
-        state;
+    const {
+        busy,
+        isOnline,
+        outboxReady,
+        onCancel,
+        theme,
+        receiptLocked: locked,
+        save,
+    } = state;
 
     return (
         <View style={{ gap: 10 }}>

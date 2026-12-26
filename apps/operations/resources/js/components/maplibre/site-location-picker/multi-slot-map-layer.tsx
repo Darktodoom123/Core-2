@@ -136,6 +136,8 @@ export function MultiSlotMapLayer({
         }
 
         return () => {
+            map.off('styledata', updateLayers);
+
             if (map.getLayer(lineLayerId)) {
                 map.removeLayer(lineLayerId);
             }

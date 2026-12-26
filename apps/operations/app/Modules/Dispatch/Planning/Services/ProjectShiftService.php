@@ -16,6 +16,7 @@ use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
+use App\Modules\Dispatch\Services\DispatchAggregateLock;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Data\AssetUsageRequest;
@@ -118,6 +119,15 @@ final class ProjectShiftService
     /** @param array<string, mixed> $data */
     public function roster(User $actor, ProjectPlan $plan, int $shiftId, array $data): void
     {
+        DB::transaction(function () use ($actor, $plan, $shiftId, $data): void {
+            $this->lockShiftAggregate($plan, $shiftId);
+            $this->changeRoster($actor, $plan, $shiftId, $data);
+        });
+    }
+
+    /** @param array<string, mixed> $data */
+    private function changeRoster(User $actor, ProjectPlan $plan, int $shiftId, array $data): void
+    {
         $this->plans->change($actor, $plan, (int) $data['version'], 'project_plan.coverage_changed', function (ProjectPlan $locked) use ($actor, $shiftId, $data) {
             $shift = $this->lockedShift($locked, $shiftId, (int) $data['shift_version']);
             if (! $locked->statusEnum()->isApproved()) {
@@ -148,7 +158,8 @@ final class ProjectShiftService
         abort_unless(PlanningAccess::confirm($actor), 403);
 
         DB::transaction(function () use ($actor, $plan, $shiftId, $data): void {
-            // Global lock order: ProjectPlan -> ProjectShift -> DispatchJob -> Dispatch*Assignments -> OperationalAsset (asc ID).
+            $this->lockShiftAggregate($plan, $shiftId);
+            // Global lock order: DispatchHandoff -> DispatchExecutionAttempt -> ProjectPlan -> ProjectShift -> DispatchJob -> Dispatch*Assignments -> OperationalAsset (asc ID).
             $lockedPlan = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
             $this->plans->assertVersion($lockedPlan, (int) $data['version']);
 
@@ -278,6 +289,19 @@ final class ProjectShiftService
             );
             $this->audit->handle($actor, $lockedPlan, 'project_plan.coverage_changed', $beforePlan, $lockedPlan->fresh()->toArray(), $reason);
         });
+    }
+
+    /** Takes the execution locks before the plan; a shift's job never changes. */
+    private function lockShiftAggregate(ProjectPlan $plan, int $shiftId): void
+    {
+        $jobId = ProjectShift::query()
+            ->whereHas('phase', fn ($q) => $q->where('project_plan_id', $plan->id))
+            ->whereKey($shiftId)
+            ->value('dispatch_job_id');
+
+        if ($jobId !== null) {
+            DispatchAggregateLock::beforeJob((int) $jobId);
+        }
     }
 
     private function lockedShift(ProjectPlan $plan, int $id, int $version): ProjectShift

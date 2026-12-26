@@ -36,6 +36,7 @@ export function FuelLogNoReceiptSheet({ state }: { state: FuelLogFormState }) {
                         setErrors((current) => ({
                             ...current,
                             receipt: undefined,
+                            note: undefined,
                         }));
                         setReasonSheet(false);
                     }}
@@ -49,6 +50,10 @@ export function FuelLogNoReceiptSheet({ state }: { state: FuelLogFormState }) {
                         markDirty();
                         setNoReceiptReason(null);
                         setNoReceiptNote('');
+                        setErrors((current) => ({
+                            ...current,
+                            note: undefined,
+                        }));
                         setReasonSheet(false);
                     }}
                 />

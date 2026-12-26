@@ -68,6 +68,10 @@ export function useDetailPanel({
     );
     const [menuOpen, setMenuOpen] = useState(false);
 
+    if (!open && menuOpen) {
+        setMenuOpen(false);
+    }
+
     const titleId = useId();
     const tablistId = useId();
     const primaryLockedReasonId = useId();
@@ -85,6 +89,9 @@ export function useDetailPanel({
             ) ?? [],
         );
         if (items.length === 0) {
+            // Every item is locked: keep focus in the menu so Escape closes it.
+            menuRef.current?.focus({ preventScroll: true });
+
             return;
         }
         const bounded = ((index % items.length) + items.length) % items.length;
@@ -154,7 +161,27 @@ export function useDetailPanel({
         }
     };
 
+    const toggleMenu = () => {
+        focusFirstOnMenuOpenRef.current = !menuOpen;
+        setMenuOpen(!menuOpen);
+    };
+
     const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setMenuOpen(false);
+            moreTriggerRef.current?.focus({ preventScroll: true });
+
+            return;
+        }
+
+        if (event.key === 'Tab') {
+            setMenuOpen(false);
+
+            return;
+        }
+
         const items = Array.from(
             menuRef.current?.querySelectorAll<HTMLButtonElement>(
                 '[role="menuitem"]:not([disabled])',
@@ -181,13 +208,6 @@ export function useDetailPanel({
         } else if (event.key === 'End') {
             event.preventDefault();
             focusMenuItemAt(items.length - 1);
-        } else if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            setMenuOpen(false);
-            moreTriggerRef.current?.focus({ preventScroll: true });
-        } else if (event.key === 'Tab') {
-            setMenuOpen(false);
         }
     };
 
@@ -303,6 +323,7 @@ export function useDetailPanel({
         selectedTab,
         handleAttemptClose,
         handleTriggerKeyDown,
+        toggleMenu,
         handleMenuKeyDown,
         selectTab,
         handleTabKeyDown,
