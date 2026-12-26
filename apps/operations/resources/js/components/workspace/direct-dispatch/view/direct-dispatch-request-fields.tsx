@@ -93,7 +93,7 @@ export function DirectDispatchRequestFields({
                                     className={cn(
                                         'inline-flex min-h-11 w-[104px] items-center gap-1 rounded-lg border px-3 text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                         active
-                                            ? 'border-ink bg-ink text-white'
+                                            ? 'border-ink bg-ink text-surface'
                                             : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
                                     )}
                                 >

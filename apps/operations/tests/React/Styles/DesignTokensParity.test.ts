@@ -203,4 +203,24 @@ describe('Design tokens, dark mode, fonts, and motion parity', () => {
             /^['"]Instrument Sans['"],\s*['"]Instrument Sans fallback['"]/,
         );
     });
+
+    it('never puts fixed white text on bg-ink, which turns near-white in dark mode', () => {
+        const sourceRoot = path.join(OPERATIONS_ROOT, 'resources/js');
+        const offenders = fs
+            .readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })
+            .filter((file) => /\.tsx?$/.test(file))
+            .flatMap((file) =>
+                fs
+                    .readFileSync(path.join(sourceRoot, file), 'utf8')
+                    .split('\n')
+                    .flatMap((line, index) =>
+                        /(?<![\w:-])bg-ink(?![\w/-])/.test(line) &&
+                        /(?<![\w:-])text-white(?![\w/-])/.test(line)
+                            ? [`${file}:${index + 1}`]
+                            : [],
+                    ),
+            );
+
+        expect(offenders).toEqual([]);
+    });
 });

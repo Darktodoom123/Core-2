@@ -107,7 +107,7 @@ export function FuelRequestProgress({
                                         : index === current
                                           ? status === 'logged'
                                               ? 'border-success-strong bg-success-strong text-white'
-                                              : 'border-ink bg-ink text-white'
+                                              : 'border-ink bg-ink text-surface'
                                           : completed
                                             ? 'border-success-strong bg-surface text-success-strong'
                                             : 'border-line-strong text-ink-soft',

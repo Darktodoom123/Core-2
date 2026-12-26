@@ -229,7 +229,7 @@ export function LifecycleCancelControls({
                                         className={cn(
                                             'inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                             active
-                                                ? 'border-ink bg-ink text-white'
+                                                ? 'border-ink bg-ink text-surface'
                                                 : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
                                         )}
                                     >
