@@ -10,7 +10,8 @@ use App\Shared\Assets\Services\UnitLinkReleaser;
 
 /**
  * Ends the legacy job's open personnel and asset assignments, releases its unit links
- * and cancels pending handovers, for DispatchV2CommandService.
+ * and cancels pending handovers, for DispatchV2CommandService. Call it inside the
+ * command's transaction, because it takes row locks.
  */
 final class DispatchV2LegacyResourceRelease
 {

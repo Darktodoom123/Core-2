@@ -14,7 +14,9 @@ use Illuminate\Support\Carbon;
 
 /**
  * Writes dispatch plan versions for DispatchV2CommandService: creates and supersedes
- * plans, syncs requirement slots, and builds the canonical snapshot and content hash.
+ * plans, syncs requirement slots, and provides the snapshot, hashing and
+ * canonicalization helpers. Call the writes inside the command's transaction, because
+ * supersedePlan() takes row locks.
  */
 final class DispatchV2PlanWriter
 {
