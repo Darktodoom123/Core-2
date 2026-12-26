@@ -1,13 +1,18 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert } from 'react-native';
 import type { PhotoAttachment } from '../../components/attachments/PhotoAttachmentPicker';
 import { findDefects } from '../../components/inspection';
 import type {
     WalkaroundAngle,
     WalkaroundPhotosMap,
 } from '../../components/inspection';
-import { durableAttachmentStorage } from '../../services/durableAttachmentStorage';
+import { isActionableCommandState } from '../../services/outbox/outboxShared';
 import { useTheme, useThemedStyles } from '../../theme';
+import type {
+    DvirInspectionRecord,
+    OutboxCommandState,
+} from '../../types/index';
 import {
     getEquipmentPresentation,
     resolveDesignatedEquipmentType,
@@ -15,6 +20,7 @@ import {
 import type { DesignatedEquipmentType } from '../../utils/equipmentClassification';
 import { mapApiRecordToHistory } from './dvir-history-mapper';
 import { dvirMissingItems } from './dvir-missing';
+import { DvirPhotoStorageError, storeDvirPhotos } from './dvir-photo-storage';
 import { checkReadings } from './dvir-readings';
 import {
     buildDvirChecks,
@@ -32,6 +38,19 @@ import {
     unansweredPostTripChecks,
 } from './post-trip-checks';
 import { useDvirHistory } from './use-dvir-history';
+
+/** Where a stored inspection stands; an outbox command moves through these. */
+type DvirSyncState = NonNullable<DvirInspectionRecord['syncState']>;
+
+const syncStateOf = (state: OutboxCommandState): DvirSyncState =>
+    state === 'completed'
+        ? 'server'
+        : isActionableCommandState(state)
+          ? 'rejected'
+          : 'on_phone';
+
+const NOT_SAVED_MESSAGE =
+    'This inspection was not saved or sent. What you entered is still here: submit again. If it keeps failing, call dispatch.';
 
 export function useDvirScreen({
     actorId = '1',
@@ -164,9 +183,38 @@ export function useDvirScreen({
     const [engineHours, setEngineHours] = useState('');
     const [remarks, setRemarks] = useState('');
     const readings = checkReadings(engineHours, odometerKm, lastEngineHours);
-    const [isSaved, setIsSaved] = useState(false);
-    // True once the server has the inspection just saved (frame 86).
-    const [isSent, setIsSent] = useState(false);
+    const [isSaved, setIsSavedState] = useState(false);
+    // Every edit clears isSaved, so this also counts edits: one made while an
+    // inspection is being stored is not part of what was stored.
+    const editCountRef = useRef(0);
+    const setIsSaved: React.Dispatch<React.SetStateAction<boolean>> = (
+        action,
+    ) => {
+        editCountRef.current += 1;
+        setIsSavedState(action);
+    };
+    const [isSaving, setIsSaving] = useState(false);
+    const savingRef = useRef(false);
+    const mountedRef = useRef(true);
+    // The inspection the footer describes; a late answer about an earlier one
+    // must not change it.
+    const latestRecordRef = useRef<DvirInspectionRecord | null>(null);
+    // Where the inspection just saved stands (frame 86).
+    const [savedSyncState, setSavedSyncState] =
+        useState<DvirSyncState>('on_phone');
+    const isSent = savedSyncState === 'server';
+    const isRejected = savedSyncState === 'rejected';
+    // Inspections stored from this screen, by outbox command.
+    const storedRecordsRef = useRef(new Map<string, DvirInspectionRecord>());
+
+    useEffect(() => {
+        mountedRef.current = true;
+
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
     const {
         history,
         historyStatus,
@@ -193,8 +241,47 @@ export function useDvirScreen({
         : localAssetCode;
 
     const isFirstAssetRenderRef = useRef(true);
+    const assetKeyRef = useRef(currentTrackedAssetKey);
+
+    // Any sync can deliver or refuse an inspection, not only the one started
+    // here, so its state follows the outbox for as long as the screen is open.
+    useEffect(
+        () =>
+            commandOutbox?.subscribe((commands) => {
+                for (const command of commands) {
+                    const record = storedRecordsRef.current.get(command.id);
+
+                    if (!record) {
+                        continue;
+                    }
+
+                    const syncState = syncStateOf(command.state);
+
+                    if (latestRecordRef.current === record) {
+                        setSavedSyncState(syncState);
+                    }
+
+                    setHistory((prev) =>
+                        prev.some(
+                            (item) =>
+                                item.id === record.id &&
+                                item.syncState !== syncState,
+                        )
+                            ? prev.map((item) =>
+                                  item.id === record.id
+                                      ? { ...item, syncState }
+                                      : item,
+                              )
+                            : prev,
+                    );
+                }
+            }),
+        [commandOutbox, setHistory],
+    );
 
     useEffect(() => {
+        assetKeyRef.current = currentTrackedAssetKey;
+
         if (isFirstAssetRenderRef.current) {
             isFirstAssetRenderRef.current = false;
 
@@ -211,10 +298,12 @@ export function useDvirScreen({
         setAttested(false);
         setChosenUnitType(null);
         setPostTripAnswers({});
-        setIsSaved(false);
-        setIsSent(false);
+        editCountRef.current += 1;
+        setIsSavedState(false);
+        setSavedSyncState('on_phone');
+        setSyncError(null);
         setDefectFallbackModalOpen(false);
-    }, [currentTrackedAssetKey]);
+    }, [currentTrackedAssetKey, setSyncError]);
 
     const modeBeforeHistoryRef = useRef<'pre_trip' | 'post_trip'>(
         initialMode === 'post_trip' ? 'post_trip' : 'pre_trip',
@@ -325,7 +414,7 @@ export function useDvirScreen({
         setIsSaved(false);
     };
 
-    const handleCompleteDvir = () => {
+    const buildInspection = () => {
         // Construct checks list with tailored default items for equipment + selected defects
         const checksList = buildDvirChecks({
             declaredUnsafe: safetyStatus === 'unsafe',
@@ -363,142 +452,133 @@ export function useDvirScreen({
             selectedDefects,
         });
 
-        setHistory((prev) => [record, ...prev]);
-        setIsSaved(true);
-        setIsSent(false);
-        onSaveInspectionRecord?.(record);
+        return { photosPayload, record };
+    };
 
-        const isPreTripLockout = mode === 'pre_trip' && isUnsafe;
-        const isLockoutDefect =
-            isUnsafe && (mode === 'pre_trip' || mode === 'post_trip');
+    type Inspection = ReturnType<typeof buildInspection>;
 
-        if (isLockoutDefect) {
-            onDefectLockout?.(localAssetCode, record);
+    /** Stores the inspection where it survives a restart, or throws. */
+    const storeInspection = async ({ photosPayload, record }: Inspection) => {
+        const payload = buildDvirSubmitPayload({
+            attested,
+            currentAssetName,
+            dispatchJobId,
+            inspectorName,
+            localAssetCode,
+            operationalAssetId: activeSelectedAssetId,
+            photosPayload: await storeDvirPhotos(photosPayload, actorId),
+            record,
+        });
 
-            if (isPreTripLockout) {
-                setDefectFallbackModalOpen(true);
-            }
-        } else if (mode === 'pre_trip') {
-            onPreTripPending?.();
+        if (commandOutbox) {
+            const command = await commandOutbox.enqueueSubmitDvir(payload);
+
+            return { commandId: command.id, serverRecord: null };
         }
 
-        const persistAndSubmit = async () => {
-            let photosToSubmit = photosPayload;
-
-            if (photosPayload.length > 0) {
-                const persisted: typeof photosPayload = [];
-
-                for (const photo of photosPayload) {
-                    try {
-                        const stored =
-                            await durableAttachmentStorage.saveAttachmentDurably(
-                                {
-                                    uri: photo.uri,
-                                    base64: photo.base64,
-                                    fileName: photo.file_name,
-                                },
-                                actorId,
-                            );
-                        persisted.push({
-                            ...photo,
-                            uri: stored.uri,
-                            file_name: stored.fileName,
-                            file_size: stored.fileSize ?? photo.file_size,
-                        });
-                    } catch (err) {
-                        if (photo.base64) {
-                            persisted.push(photo);
-                        } else {
-                            setSyncError(
-                                err instanceof Error
-                                    ? err.message
-                                    : 'Could not save DVIR photo on this device.',
-                            );
-
-                            return;
-                        }
-                    }
-                }
-
-                photosToSubmit = persisted;
-            }
-
-            const dvirPayload = buildDvirSubmitPayload({
-                attested,
-                currentAssetName,
-                dispatchJobId,
-                inspectorName,
-                localAssetCode,
-                operationalAssetId: activeSelectedAssetId,
-                photosPayload: photosToSubmit,
-                record,
-            });
-
-            if (commandOutbox) {
-                try {
-                    const command =
-                        await commandOutbox.enqueueSubmitDvir(dvirPayload);
-                    setSyncError(null);
-
-                    if (apiClient) {
-                        try {
-                            await commandOutbox.processQueue(apiClient);
-
-                            if (
-                                commandOutbox.getCommand(command.id)?.state ===
-                                'completed'
-                            ) {
-                                setIsSent(true);
-                                setHistory((prev) =>
-                                    prev.map((item) =>
-                                        item === record
-                                            ? { ...item, syncState: 'server' }
-                                            : item,
-                                    ),
-                                );
-                            }
-
-                            if (
-                                mode === 'pre_trip' &&
-                                !isPreTripLockout &&
-                                commandOutbox.getCommand(command.id)?.state ===
-                                    'completed'
-                            ) {
-                                onPreTripPassed?.(localAssetCode, record);
-                            }
-                        } catch {
-                            // Safely retained in offline outbox
-                        }
-                    }
-                } catch {
-                    setSyncError(
-                        'DVIR saved on device only — will not appear in server history.',
-                    );
-                }
-            } else if (apiClient) {
-                try {
-                    const responseRecord =
-                        await apiClient.createDvirInspection(dvirPayload);
-                    const mapped = mapApiRecordToHistory(responseRecord);
-                    setHistory((prev) => [
-                        mapped,
-                        ...prev.filter((item) => item !== record),
-                    ]);
-                    setSyncError(null);
-                    setIsSent(true);
-
-                    if (mode === 'pre_trip' && !isPreTripLockout) {
-                        onPreTripPassed?.(localAssetCode, record);
-                    }
-                } catch {
-                    setSyncError(
-                        'DVIR saved on device only — will not appear in server history.',
-                    );
-                }
-            }
+        return {
+            commandId: null,
+            serverRecord: apiClient
+                ? mapApiRecordToHistory(
+                      await apiClient.createDvirInspection(payload),
+                  )
+                : null,
         };
+    };
 
-        void persistAndSubmit();
+    const reportSaveFailure = (error: unknown, isSameForm: boolean) => {
+        if (isSameForm) {
+            setSyncError(
+                error instanceof DvirPhotoStorageError
+                    ? error.message
+                    : NOT_SAVED_MESSAGE,
+            );
+        } else {
+            // The form is gone, so nothing on it could tell them.
+            Alert.alert(
+                'Inspection not saved',
+                `The inspection for ${localAssetCode} was not saved or sent. Fill it in again. If it keeps failing, call dispatch.`,
+            );
+        }
+    };
+
+    const handleCompleteDvir = async () => {
+        if (savingRef.current) {
+            return;
+        }
+
+        const inspection = buildInspection();
+        const { record } = inspection;
+        const editCount = editCountRef.current;
+        const assetKey = assetKeyRef.current;
+        const isSameForm = () =>
+            mountedRef.current && assetKeyRef.current === assetKey;
+        savingRef.current = true;
+        setIsSaving(true);
+        setSyncError(null);
+        let stored: Awaited<ReturnType<typeof storeInspection>>;
+
+        // Nothing below may run for an inspection that was not stored: the
+        // lockout unlinks the unit, which would also clear this form.
+        try {
+            stored = await storeInspection(inspection);
+        } catch (error) {
+            reportSaveFailure(error, isSameForm());
+
+            return;
+        } finally {
+            savingRef.current = false;
+            setIsSaving(false);
+        }
+
+        const isSentNow = stored.serverRecord !== null;
+        const isPreTripClear = mode === 'pre_trip' && !isUnsafe;
+
+        setHistory((prev) => [stored.serverRecord ?? record, ...prev]);
+
+        if (editCountRef.current === editCount) {
+            setIsSavedState(true);
+        }
+
+        latestRecordRef.current = record;
+        setSavedSyncState(isSentNow ? 'server' : 'on_phone');
+
+        if (stored.commandId !== null) {
+            storedRecordsRef.current.set(stored.commandId, record);
+        }
+
+        onSaveInspectionRecord?.(record);
+
+        if (isPreTripClear) {
+            onPreTripPending?.();
+
+            if (isSentNow) {
+                onPreTripPassed?.(localAssetCode, record);
+            }
+        } else if (isUnsafe) {
+            onDefectLockout?.(localAssetCode, record);
+
+            if (mode === 'pre_trip' && isSameForm()) {
+                setDefectFallbackModalOpen(true);
+            }
+        }
+
+        if (stored.commandId === null || !commandOutbox || !apiClient) {
+            return;
+        }
+
+        try {
+            await commandOutbox.processQueue(apiClient);
+        } catch {
+            // Safely retained in the offline outbox.
+        }
+
+        if (
+            isPreTripClear &&
+            commandOutbox.getCommand(stored.commandId)?.state === 'completed'
+        ) {
+            onPreTripPassed?.(localAssetCode, record);
+        }
     };
 
     const handleNextOrSubmit = () => {
@@ -512,7 +592,7 @@ export function useDvirScreen({
             return;
         }
 
-        handleCompleteDvir();
+        void handleCompleteDvir();
     };
 
     return {
@@ -584,8 +664,9 @@ export function useDvirScreen({
         readings,
         isSaved,
         setIsSaved,
+        isSaving,
         isSent,
-        setIsSent,
+        isRejected,
         history,
         historyStatus,
         isHistoryLoading,

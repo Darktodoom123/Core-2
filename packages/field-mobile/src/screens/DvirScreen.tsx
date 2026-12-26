@@ -26,7 +26,10 @@ export const DvirScreen: React.FC<DvirScreenProps> = (props) => {
         mode,
         isSaved,
         setIsSaved,
+        isSaving,
         isSent,
+        isRejected,
+        syncError,
         missing,
         handleNextOrSubmit,
     } = screen;
@@ -40,6 +43,7 @@ export const DvirScreen: React.FC<DvirScreenProps> = (props) => {
                 <DvirAssetSelector
                     activeSelectedAssetId={activeSelectedAssetId}
                     assetAssignments={assetAssignments}
+                    disabled={isSaving}
                     onSelectAsset={onSelectAsset}
                     setIsSaved={setIsSaved}
                     setUncontrolledAssetId={setUncontrolledAssetId}
@@ -72,12 +76,17 @@ export const DvirScreen: React.FC<DvirScreenProps> = (props) => {
                     isSaved={isSaved}
                     isUnassigned={isUnassigned}
                     savedNote={
-                        isSaved && !isSent
-                            ? mode === 'pre_trip'
-                                ? 'Saved on this phone — sends when online. Home shows Pre-trip due until the server has it.'
-                                : 'Saved on this phone — sends when online.'
-                            : null
+                        isSaved && isRejected
+                            ? 'The server has not confirmed this inspection. Open the sync status on Home to see what to do.'
+                            : isSaved && !isSent
+                              ? mode === 'pre_trip'
+                                  ? 'Saved on this phone — sends when online. Home shows Pre-trip due until the server has it.'
+                                  : 'Saved on this phone — sends when online.'
+                              : null
                     }
+                    needsAttention={isRejected}
+                    isSaving={isSaving}
+                    saveError={syncError}
                     missing={missing}
                     returnLabel={returnLabel}
                 />

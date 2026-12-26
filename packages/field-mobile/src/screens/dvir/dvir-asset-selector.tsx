@@ -9,6 +9,8 @@ import { createDvirSharedStyles } from './dvir-shared-styles';
 export interface DvirAssetSelectorProps {
     activeSelectedAssetId: number | null;
     assetAssignments: AssetAssignment[];
+    /** While an inspection is being stored, its unit can't change. */
+    disabled?: boolean;
     onSelectAsset: DvirScreenProps['onSelectAsset'];
     setIsSaved: React.Dispatch<React.SetStateAction<boolean>>;
     setUncontrolledAssetId: React.Dispatch<React.SetStateAction<number | null>>;
@@ -18,6 +20,7 @@ export interface DvirAssetSelectorProps {
 export const DvirAssetSelector: React.FC<DvirAssetSelectorProps> = ({
     activeSelectedAssetId,
     assetAssignments,
+    disabled = false,
     onSelectAsset,
     setIsSaved,
     setUncontrolledAssetId,
@@ -50,8 +53,10 @@ export const DvirAssetSelector: React.FC<DvirAssetSelectorProps> = ({
                             accessibilityLabel={`Select ${assignment.asset_code} ${assignment.asset_name}`}
                             accessibilityRole="radio"
                             accessibilityState={{
+                                disabled,
                                 selected: isSelected,
                             }}
+                            disabled={disabled}
                             onPress={() => {
                                 setUserSelectedAssetId(
                                     assignment.operational_asset_id,

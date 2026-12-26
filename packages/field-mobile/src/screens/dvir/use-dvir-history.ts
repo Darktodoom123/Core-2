@@ -46,7 +46,11 @@ export function useDvirHistory(apiClient: FieldApiClient | undefined) {
 
             const serverRecords = res.inspections.map(mapApiRecordToHistory);
             setHistory((current) => [
-                ...current.filter((record) => record.syncState === 'on_phone'),
+                ...current.filter(
+                    (record) =>
+                        record.syncState === 'on_phone' ||
+                        record.syncState === 'rejected',
+                ),
                 ...serverRecords,
             ]);
             setHistoryStatus('loaded');

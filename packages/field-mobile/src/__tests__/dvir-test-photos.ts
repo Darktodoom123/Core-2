@@ -16,7 +16,10 @@ const WALKAROUND_SLOTS = [
  * stubbed: the source prompt picks "Take photo" and each shot returns a
  * small fake image.
  */
-export async function takeWalkaroundPhotos(view: Pressable): Promise<void> {
+export async function takeWalkaroundPhotos(
+    view: Pressable,
+    { base64 }: { base64?: string } = { base64: 'fake_base64_photo_data' },
+): Promise<void> {
     jest.spyOn(Alert, 'alert').mockImplementation((_title, _msg, buttons) => {
         buttons?.[0]?.onPress?.();
     });
@@ -35,7 +38,7 @@ export async function takeWalkaroundPhotos(view: Pressable): Promise<void> {
                     uri: `file:///${slot}.jpg`,
                     fileName: `${slot}.jpg`,
                     fileSize: 1024,
-                    base64: 'fake_base64_photo_data',
+                    base64,
                     width: 800,
                     height: 600,
                 },
