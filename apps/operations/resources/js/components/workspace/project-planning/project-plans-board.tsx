@@ -97,7 +97,7 @@ export function ProjectPlansBoard({ state }: { state: ProjectPlansState }) {
                                 ))}
                                 {today !== null && (
                                     <span
-                                        className="absolute bottom-0 -translate-x-1/2 rounded-sm bg-brand-strong px-1 text-[10px] leading-4 font-semibold text-brand-contrast"
+                                        className="absolute bottom-0 -translate-x-1/2 rounded-sm bg-brand-strong px-1 text-[10px] leading-4 font-semibold text-surface"
                                         style={{ left: `${today}%` }}
                                     >
                                         Today

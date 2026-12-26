@@ -436,10 +436,10 @@ export function useLiveDispatchWorkspace({
     const conflictBadgeClass = derivedConflicts.some(
         (conflict) => conflict.severity === 'danger',
     )
-        ? 'bg-danger text-white'
+        ? 'bg-danger text-surface'
         : derivedConflicts.some((conflict) => conflict.severity === 'warning')
-          ? 'bg-warning text-ink'
-          : 'bg-info text-white';
+          ? 'bg-warning text-surface'
+          : 'bg-info text-surface';
 
     const readyAssetsCount = useMemo(
         () =>

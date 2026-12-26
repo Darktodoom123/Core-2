@@ -117,7 +117,7 @@ export function AcknowledgementCountdown({
             className={cn(
                 'mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold tabular-nums',
                 overdue
-                    ? 'bg-danger text-danger-contrast'
+                    ? 'bg-danger text-surface'
                     : remaining <= 60
                       ? 'bg-warning-soft text-warning-strong'
                       : 'bg-surface text-ink ring-1 ring-line',

@@ -52,7 +52,7 @@ export function ApprovalMetricsBar({
                 'ring-2 ring-success border-success bg-success-soft/70',
             badge:
                 actionableCount > 0 ? (
-                    <span className="inline-flex items-center rounded-full bg-success px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="inline-flex items-center rounded-full bg-success px-1.5 py-0.5 text-[10px] font-bold text-surface">
                         Action required
                     </span>
                 ) : undefined,
@@ -79,7 +79,7 @@ export function ApprovalMetricsBar({
             activeClass: 'ring-2 ring-danger border-danger bg-danger-soft/70',
             badge:
                 urgentCount > 0 ? (
-                    <span className="inline-flex items-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="inline-flex items-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-bold text-surface">
                         Urgent
                     </span>
                 ) : undefined,

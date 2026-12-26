@@ -146,7 +146,7 @@ export function FilterButton({
                 className={cn(
                     'inline-grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums',
                     emphasis === 'danger' && count > 0
-                        ? 'bg-danger text-danger-contrast'
+                        ? 'bg-danger text-surface'
                         : pressed
                           ? 'bg-ink text-surface'
                           : 'bg-ink/[0.07] text-ink-soft',

@@ -331,7 +331,7 @@ export function DispatchDetails({
                     </div>
                     <Link
                         href={assignmentWorkspaceUrl(job.id, returnTo)}
-                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-ink shadow-xs hover:bg-brand-strong hover:text-white dark:hover:text-brand-contrast"
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-brand-contrast shadow-xs hover:bg-brand-strong hover:text-white dark:hover:text-brand-contrast"
                     >
                         Assign resources
                         <ChevronRight

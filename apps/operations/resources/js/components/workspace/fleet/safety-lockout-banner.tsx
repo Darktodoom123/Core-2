@@ -127,7 +127,7 @@ export function SafetyLockoutBanner({
             >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger text-white">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger text-surface">
                             <ShieldAlert className="h-5 w-5" />
                         </div>
                         <div>
@@ -135,7 +135,7 @@ export function SafetyLockoutBanner({
                                 <h4 className="text-xs font-semibold text-danger-strong">
                                     Dispatch safety lockout active
                                 </h4>
-                                <span className="rounded bg-danger-strong px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                <span className="rounded bg-danger-strong px-1.5 py-0.5 text-[10px] font-semibold text-surface">
                                     Unavailable
                                 </span>
                             </div>

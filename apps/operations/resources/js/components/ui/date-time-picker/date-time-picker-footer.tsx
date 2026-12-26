@@ -21,7 +21,7 @@ export function DateTimePickerFooter({
                 <button
                     type="button"
                     onClick={closeAndRefocus}
-                    className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-brand-contrast hover:bg-brand-strong transition-colors"
+                    className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-brand-contrast hover:bg-brand-hover transition-colors"
                 >
                     Apply
                 </button>
