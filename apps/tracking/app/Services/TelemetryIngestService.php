@@ -3,7 +3,6 @@
 namespace Tracking\Services;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Tracking\Models\LatestLocation;
