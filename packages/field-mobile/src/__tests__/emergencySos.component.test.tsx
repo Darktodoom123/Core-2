@@ -9,6 +9,7 @@ import { StyleSheet } from 'react-native';
 import { FieldBottomNav } from '../components/layout/field-bottom-nav';
 import { EmergencySosButton } from '../components/sos/emergency-sos-button';
 import { EmergencySosSheet } from '../components/sos/emergency-sos-sheet';
+import { SosCancelWindow } from '../components/sos/sos-cancel-window';
 import { ThemeProvider } from '../theme';
 import type { DispatchJob } from '../types/index';
 
@@ -495,6 +496,30 @@ describe('Emergency SOS sheet', () => {
         jest.clearAllTimers();
         jest.useRealTimers();
     });
+
+    it.each([
+        [true, /The alert sends when signal returns/, /already on its way/],
+        [false, /already on its way/, /sends when signal returns/],
+    ])(
+        'says truthfully where the alert is (saved offline: %s)',
+        async (isSavedOffline, shown, hidden) => {
+            jest.useFakeTimers();
+            const view = await render(
+                <SosCancelWindow
+                    isSavedOffline={isSavedOffline}
+                    onCancel={jest.fn()}
+                    onExpire={jest.fn()}
+                    until={Date.now() + 5_000}
+                />,
+            );
+
+            expect(view.getByText(shown)).toBeVisible();
+            expect(view.queryByText(hidden)).toBeNull();
+
+            jest.clearAllTimers();
+            jest.useRealTimers();
+        },
+    );
 
     it('calls off a false alarm when Cancel alert is pressed in the window', async () => {
         jest.useFakeTimers();

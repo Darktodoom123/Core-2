@@ -8,7 +8,7 @@ param(
     [string] $DetoxTestNamePattern = '',
     [ValidateRange(1, 60)]
     [int] $DetoxTimeoutMinutes = 15,
-    [ValidateSet('session1', 'sprint2', 'web-mobile-roundtrip')]
+    [ValidateSet('session1', 'sprint2', 'sos', 'web-mobile-roundtrip')]
     [string] $EvidenceScope = 'session1'
 )
 
@@ -36,11 +36,13 @@ $database = Join-Path $runtimeRoot 'session1-native.sqlite'
 $trackingDatabase = Join-Path $runtimeRoot "web-mobile-roundtrip-$runId-tracking.sqlite"
 $evidenceTitle = switch ($EvidenceScope) {
     'sprint2' { 'Core 2 Sprint 2 native evidence' }
+    'sos' { 'Core 2 Emergency SOS native evidence' }
     'web-mobile-roundtrip' { 'Core 2 Web to mobile round-trip evidence' }
     default { 'Core 2 Session 1 native evidence' }
 }
 $evidencePrefix = switch ($EvidenceScope) {
     'sprint2' { 'sprint2' }
+    'sos' { 'sos' }
     'web-mobile-roundtrip' { 'web-mobile-roundtrip' }
     default { 'session1' }
 }
@@ -1013,6 +1015,10 @@ try {
     $env:MAIL_MAILER = 'array'
     $env:BROADCAST_CONNECTION = 'null'
     $env:BROADCAST_DRIVER = 'null'
+    # Test alerts must never leave this PC, whatever the developer's .env says.
+    $env:SOS_ENABLED = 'true'
+    $env:SOS_ESCALATION_DRIVER = 'null'
+    $env:PUSH_NOTIFICATIONS_ENABLED = 'false'
     Remove-Item Env:CROSS_CLIENT_ROUNDTRIP -ErrorAction SilentlyContinue
     if ($crossClientRoundTrip) {
         $env:CROSS_CLIENT_ROUNDTRIP = '1'
@@ -1168,6 +1174,8 @@ try {
         Set-NativeStage -Name 'Detox native sign-in smoke'
     } elseif ($EvidenceScope -eq 'sprint2') {
         Set-NativeStage -Name 'Detox durable outbox acceptance'
+    } elseif ($EvidenceScope -eq 'sos') {
+        Set-NativeStage -Name 'Detox Emergency SOS acceptance'
     } elseif ($crossClientRoundTrip) {
         Set-NativeStage -Name 'Detox web-to-mobile-to-web round trip'
     } else {
@@ -1285,6 +1293,8 @@ try {
             'Detox native sign-in smoke: passed'
         } elseif ($EvidenceScope -eq 'sprint2') {
             'Detox durable outbox acceptance: passed'
+        } elseif ($EvidenceScope -eq 'sos') {
+            'Detox Emergency SOS acceptance: passed'
         } elseif ($crossClientRoundTrip) {
             'Detox web-to-mobile-to-web round trip: passed'
         } else {

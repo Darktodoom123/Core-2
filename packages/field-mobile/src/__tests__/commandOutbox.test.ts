@@ -719,6 +719,107 @@ describe('CommandOutboxManager', () => {
         assert.deepEqual(ids, [emergency.id]);
     });
 
+    test('sends an SOS right away while another upload is still running', async () => {
+        const outbox = await createOutbox(25);
+        const apiClient: {
+            transitionStatus?: () => Promise<unknown>;
+            activateSosIncident?: (
+                payload: unknown,
+                commandId: string,
+            ) => Promise<unknown>;
+        } = {};
+        await outbox.enqueueTransitionStatus(10, 'accepted', 1);
+        let finishUpload: (value: unknown) => void = () => {};
+        const uploadStarted = new Promise<void>((started) => {
+            apiClient.transitionStatus = () => {
+                started();
+
+                return new Promise((resolve) => {
+                    finishUpload = resolve;
+                });
+            };
+        });
+        const sentIds: string[] = [];
+
+        const slowRun = outbox.processQueue(
+            apiClient as unknown as FieldApiClient,
+        );
+        await uploadStarted;
+
+        const emergency = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: new Date().toISOString(),
+            location: null,
+        });
+        apiClient.activateSosIncident = async (_payload, commandId) => {
+            sentIds.push(commandId);
+
+            return { id: 'sos-1' };
+        };
+        const results = await Promise.all([
+            outbox.processQueue(apiClient as unknown as FieldApiClient),
+            outbox.processQueue(apiClient as unknown as FieldApiClient),
+        ]);
+
+        assert.equal(outbox.getCommand(emergency.id)?.state, 'completed');
+        assert.equal(results[0].completed + results[1].completed, 1);
+
+        finishUpload({ id: 10, version: 2 });
+        await slowRun;
+        await outbox.processQueue(apiClient as unknown as FieldApiClient);
+        assert.deepEqual(sentIds, [emergency.id], 'the alert is sent once');
+    });
+
+    test('does not send an expired or not yet due SOS beside a running upload', async () => {
+        let currentTime = new Date('2026-08-01T00:00:00.000Z');
+        const outbox = await createOutbox(26, {
+            now: () => currentTime,
+            baseRetryDelayMs: 1_000,
+        });
+        let attempts = 0;
+        let finishUpload: (value: unknown) => void = () => {};
+        let uploadStarted: () => void = () => {};
+        const started = new Promise<void>((resolve) => {
+            uploadStarted = resolve;
+        });
+        const apiClient = {
+            activateSosIncident: async () => {
+                attempts += 1;
+
+                throw new TypeError('Network unavailable');
+            },
+            transitionStatus: () => {
+                uploadStarted();
+
+                return new Promise((resolve) => {
+                    finishUpload = resolve;
+                });
+            },
+        } as unknown as FieldApiClient;
+        const emergency = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+        await outbox.enqueueTransitionStatus(10, 'accepted', 1);
+
+        const slowRun = outbox.processQueue(apiClient);
+        await started;
+        assert.equal(attempts, 1);
+
+        const early = await outbox.processQueue(apiClient);
+        assert.equal(early.deferred, 1);
+        assert.equal(attempts, 1, 'the retry waits for its backoff');
+
+        currentTime = new Date('2026-08-01T00:15:00.000Z');
+        await outbox.processQueue(apiClient);
+        assert.equal(outbox.getCommand(emergency.id)?.state, 'expired');
+        assert.equal(attempts, 1, 'a stale alert is never sent');
+
+        finishUpload({ id: 10, version: 2 });
+        await slowRun;
+    });
+
     test('withdraws a queued SOS only within the cancel window', async () => {
         let currentTime = new Date('2026-08-01T00:00:00.000Z');
         const outbox = await createOutbox(23, { now: () => currentTime });

@@ -119,6 +119,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   The alert is sent when the hold completes, with no second confirmation; for
   the next 5 seconds the phone offers **Cancel alert**, which cancels it as a
   false alarm (BR-SOS-003), or withdraws it if it has not left the phone yet.
+  An alert never waits behind other uploads: when the phone is already sending
+  something, the alert goes out beside it.
   If the cancel fails, the phone says the alert may still be active. Details
   typed for one alert are cleared before the next.
   After sending, the phone shows the configured call and text actions

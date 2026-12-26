@@ -10,16 +10,19 @@ const TICK_MS = 250;
 export interface SosCancelWindowProps {
     /** Epoch milliseconds when the window closes. */
     until: number;
+    /** The alert is still on the phone, waiting for signal. */
+    isSavedOffline?: boolean;
     onCancel: () => void;
     onExpire: () => void;
 }
 
 /**
- * The alert is already on its way; this offers a short window to cancel a
+ * The alert is sent or saved by now; this offers a short window to cancel a
  * false alarm instead of a confirmation step before sending.
  */
 export const SosCancelWindow: React.FC<SosCancelWindowProps> = ({
     until,
+    isSavedOffline = false,
     onCancel,
     onExpire,
 }) => {
@@ -65,7 +68,9 @@ export const SosCancelWindow: React.FC<SosCancelWindowProps> = ({
                 </Pressable>
             </View>
             <Text style={styles.hint}>
-                Only if this was a mistake. The alert is already on its way.
+                {isSavedOffline
+                    ? 'Only if this was a mistake. The alert sends when signal returns.'
+                    : 'Only if this was a mistake. The alert is already on its way.'}
             </Text>
         </View>
     );
