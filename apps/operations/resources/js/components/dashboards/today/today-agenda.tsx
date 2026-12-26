@@ -181,7 +181,7 @@ function NowLine({ label }: { label: string }) {
             aria-label={`Now, ${label}`}
         >
             <span className="absolute inset-x-0 top-[10px] h-0.5 bg-ink" />
-            <span className="relative inline-flex h-[22px] items-center rounded-lg bg-ink px-[9px] text-xs font-bold text-white tabular-nums">
+            <span className="relative inline-flex h-[22px] items-center rounded-lg bg-ink px-[9px] text-xs font-bold text-surface tabular-nums">
                 Now {label}
             </span>
         </li>
