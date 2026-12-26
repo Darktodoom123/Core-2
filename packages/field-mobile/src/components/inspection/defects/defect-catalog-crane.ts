@@ -1,6 +1,6 @@
 import type { DefectCategoryGroup } from './defect-types';
 
-// Crane groups: mobile crane, tower crane, hoisting and wire ropes, and safety systems / LMI. Part of DVIR_DEFECT_CATEGORIES in defect-catalog.ts; ids are stable.
+// Reviewed crane groups: mobile crane, tower crane, hoisting and wire ropes, and safety systems / LMI. The tower crane cab, electrics and slewing groups are still drafts in defect-catalog-tower-crane-draft.ts. Part of DVIR_DEFECT_CATEGORIES in defect-catalog.ts; ids are stable.
 export const CRANE_DEFECT_CATEGORIES: DefectCategoryGroup[] = [
     // ==========================================
     // 1. Mobile Crane Specific Categories
