@@ -30,8 +30,9 @@ use Illuminate\Support\Str;
 /**
  * The record lists the operations workspace shows besides assets: jobs, fuel requests,
  * approvals, users, clients, service requests, rental handoffs, GPT recommendations,
- * job reports, notifications, SOS history and contacts, and report exports. Moved out
- * of OperationsWorkspaceController, which decides which sections to load.
+ * job reports, notifications, active SOS incidents, SOS history and contacts, report
+ * exports, and the sidebar badge counts. Moved out of OperationsWorkspaceController,
+ * which decides which sections to load.
  */
 final class WorkspaceRecordData
 {
