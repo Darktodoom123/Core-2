@@ -90,7 +90,7 @@ export function FuelPoCopyButton({
                 className={cn(
                     'pointer-events-none absolute -top-7 left-1/2 z-20 -translate-x-1/2 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-opacity duration-150',
                     feedbackState === 'failed'
-                        ? 'bg-danger text-danger-contrast'
+                        ? 'bg-danger text-surface'
                         : 'bg-ink text-surface',
                     announcement ? 'opacity-100' : 'opacity-0',
                 )}

@@ -150,7 +150,7 @@ export function LiveDispatchConflictsView({
                                     className={cn(
                                         'inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold',
                                         conflictFilter === filter
-                                            ? 'bg-brand text-ink'
+                                            ? 'bg-brand text-brand-contrast'
                                             : 'bg-surface-subtle text-ink-soft',
                                     )}
                                 >

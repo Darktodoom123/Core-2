@@ -232,8 +232,7 @@ export function LifecycleAdminControls({
                                 <div className="flex gap-2">
                                     <Button
                                         type="submit"
-                                        variant="primary"
-                                        className="bg-danger text-white hover:bg-danger/90"
+                                        variant="danger"
                                         disabled={archiveForm.processing}
                                     >
                                         {archiveForm.processing

@@ -103,10 +103,10 @@ export function FuelRequestProgress({
                                 className={cn(
                                     'flex h-6 w-6 items-center justify-center rounded-full border-2 bg-surface',
                                     declined
-                                        ? 'border-danger bg-danger text-danger-contrast'
+                                        ? 'border-danger bg-danger text-surface'
                                         : index === current
                                           ? status === 'logged'
-                                              ? 'border-success-strong bg-success-strong text-white'
+                                              ? 'border-success-strong bg-success-strong text-surface'
                                               : 'border-ink bg-ink text-surface'
                                           : completed
                                             ? 'border-success-strong bg-surface text-success-strong'

@@ -23,7 +23,7 @@ export const buttonVariants = cva(
                 danger: 'border-transparent bg-danger-solid text-danger-contrast hover:bg-sos-final active:bg-sos-final',
                 dangerOutline:
                     'border-danger-edge bg-surface text-danger hover:bg-danger-row active:bg-danger-soft',
-                accent: 'border-transparent bg-accent text-white hover:bg-accent-strong active:bg-accent-strong',
+                accent: 'border-transparent bg-accent text-white hover:bg-accent-strong active:bg-accent-strong dark:text-brand-contrast',
                 outline:
                     'border-border-control bg-transparent text-ink hover:bg-surface-subtle active:bg-surface-inset',
             },

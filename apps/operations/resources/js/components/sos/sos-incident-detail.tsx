@@ -192,10 +192,10 @@ export function SosIncidentDetail({
                                 {incident.worker.phone ? (
                                     <a
                                         href={`tel:${incident.worker.phone}`}
-                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white px-4 text-sm font-semibold text-ink hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none lg:min-h-9"
+                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white px-4 text-sm font-semibold text-ink hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none lg:min-h-9 dark:text-surface"
                                     >
                                         <Phone
-                                            className="h-4 w-4 text-danger"
+                                            className="h-4 w-4 text-danger-solid"
                                             aria-hidden="true"
                                         />
                                         Call {firstName(incident.worker.name)}
