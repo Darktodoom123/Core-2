@@ -12,6 +12,12 @@ focused journeys cover process death, offline/reconnect, SQLite restoration,
 and exactly-once replay. They write separate redacted Sprint 2 evidence files
 without mixing Sprint 1 and Sprint 2 verdicts.
 
+For Emergency SOS acceptance, use the mobile:sos:native:api30 and
+mobile:sos:native:api36 npm scripts. The journeys cover the two-second hold,
+cancelling a false alarm, and an offline alert that survives process death and
+is sent once. Every runner scope turns off push notifications and external SOS
+escalation, so a test alert never leaves this PC.
+
 Run the complete minimum/current Android matrix explicitly with:
 
 ```powershell

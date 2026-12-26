@@ -1,3 +1,4 @@
+import type { OutboxCommand } from '../../types/index';
 import type { FieldApiClient } from '../apiClient';
 import {
     isLocationPing,
@@ -18,8 +19,12 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
         const result = emptyResult();
         const actorId = this.activeActorId;
 
-        if (actorId === null || this.processingActors.has(actorId)) {
+        if (actorId === null) {
             return result;
+        }
+
+        if (this.processingActors.has(actorId)) {
+            return this.sendWaitingSos(actorId, apiClient);
         }
 
         this.processingActors.add(actorId);
@@ -70,30 +75,11 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
                     continue;
                 }
 
-                if (
-                    command.type === 'activate_sos' &&
-                    command.expiresAt &&
-                    Date.parse(command.expiresAt) <= this.now().getTime()
-                ) {
-                    transitionOutboxState(command, 'expired');
-                    command.nextAttemptAt = null;
-                    command.error = {
-                        code: 'SOS_EXPIRED',
-                        message:
-                            'Expired — not delivered. Start a new SOS if help is still needed.',
-                        retryable: false,
-                    };
-                    await this.persist(command);
-                    result.failed += 1;
-
+                if (await this.expireStaleSos(command, result)) {
                     continue;
                 }
 
-                const dueAt = command.nextAttemptAt
-                    ? Date.parse(command.nextAttemptAt)
-                    : 0;
-
-                if (blockedScopes.has(scope) || dueAt > this.now().getTime()) {
+                if (blockedScopes.has(scope) || this.isBackingOff(command)) {
                     blockedScopes.add(scope);
                     result.deferred += 1;
                     continue;
@@ -168,6 +154,78 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
         } finally {
             this.processingActors.delete(actorId);
         }
+    }
+
+    /**
+     * Sends SOS alerts beside a run that is already busy. That run works from
+     * the list it started with, and one photo upload can take minutes, so an
+     * emergency never waits for it. The store's claim keeps each alert to a
+     * single send.
+     */
+    private async sendWaitingSos(
+        actorId: number,
+        apiClient: FieldApiClient,
+    ): Promise<OutboxProcessResult> {
+        const result = emptyResult();
+        const waiting = this.getCommands().filter(
+            (command) =>
+                command.type === 'activate_sos' &&
+                command.state === 'queued' &&
+                command.attempts < this.maxAutomaticAttempts,
+        );
+
+        for (const command of waiting) {
+            if (await this.expireStaleSos(command, result)) {
+                continue;
+            }
+
+            if (this.isBackingOff(command)) {
+                result.deferred += 1;
+                continue;
+            }
+
+            const [claimed] = await this.claimBatch(actorId, [command]);
+
+            if (claimed) {
+                await this.executeCommand(claimed, apiClient, result);
+            }
+        }
+
+        return result;
+    }
+
+    private async expireStaleSos(
+        command: OutboxCommand,
+        result: OutboxProcessResult,
+    ): Promise<boolean> {
+        if (
+            command.type !== 'activate_sos' ||
+            !command.expiresAt ||
+            Date.parse(command.expiresAt) > this.now().getTime()
+        ) {
+            return false;
+        }
+
+        transitionOutboxState(command, 'expired');
+        command.nextAttemptAt = null;
+        command.error = {
+            code: 'SOS_EXPIRED',
+            message:
+                'Expired — not delivered. Start a new SOS if help is still needed.',
+            retryable: false,
+        };
+        await this.persist(command);
+        result.failed += 1;
+
+        return true;
+    }
+
+    private isBackingOff(command: OutboxCommand): boolean {
+        return (
+            command.nextAttemptAt !== null &&
+            command.nextAttemptAt !== undefined &&
+            Date.parse(command.nextAttemptAt) > this.now().getTime()
+        );
     }
 
     public async retryCommand(

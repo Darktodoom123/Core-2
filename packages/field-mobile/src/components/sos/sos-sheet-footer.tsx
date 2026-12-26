@@ -39,6 +39,7 @@ export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
         <>
             {cancelUntil !== null && onCancelAlert && !isFailedState ? (
                 <SosCancelWindow
+                    isSavedOffline={deliveryState === 'not_delivered_offline'}
                     onCancel={handleCancelAlert}
                     onExpire={closeCancelWindow}
                     until={cancelUntil}
