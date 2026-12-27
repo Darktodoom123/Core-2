@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
 export type BrowserFixtures = {
@@ -37,12 +37,16 @@ export type BrowserFixtures = {
 };
 
 export function resolveBrowserFixturePath(): string {
-    const fixturePath = resolve(
-        import.meta.dirname,
-        '../../storage/framework/testing/browser-fixtures.json',
+    // One file per browser database, so two runs can work side by side.
+    const databaseName = basename(
+        process.env.BROWSER_DATABASE_NAME ?? 'browser.sqlite',
+        '.sqlite',
     );
 
-    return fixturePath;
+    return resolve(
+        import.meta.dirname,
+        `../../storage/framework/testing/${databaseName}-fixtures.json`,
+    );
 }
 
 export function browserFixtures(): BrowserFixtures {

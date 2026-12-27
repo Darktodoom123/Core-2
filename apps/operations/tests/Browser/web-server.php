@@ -45,9 +45,26 @@ if (PHP_SAPI === 'cli-server') {
 }
 
 $root = dirname(__DIR__, 2);
-$browserDatabase = $root.DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'framework'.DIRECTORY_SEPARATOR.'testing'.DIRECTORY_SEPARATOR.'browser.sqlite';
+$port = (int) (getenv('BROWSER_PORT') ?: 4173);
+$databaseName = getenv('BROWSER_DATABASE_NAME') ?: 'browser.sqlite';
+$seeder = getenv('BROWSER_SEEDER') ?: 'Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder';
+$allowedSeeders = [
+    'Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder',
+    'Database\\Seeders\\Acceptance\\OperationsScenarioSeeder',
+];
 
-$baseUrl = getenv('PLAYWRIGHT_BASE_URL') ?: 'http://127.0.0.1:4173';
+if (
+    $port < 1 || $port > 65535
+    || preg_match('/\A[A-Za-z0-9_.-]+\.sqlite\z/', $databaseName) !== 1
+    || ! in_array($seeder, $allowedSeeders, true)
+) {
+    fwrite(STDERR, "Invalid BROWSER_PORT, BROWSER_DATABASE_NAME or BROWSER_SEEDER.\n");
+    exit(1);
+}
+
+$browserDatabase = $root.DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'framework'.DIRECTORY_SEPARATOR.'testing'.DIRECTORY_SEPARATOR.$databaseName;
+
+$baseUrl = getenv('PLAYWRIGHT_BASE_URL') ?: 'http://127.0.0.1:'.$port;
 
 $lighthouseAudit = getenv('LIGHTHOUSE_AUDIT') === '1';
 $appDebug = $lighthouseAudit ? 'false' : 'true';
@@ -117,7 +134,7 @@ $php = escapeshellarg(PHP_BINARY);
 $migrationCommand = sprintf(
     '%s artisan migrate:fresh --seed --seeder=%s --force --ansi --database=sqlite',
     $php,
-    escapeshellarg('Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder')
+    escapeshellarg($seeder)
 );
 
 passthru($migrationCommand, $migrationStatus);
@@ -137,9 +154,9 @@ if ($lighthouseAudit) {
 
     chdir($root.DIRECTORY_SEPARATOR.'public');
     passthru(
-        $php.' -d zlib.output_compression=On -d zlib.output_compression_level=6 -d opcache.enable=1 -d opcache.enable_cli=1 -S 127.0.0.1:4173 '.escapeshellarg(__FILE__)
+        $php.' -d zlib.output_compression=On -d zlib.output_compression_level=6 -d opcache.enable=1 -d opcache.enable_cli=1 -S 127.0.0.1:'.$port.' '.escapeshellarg(__FILE__)
     );
     exit(0);
 }
 
-passthru($php.' artisan serve --host=127.0.0.1 --port=4173 --no-reload');
+passthru($php.' artisan serve --host=127.0.0.1 --port='.$port.' --no-reload');
