@@ -6,6 +6,7 @@ import {
     AssetCandidates,
 } from '@/components/dispatch-detail/asset-candidates';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
+import { summarizeReasons } from '@/components/dispatch-detail/candidate-list';
 import type { NextAction } from '@/components/dispatch-detail/next-action';
 import {
     PersonnelCandidate,
@@ -385,7 +386,7 @@ describe('candidate grouping', () => {
         ).toBeInTheDocument();
         expect(disclosure).not.toHaveAttribute('open');
         expect(disclosure?.querySelector('summary')).toHaveTextContent(
-            "3 can't be assigned: 2 Operator certificate missing; 1 Booked on R6-BROWSER-004",
+            "3 can't be assigned: Operator certificate missing (2); Booked on R6-BROWSER-004",
         );
         // Reasons are written out on each blocked row, not hidden behind hover.
         expect(
@@ -396,6 +397,17 @@ describe('candidate grouping', () => {
         expect(
             group.querySelectorAll('[data-candidate-state="blocked"]'),
         ).toHaveLength(3);
+    });
+
+    it('counts the reasons it leaves out in plain words', () => {
+        const candidates = [
+            { reasons: ['A.', 'B.', 'C.', 'D.'] },
+            { reasons: ['A.', 'B.', 'C.'] },
+        ];
+
+        expect(summarizeReasons(candidates)).toBe(
+            'A (2); B (2); C (2); 1 other reason',
+        );
     });
 
     it('marks an asset with a pre-activation check as assignable with a warning', () => {
@@ -414,7 +426,8 @@ describe('candidate grouping', () => {
         const row = screen.getByRole('listitem');
 
         expect(row).toHaveAttribute('data-candidate-state', 'warning');
-        expect(row).toHaveTextContent('Can assign');
+        expect(row).toHaveTextContent("Can assign · Can't be dispatched yet");
+        expect(row).not.toHaveTextContent('Recorded status');
         expect(row).toHaveTextContent('Selected');
         expect(screen.getByRole('checkbox')).toBeChecked();
     });
@@ -558,7 +571,7 @@ describe('candidate type filtering', () => {
 
         expect(screen.getByText('low bed · 25 t capacity')).toBeInTheDocument();
         expect(
-            screen.getByText(/Readiness: Ready for service/),
+            screen.getByText(/Recorded status: Ready for service/),
         ).toBeInTheDocument();
     });
 
@@ -625,12 +638,14 @@ describe('candidate type filtering', () => {
                         {
                             code: 'hos_cap_reached_10h',
                             severity: 'danger',
-                            message: 'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
+                            message:
+                                'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
                         },
                         {
                             code: 'credential_expiring_soon',
                             severity: 'warning',
-                            message: 'Operator certification expires 2026-12-02 (within 30 days).',
+                            message:
+                                'Operator certification expires 2026-12-02 (within 30 days).',
                         },
                     ],
                 })}

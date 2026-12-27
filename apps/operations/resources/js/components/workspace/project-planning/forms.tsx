@@ -1,6 +1,7 @@
 import { AlertCircle, AlertTriangle } from 'lucide-react';
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import { Button, Input, Label, Select, Textarea } from '@/components/ui';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -36,7 +37,7 @@ export function PhaseForm({
 }) {
     const isEditing = phase !== undefined;
     const start = plan.phases.at(-1)?.ends_at ?? new Date().toISOString();
-    const [data, setData] = useState({
+    const [data, setData] = useKeptDraft('planning:phase', {
         version: plan.version,
         name: phase?.name ?? 'Operations',
         kind: phase?.kind ?? 'operations',
@@ -51,7 +52,10 @@ export function PhaseForm({
         },
     });
     const [review, setReview] = useState(false);
-    const [changeReason, setChangeReason] = useState('');
+    const [changeReason, setChangeReason] = useKeptDraft(
+        'planning:phase-reason',
+        '',
+    );
     const [reasonError, setReasonError] = useState('');
     const [reasonEdited, setReasonEdited] = useState(false);
     const reasonId = useId();

@@ -3,6 +3,7 @@
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Assignment\Queries\PersonnelCandidateQuery;
+use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
@@ -147,6 +148,39 @@ test('candidate and assignment checks agree after a failed inspection and its pa
     ]);
 
     expect($candidate()['eligible'])->toBeTrue();
+});
+
+test('a clean DVIR after a defective one restores clearance nowhere', function (): void {
+    $vehicle = coverageAsset('VEH-DVIR', 'vehicle');
+    $dvir = fn (bool $defects, int $hoursAgo) => $vehicle->dvirInspections()->create([
+        'user_id' => $this->dispatcher->id, 'asset_code' => $vehicle->code, 'inspection_type' => 'pre_trip',
+        'has_defects' => $defects, 'critical_defects_count' => 0, 'signature_captured' => true,
+        'completed_at' => now()->subHours($hoursAgo),
+    ]);
+    $this->job->assetAssignments()->create([
+        'operational_asset_id' => $vehicle->id, 'assignment_type' => 'vehicle',
+        'assigned_by' => $this->dispatcher->id, 'active_from' => $this->job->scheduled_start,
+    ]);
+    $operator = coverageOperator('Coverage driver', 'valid');
+    $this->job->personnelAssignments()->create([
+        'user_id' => $operator->id, 'assignment_type' => 'driver',
+        'assigned_by' => $this->dispatcher->id, 'active_from' => $this->job->scheduled_start,
+    ]);
+    $constraints = fn (): array => app(DispatchResourceEligibility::class)
+        ->asset(OperationalAsset::query()->findOrFail($vehicle->id), 'vehicle', $this->job)['activation_constraints'];
+    $needsAttention = fn (): int => $this->actingAs($this->dispatcher)
+        ->getJson('/operations/dispatch-desk/jobs?'.http_build_query([
+            'view' => 'schedule', 'attention' => 1,
+            'ends_after' => now()->toIso8601String(), 'starts_before' => now()->addWeek()->toIso8601String(),
+        ]))->assertOk()->json('total');
+
+    expect($constraints())->toBe([])->and($needsAttention())->toBe(0);
+
+    $dvir(true, 3);
+    $dvir(false, 1);
+
+    expect($constraints())->toBe(['A passing workshop inspection is still required.'])
+        ->and($needsAttention())->toBe(1);
 });
 
 test('new asset kinds can replace an existing assignment through the normal reassignment route', function (string $kind): void {

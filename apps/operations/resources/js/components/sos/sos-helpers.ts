@@ -98,6 +98,35 @@ export interface SosStripText {
  * One line for the SOS strip: the most urgent incident (escalated first, then
  * the oldest), who raised it, where, how long ago and its state.
  */
+/** The unit the phone named, else the job with the units out on it. */
+export function sosSubject(incident: SosIncidentViewModel): string | null {
+    if (incident.asset) {
+        return incident.asset.code;
+    }
+
+    const units = (incident.dispatch?.units ?? []).map((unit) => unit.code);
+
+    return (
+        [incident.dispatch?.reference, units.join(', ')]
+            .filter(Boolean)
+            .join(' · ') || null
+    );
+}
+
+/** The reported position when known; otherwise the job site, named as such. */
+export function sosWhere(incident: SosIncidentViewModel): string | null {
+    const reported =
+        incident.location?.place?.primary ?? incident.location?.context;
+
+    if (reported) {
+        return reported;
+    }
+
+    return incident.dispatch?.site
+        ? `Job site: ${incident.dispatch.site}`
+        : null;
+}
+
 export function describeSosStrip(
     incidents: SosIncidentViewModel[],
     now = Date.now(),
@@ -108,11 +137,7 @@ export function describeSosStrip(
             new Date(left.received_at).getTime() -
                 new Date(right.received_at).getTime(),
     )[0];
-    const where =
-        lead.dispatch?.site ??
-        lead.location?.place?.primary ??
-        lead.location?.context ??
-        null;
+    const where = sosWhere(lead);
 
     return {
         what: `SOS: ${lead.category.label}`,

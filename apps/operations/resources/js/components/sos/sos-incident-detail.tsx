@@ -11,6 +11,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, InlineNotice, StatusBadge } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
+import type {
+    SosEscalationContactSummary,
+    SosIncidentViewModel,
+} from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
 import {
     formatSosReference,
@@ -29,9 +33,34 @@ import type { SosIncidentDetailProps } from './sos-incident-detail.parts';
 import { SosLocationSummary } from './sos-location-summary';
 import { SosFalseAlarmDialog, SosResolveModal } from './sos-resolution-form';
 
+function describeUnit(incident: SosIncidentViewModel): string {
+    if (incident.asset) {
+        return `${incident.asset.code} · ${incident.asset.name}`;
+    }
+
+    const units = incident.dispatch?.units ?? [];
+
+    return units.length > 0
+        ? `${units.map((unit) => `${unit.code} · ${unit.name}`).join('; ')} (on the same job; the phone named no unit)`
+        : 'Not recorded';
+}
+
+/** `undefined` means the contacts are still loading: never call that "none". */
+function noAnswerStep(
+    contacts: SosEscalationContactSummary[] | undefined,
+): string {
+    if (contacts === undefined) {
+        return 'No answer? Call company escalation contact #1 from your company directory.';
+    }
+
+    return contacts[0]
+        ? `No answer? Call company escalation contact #1 (${contacts[0].name}) from your company directory.`
+        : 'No answer? Send someone on site. No company emergency contact is set up; a System Administrator can add one.';
+}
+
 export function SosIncidentDetail({
     incident,
-    escalationContacts = [],
+    escalationContacts,
     hideLocationMap = false,
 }: SosIncidentDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
@@ -382,14 +411,7 @@ export function SosIncidentDetail({
                                 <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
                                     3
                                 </span>
-                                <span>
-                                    No answer? Call company escalation contact
-                                    #1
-                                    {escalationContacts[0]
-                                        ? ` (${escalationContacts[0].name})`
-                                        : ''}{' '}
-                                    from your company directory.
-                                </span>
+                                <span>{noAnswerStep(escalationContacts)}</span>
                             </li>
                             <li className="flex items-start gap-2">
                                 <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
@@ -531,14 +553,7 @@ export function SosIncidentDetail({
                                 : 'No active dispatch attached'
                         }
                     />
-                    <DetailPair
-                        label="Asset context"
-                        value={
-                            incident.asset
-                                ? `${incident.asset.code} · ${incident.asset.name}`
-                                : 'No asset attached'
-                        }
-                    />
+                    <DetailPair label="Unit" value={describeUnit(incident)} />
                     <DetailPair
                         icon={Clock3}
                         label="Acknowledgement deadline"
@@ -618,7 +633,11 @@ export function SosIncidentDetail({
                             </p>
                         </div>
                     </div>
-                    {escalationContacts.length > 0 ? (
+                    {escalationContacts === undefined ? (
+                        <p className="mt-3 text-sm text-ink-soft" role="status">
+                            Loading contacts…
+                        </p>
+                    ) : escalationContacts.length > 0 ? (
                         <ol className="mt-3 divide-y divide-line rounded-lg border border-line">
                             {escalationContacts.map((contact) => (
                                 <li

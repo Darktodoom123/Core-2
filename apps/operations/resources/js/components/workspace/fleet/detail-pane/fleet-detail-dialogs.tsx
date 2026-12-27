@@ -1,5 +1,4 @@
-import { router } from '@inertiajs/react';
-import { BreakGlassDialog, Button, Modal } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import { FleetStatusModal } from '@/components/workspace/fleet/fleet-status-form';
 import { SafetyLockdownDialog } from '@/components/workspace/fleet/safety-lockdown-dialog';
 import { formatRecordedAt } from './fleet-detail-pane-helpers';
@@ -21,14 +20,7 @@ export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
         releaseLinkReasonId,
         releaseLinkErrorId,
         releaseLinkTextareaRef,
-        showOverrideReleaseModal,
-        setShowOverrideReleaseModal,
-        overrideReleaseBusy,
-        setOverrideReleaseBusy,
-        overrideReleaseError,
-        setOverrideReleaseError,
         hasActiveSos,
-        blockingWorkOrderId,
         handleCloseLockdownModal,
         handleCloseReleaseUnitLinkModal,
         handleReleaseUnitLinkSubmit,
@@ -150,77 +142,6 @@ export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
                 onClose={() => setShowStatusModal(false)}
                 onSuccessMessage={setStatusSuccessMessage}
             />
-            {showOverrideReleaseModal && blockingWorkOrderId !== null && (
-                <BreakGlassDialog
-                    open
-                    onClose={() => {
-                        if (!overrideReleaseBusy) {
-                            setShowOverrideReleaseModal(false);
-                        }
-                    }}
-                    title={`Release ${asset.code} without post-repair inspection?`}
-                    consequence="This clears the dispatch lockout without a recorded passing post-repair inspection. Your user ID and justification are written to the audit log."
-                    impactItems={[
-                        `Releases blocking work order #${blockingWorkOrderId} with managerial override.`,
-                        `Transitions ${asset.code} toward Ready for Service if no other blocking work orders remain.`,
-                        'Audit trail records managerial_override and your reason.',
-                    ]}
-                    confirmIdentifier={asset.code}
-                    identifierLabel={`Type ${asset.code} to confirm`}
-                    reasonLabel="Override justification (required)"
-                    safeLabel="Keep lockout active"
-                    confirmLabel={
-                        overrideReleaseBusy
-                            ? 'Releasing…'
-                            : `Release ${asset.code}`
-                    }
-                    auditNote="This is audited."
-                    busy={overrideReleaseBusy}
-                    serverError={overrideReleaseError}
-                    hasActiveSos={hasActiveSos}
-                    onConfirm={({ reason }) => {
-                        if (overrideReleaseBusy) {
-                            return;
-                        }
-
-                        setOverrideReleaseBusy(true);
-                        setOverrideReleaseError(null);
-                        router.post(
-                            `/operations/maintenance/${blockingWorkOrderId}/release`,
-                            {
-                                work_performed: [
-                                    'Managerial override release without post-repair inspection',
-                                ],
-                                parts: [],
-                                managerial_override: true,
-                                override_reason: reason,
-                            },
-                            {
-                                preserveScroll: true,
-                                preserveState: true,
-                                onSuccess: () =>
-                                    setShowOverrideReleaseModal(false),
-                                onError: (errors) => {
-                                    const record = errors as Record<
-                                        string,
-                                        string | undefined
-                                    >;
-                                    setOverrideReleaseError(
-                                        record.override_reason ??
-                                            record.maintenance ??
-                                            record.message ??
-                                            Object.values(record).find(
-                                                Boolean,
-                                            ) ??
-                                            'Could not override post-repair release.',
-                                    );
-                                },
-                                onFinish: () => setOverrideReleaseBusy(false),
-                            },
-                        );
-                    }}
-                />
-            )}
         </>
     );
 }

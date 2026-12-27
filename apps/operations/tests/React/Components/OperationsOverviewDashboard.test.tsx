@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
@@ -254,13 +254,15 @@ describe('OperationsOverviewDashboard', () => {
         const hero = screen.getByRole('region', {
             name: /^Fuel request · 150 L diesel$/,
         });
-        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
+        // No total until today's jobs are checked.
+        expect(hero).toHaveTextContent(/Next decision(?! ·)/);
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
         ).toHaveTextContent(/\d+ of \d+ ready now · \d+ free · \d+ on a job/);
         expect(
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
+        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
 
         // The old dashboard pieces are gone from Today.
         expect(
@@ -269,6 +271,74 @@ describe('OperationsOverviewDashboard', () => {
         expect(
             screen.queryByRole('button', { name: /Users & Credentials/i }),
         ).not.toBeInTheDocument();
+    });
+
+    it('names the units and people nobody can send out, with a way to each list', () => {
+        mockAuthRole = 'operations_manager';
+        const blockedCrane = {
+            ...mockAssets[0],
+            id: 204,
+            code: 'CRN-204',
+            kind: 'mobile_crane',
+            status: { value: 'available', label: 'Available' },
+            is_dispatchable: false,
+            blocking_work_orders_count: 0,
+            dispatchability: {
+                is_dispatchable: false,
+                blockers: [
+                    {
+                        code: 'inspection',
+                        label: 'Workshop inspection required',
+                        detail: '',
+                    },
+                ],
+            },
+        } as unknown as AssetViewModel;
+
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[blockedCrane]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={[]}
+                crewStanding={{
+                    total: 22,
+                    held: [
+                        {
+                            id: 14,
+                            name: 'Ernesto Villanueva',
+                            state: 'blocked',
+                            reason: 'No driver licence recorded',
+                        },
+                    ],
+                }}
+                heldUnitTotal={7}
+                capabilities={capabilities}
+                availableSections={['overview', 'assets', 'assign']}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const card = screen.getByRole('region', { name: 'Readiness' });
+        expect(card).toHaveTextContent("7 units can't go out");
+        expect(card).toHaveTextContent('and 6 more');
+        expect(card).toHaveTextContent('CRN-204: Workshop inspection required');
+        expect(card).toHaveTextContent("1 of 22 operators can't be assigned");
+        expect(card).toHaveTextContent(
+            'Ernesto Villanueva: No driver licence recorded',
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'See units' }));
+        expect(mockOnSectionChange).toHaveBeenLastCalledWith('assets', {
+            params: { asset_attention: 'needs_attention' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'See operators' }));
+        expect(mockOnSectionChange).toHaveBeenLastCalledWith(
+            'assign',
+            undefined,
+        );
     });
 
     it('opens Fleet from the readiness card', () => {

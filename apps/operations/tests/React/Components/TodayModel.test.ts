@@ -5,6 +5,7 @@ import {
     buildManagerDoNow,
     dayHint,
     handledTodayTarget,
+    nextFreeCranes,
     operatorIdForHosAsset,
 } from '@/components/dashboards/today/today-model';
 import type {
@@ -174,7 +175,9 @@ describe('manager Do now', () => {
                         hos: {
                             dole_warning: true,
                             fatigue_status: 'warning',
-                            hours_elapsed: 9.2,
+                            // Eleven hours on shift, but only operating plus driving counts.
+                            hours_elapsed: 11.4,
+                            limit_counter_minutes: 552,
                             duty_status_label: 'Operating',
                         },
                     } as unknown as Partial<AssetViewModel>),
@@ -549,5 +552,43 @@ describe('handledTodayTarget', () => {
             label: 'Review approval',
             section: 'approvals',
         });
+    });
+});
+
+describe('nextFreeCranes', () => {
+    it('names mobile and tower cranes, not only the plain crane kind', () => {
+        const cranes = [
+            asset({
+                id: 1,
+                code: 'MOB-1',
+                kind: 'mobile_crane',
+                is_dispatchable: true,
+            }),
+            asset({
+                id: 2,
+                code: 'TWR-1',
+                kind: 'tower_crane',
+                is_dispatchable: true,
+            }),
+        ];
+
+        const line = nextFreeCranes(cranes, []);
+
+        expect(line).toContain('MOB-1');
+        expect(line).toContain('TWR-1');
+    });
+
+    it('never offers a crane the server says cannot be dispatched, or a truck', () => {
+        const units = [
+            asset({ id: 1, code: 'CRN-9', is_dispatchable: false }),
+            asset({
+                id: 2,
+                code: 'TRK-1',
+                kind: 'truck',
+                is_dispatchable: true,
+            }),
+        ];
+
+        expect(nextFreeCranes(units, [])).toBeNull();
     });
 });

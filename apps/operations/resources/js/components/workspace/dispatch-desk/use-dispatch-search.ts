@@ -64,6 +64,17 @@ function dispatchSearchReducer(
     }
 }
 
+/** The list's "Needs attention" filter covers every date, like the header count. */
+export function attentionSpansAllDates(
+    state: Pick<DispatchDeskUrlState, 'attentionOnly' | 'view' | 'mode'>,
+): boolean {
+    return (
+        state.attentionOnly &&
+        state.view === 'schedule' &&
+        state.mode === 'list'
+    );
+}
+
 export function dispatchSearchParams(state: DispatchDeskUrlState): string {
     const params = new URLSearchParams({
         view: state.view,
@@ -92,7 +103,7 @@ export function dispatchSearchParams(state: DispatchDeskUrlState): string {
         params.set('needs_assignment', '1');
     }
 
-    if (state.view === 'schedule') {
+    if (state.view === 'schedule' && !attentionSpansAllDates(state)) {
         const period = state.mode === 'list' ? 'day' : state.period;
         const start = dateFromLocalKey(
             period === 'week' ? startOfWeekLocalDate(state.date) : state.date,

@@ -8,6 +8,7 @@ import type {
     DispatchJobViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    CrewStandingViewModel,
     HandledTodayItemViewModel,
     LocationUpdateViewModel,
     ScopeRefreshState,
@@ -30,6 +31,9 @@ export interface OperationsOverviewDashboardProps {
     users?: WorkspaceUserViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
+    /** Every unit that can't go out, not only the loaded ones. */
+    heldUnitTotal?: number;
     capabilities: WorkspaceCapabilities;
     availableSections: WorkspaceSection[];
     /** Full count of visible assets; `assets` may be a bounded sample. */
@@ -92,6 +96,8 @@ export function OperationsOverviewDashboard(
             approvals={props.approvals}
             gptRecommendations={props.gptRecommendations}
             handledToday={props.handledToday}
+            crewStanding={props.crewStanding}
+            heldUnitTotal={props.heldUnitTotal}
             capabilities={props.capabilities}
             availableSections={props.availableSections}
             workspaceRefresh={props.workspaceRefresh}

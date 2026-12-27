@@ -1,3 +1,4 @@
+import { isOnlyInUse } from '@/components/workspace/fleet/fleet-readiness';
 import { isUnreviewedAnomaly } from '@/components/workspace/fuel/fuel-helpers';
 import { parseScheduleDate } from '@/lib/date-utils';
 import { humanize } from '@/lib/formatters';
@@ -564,7 +565,6 @@ export const FLEET_BUCKET_LABELS: Record<FleetBucket, string> = {
     not_cleared: 'Not cleared',
 };
 
-const ON_JOB_STATUSES = ['assigned', 'working', 'in_transit', 'on_site'];
 const MAINTENANCE_STATUSES = [
     'under_inspection',
     'under_maintenance',
@@ -578,7 +578,8 @@ export function fleetBucket(asset: AssetViewModel): FleetBucket {
         return 'blocked';
     }
 
-    if (ON_JOB_STATUSES.includes(asset.status.value)) {
+    // Same rule as Fleet: a working unit with, say, an expired permit is a problem.
+    if (isOnlyInUse(asset)) {
         return 'on_job';
     }
 

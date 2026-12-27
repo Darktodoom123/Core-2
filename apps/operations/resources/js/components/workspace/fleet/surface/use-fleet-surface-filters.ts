@@ -66,8 +66,26 @@ export function useFleetSurfaceFilters({
         ? categoryFilter
         : null;
 
-    const [triageFilter, setTriageFilter] =
+    const [localTriageFilter, setLocalTriageFilter] =
         useState<FleetAttentionFilter | null>(null);
+    // With server pages the attention filter narrows the whole list, via the URL.
+    // Tracking freshness lives in the tracking service, so that one filter stays
+    // on the loaded page and says so in its label.
+    const triageFilter =
+        isServerPaginated && localTriageFilter !== 'stale_gps'
+            ? fleetQuery.state.attention
+            : localTriageFilter;
+    const setTriageFilter = (filter: FleetAttentionFilter | null) => {
+        setLocalTriageFilter(filter);
+
+        if (isServerPaginated) {
+            const serverFilter = filter === 'stale_gps' ? null : filter;
+
+            if (serverFilter !== fleetQuery.state.attention) {
+                fleetQuery.setAttention(serverFilter);
+            }
+        }
+    };
     const [localScopeTab, setLocalScopeTab] = useState<
         'all' | 'fleet' | 'equipment'
     >(
@@ -373,6 +391,7 @@ export function useFleetSurfaceFilters({
         mapCategoryFilter,
         triageFilter,
         setTriageFilter,
+        setLocalTriageFilter,
         localScopeTab,
         setLocalScopeTab,
         scopeTab,

@@ -32,6 +32,7 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
         conflicts,
         assignmentCount,
         attentionCount,
+        allDates,
         stageCounts,
         viewJobs,
         upcomingJobs,
@@ -73,6 +74,7 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                 date={state.date}
                                 filters={filters}
                                 attentionCount={attentionCount}
+                                allDates={allDates}
                                 assignmentCount={assignmentCount}
                                 completeSearch={Boolean(search.page)}
                                 refreshing={refreshing || search.pending}
@@ -120,7 +122,9 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                 jobs={viewJobs}
                                 conflicts={conflicts}
                                 selectedJobId={state.selectedJobId}
-                                dateKey={isSchedule ? state.date : null}
+                                dateKey={
+                                    isSchedule && !allDates ? state.date : null
+                                }
                                 refreshing={refreshing}
                                 returnTo={returnTo}
                                 onSelectJob={selectJob}
@@ -132,10 +136,13 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                           : 'schedule'
                                 }
                                 groupLabel={
-                                    isSchedule
-                                        ? deskGroupLabel(state.date, today)
-                                        : null
+                                    allDates
+                                        ? 'Needs attention · all dates'
+                                        : isSchedule
+                                          ? deskGroupLabel(state.date, today)
+                                          : null
                                 }
+                                groupCount={search.page?.total}
                                 upcoming={upcomingJobs}
                                 onSelectUpcoming={(job) => {
                                     const startDateKey = job.scheduled_start
@@ -175,6 +182,13 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                 <DeskPager
                                     page={search.page ?? null}
                                     shown={viewJobs.length}
+                                    scope={
+                                        allDates
+                                            ? 'across all dates'
+                                            : isSchedule
+                                              ? `on ${formatDeskDate(state.date)}`
+                                              : null
+                                    }
                                     pending={search.pending}
                                     snapshotNote={
                                         search.page

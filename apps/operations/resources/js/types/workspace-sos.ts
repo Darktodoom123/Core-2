@@ -65,6 +65,8 @@ export interface SosIncidentViewModel {
         reference: string;
         title: string;
         site: string | null;
+        /** Units out on this job; the phone rarely names the one involved. */
+        units?: Array<{ id: number; code: string; name: string }>;
     } | null;
     asset: {
         id: number;

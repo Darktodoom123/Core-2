@@ -132,9 +132,25 @@ it('rejects invalid query parameters', function (array $query, string $field): v
     [['view' => 'history', 'q' => ['bad']], 'q'],
     [['view' => 'history', 'q' => str_repeat('a', 201)], 'q'],
     [['view' => 'schedule'], 'ends_after'],
+    [['view' => 'schedule', 'attention' => 0], 'ends_after'],
+    [['view' => 'schedule', 'attention' => 1, 'ends_after' => '2026-09-06T00:00:00Z'], 'starts_before'],
     [['view' => 'schedule', 'ends_after' => 'tomorrow', 'starts_before' => 'next week'], 'ends_after'],
     [['view' => 'schedule', 'ends_after' => '2026-09-06T00:00:00Z', 'starts_before' => '2026-09-05T00:00:00Z'], 'starts_before'],
 ]);
+
+it('lists what needs attention on every date, as the desk asks for it', function (): void {
+    $user = deskJobsUser();
+    $soon = deskJobsFixture($user, ['status' => 'draft', 'scheduled_start' => now()->addDay(), 'scheduled_end' => now()->addDay()->addHours(4)]);
+    $far = deskJobsFixture($user, ['status' => 'draft', 'scheduled_start' => now()->addMonths(3), 'scheduled_end' => now()->addMonths(3)->addHours(4)]);
+
+    // Exactly what dispatchSearchParams() sends: an empty search and no dates.
+    $response = $this->actingAs($user)
+        ->getJson('/operations/dispatch-desk/jobs?view=schedule&q=&source=all&page=1&attention=1')
+        ->assertOk();
+
+    expect($response->json('total'))->toBe($response->json('attention_total'))
+        ->and(array_column($response->json('jobs'), 'id'))->toEqualCanonicalizing([$soon->id, $far->id]);
+});
 
 it('shows a direct dispatch picked for a late local hour on that local day in the schedule', function (): void {
     $user = deskJobsUser();

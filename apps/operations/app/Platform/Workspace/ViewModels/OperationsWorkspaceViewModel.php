@@ -146,6 +146,15 @@ final class OperationsWorkspaceViewModel
     }
 
     /**
+     * @param  Collection<int, User>  $users
+     * @return array{total: int, held: list<array{id: int, name: string, state: string, reason: string|null}>}|null
+     */
+    public static function crewStanding(Collection $users): ?array
+    {
+        return IdentityWorkspaceViewModel::crewStanding($users);
+    }
+
+    /**
      * @param  Collection<int, AuditEvent>  $events
      * @return array<int, array<string, mixed>>
      */

@@ -1,6 +1,8 @@
 <?php
 
+use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -63,6 +65,32 @@ it('lists completed shifts newest first with DOLE flags and the asset', function
         ->assertJsonPath('data.1.counted_minutes', 560)
         ->assertJsonPath('data.1.near_limit', true)
         ->assertJsonPath('data.1.cap_reached', false);
+});
+
+it('includes the duty still running, so the parts add up to the counted time', function (): void {
+    $shift = ($this->shift)($this->ana, 0, [
+        'status' => ShiftStatus::ACTIVE,
+        'started_at' => now()->subHours(4),
+        'ended_at' => null,
+        'operating_minutes' => 0,
+        'driving_minutes' => 60,
+        'is_certified' => false,
+        'certified_at' => null,
+    ]);
+    OperatorDutyLog::query()->create([
+        'operator_shift_id' => $shift->id,
+        'user_id' => $this->ana->id,
+        'duty_status' => DutyStatus::OPERATING,
+        'started_at' => now()->subMinutes(150),
+    ]);
+
+    $this->actingAs($this->manager)
+        ->getJson('/operations/hos-shifts')
+        ->assertOk()
+        ->assertJsonPath('data.0.operating_minutes', 150)
+        ->assertJsonPath('data.0.driving_minutes', 60)
+        ->assertJsonPath('data.0.standby_minutes', 30)
+        ->assertJsonPath('data.0.counted_minutes', 210);
 });
 
 it('filters by flag, operator, name search and period', function (): void {

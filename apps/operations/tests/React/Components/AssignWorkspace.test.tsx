@@ -161,4 +161,36 @@ describe('Assign', () => {
             screen.getByRole('tab', { name: 'Coverage plans' }),
         ).toHaveAttribute('aria-selected', 'true');
     });
+
+    it('counts every operator the server lists', () => {
+        const listed = [1, 2].map((id) => ({
+            id,
+            name: `Operator ${id}`,
+            role: 'crane_operator',
+            role_label: 'Operator',
+            is_active: true,
+            suspended_at: null,
+            availability_status: null,
+            has_credentials: false,
+            readiness: {
+                state: 'blocked' as const,
+                reason: 'No operator certification or driver licence recorded',
+                roles: [],
+            },
+        }));
+
+        render(
+            <AssignWorkspace
+                users={listed}
+                assets={[]}
+                jobs={[]}
+                planning={null}
+                refreshing={false}
+            />,
+        );
+
+        expect(
+            screen.getByRole('tab', { name: /Operators/ }),
+        ).toHaveTextContent('2');
+    });
 });

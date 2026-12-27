@@ -35,6 +35,7 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'asset_scope',
         'asset_search',
         'asset_category',
+        'asset_attention',
         'asset_free_from',
         'asset_free_until',
         'asset_page',

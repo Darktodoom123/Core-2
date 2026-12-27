@@ -100,12 +100,12 @@ Normal dispatch activation never opens an approval (`BR-DSP-032`). A `reassignme
 ### A8. Fix a blocked asset (Fleet)
 
 1. In the sidebar, click **Fleet**.
-2. The asset list opens first (use **All** / **Vehicles** / **Cranes & equipment** scope tabs; **Show map** switches to **Live tracking**). Narrow the list with **Filter** (`Ready for dispatch`, `Holds / maintenance`, `Inspection required`, or asset type), the **Exceptions** menu (**Lockouts**, **Blocking orders**, **DVIR defects**, **Stale GPS**, **Permit expired**, **Permit expiring**, **Permit missing**), or search. Click the unit.
+2. The asset list opens first (use **All** / **Vehicles** / **Cranes & equipment** scope tabs; **Show map** switches to **Live tracking**). Narrow the list with **Filter** (`Can be dispatched`, `Holds / maintenance`, `Inspection required`, or asset type), the **Needs attention** chip, the **Exceptions** menu (**Lockouts**, **Blocking orders**, **DVIR defects**, **Stale GPS**, **Permit expired**, **Permit expiring**, **Permit missing**), or search. Click the unit.
 3. The top of the asset detail lists every dispatch blocker and its direct fix action (**Record inspection**, **View work orders**, **View permits**, or **Change status**). Review the **Latest field DVIR** and **Walkaround Photos**.
 4. Under **Maintenance**, click **Open maintenance work order**. Describe the defect and whether it blocks dispatch, then submit. Opening a work order moves the asset to `under_maintenance` (`FR-AST-004`).
 5. Once repaired, click **Record repair**, fill in **Work performed** and **Parts used**, and click **Record repair completion**.
 6. Under **Inspections**, click **Record workshop inspection**. Choose **Post-repair verification** (`post_repair`, one of the three workshop types exposed in the web UI alongside `maintenance` and `safety`) and result **Passed**, complete the checklist, and save (`BR-AST-005`).
-7. Back in **Maintenance**, click **Release work order** and confirm release (or provide an audited managerial override reason if releasing via override). The asset becomes dispatchable only when no blocking work orders remain and permits/PM are valid.
+7. Back in **Maintenance**, click **Release to service…**, enter the work performed and click **Release to service** (without a passing post-repair verification, choose **Release by managerial override…** and give a reason). The asset becomes dispatchable only when no blocking work orders remain and permits/PM are valid.
 
 ### A8b. Check a crane before assigning it (Fleet → Cranes & equipment)
 

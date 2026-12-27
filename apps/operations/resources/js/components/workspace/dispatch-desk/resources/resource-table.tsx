@@ -1,3 +1,4 @@
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { ReadinessChip, StatusBadge } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { formatDeskDate } from '../dispatch-desk-helpers';
@@ -5,6 +6,7 @@ import {
     formatQualificationLine,
     isStaleHosShift,
     operatorBlockerLabel,
+    standingNote,
 } from './dispatch-resources-helpers';
 import type { DispatchResourcesFullPageState } from './use-dispatch-resources-full-page';
 
@@ -42,19 +44,19 @@ export function ResourceTable({
                     aria-label="Resource results"
                     className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
-                    <table className="w-full border-collapse text-left text-sm">
+                    <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-sm">
                         <thead>
                             <tr className="border-b border-line bg-surface text-xs font-bold text-ink-soft">
-                                <th className="w-[156px] px-4 py-2.5">
+                                <th className="w-[26%] px-4 py-2.5">
                                     Status &amp; blocker
                                 </th>
-                                <th className="px-4 py-2.5">
+                                <th className="w-[22%] px-4 py-2.5">
                                     Person &amp; role
                                 </th>
                                 <th className="px-4 py-2.5">
                                     Qualifications &amp; licence
                                 </th>
-                                <th className="px-4 py-2.5">
+                                <th className="w-[22%] px-4 py-2.5">
                                     Leave &amp; schedule
                                 </th>
                             </tr>
@@ -85,48 +87,42 @@ export function ResourceTable({
                                         row.user,
                                     );
                                     const hos = row.user?.hos_summary ?? null;
+                                    const note = standingNote(row);
                                     const scheduleLine =
-                                        group.id === 'blocked'
+                                        group.id === 'leave'
                                             ? {
-                                                  text: row.hasOverlap
-                                                      ? 'Overlapping jobs'
-                                                      : 'Blocked',
-                                                  tone: 'muted' as const,
+                                                  text: `${row.status} · ${formatDeskDate(date)}`,
+                                                  tone: 'ink' as const,
                                               }
-                                            : group.id === 'leave'
+                                            : isStaleHosShift(hos)
                                               ? {
-                                                    text: `${row.status} · ${formatDeskDate(date)}`,
-                                                    tone: 'ink' as const,
+                                                    text: 'Unclosed shift (>24 h)',
+                                                    tone: 'danger' as const,
                                                 }
-                                              : isStaleHosShift(hos)
+                                              : hos?.dole_limit_reached
                                                 ? {
-                                                      text: 'Unclosed shift (>24 h)',
+                                                      text: '10 h cap · Next shift',
                                                       tone: 'danger' as const,
                                                   }
-                                                : hos?.dole_limit_reached
+                                                : hos?.dole_warning
                                                   ? {
-                                                        text: '10 h cap · Next shift',
-                                                        tone: 'danger' as const,
+                                                        text: `${hos.hours_elapsed} h today · Near cap`,
+                                                        tone: 'warning' as const,
                                                     }
-                                                  : hos?.dole_warning
+                                                  : row.commitments.length > 0
                                                     ? {
-                                                          text: `${hos.hours_elapsed} h today · Near cap`,
-                                                          tone: 'warning' as const,
+                                                          text: row.commitments
+                                                              .map(
+                                                                  (j) =>
+                                                                      j.reference,
+                                                              )
+                                                              .join(', '),
+                                                          tone: 'ink' as const,
                                                       }
-                                                    : row.commitments.length > 0
-                                                      ? {
-                                                            text: row.commitments
-                                                                .map(
-                                                                    (j) =>
-                                                                        j.reference,
-                                                                )
-                                                                .join(', '),
-                                                            tone: 'ink' as const,
-                                                        }
-                                                      : {
-                                                            text: `Free ${formatDeskDate(date)}`,
-                                                            tone: 'muted' as const,
-                                                        };
+                                                    : {
+                                                          text: 'No jobs this day',
+                                                          tone: 'muted' as const,
+                                                      };
 
                                     return (
                                         <tr
@@ -154,11 +150,21 @@ export function ResourceTable({
                                                     />
                                                 ) : row.unrecorded ? (
                                                     <StatusBadge status="unknown" />
+                                                ) : group.id === 'check' ? (
+                                                    <ReadinessChip
+                                                        tone="neutral"
+                                                        label={row.status}
+                                                    />
                                                 ) : (
                                                     <ReadinessChip
                                                         tone="ready"
                                                         label="Ready"
                                                     />
+                                                )}
+                                                {note && (
+                                                    <span className="mt-1 block text-xs text-ink">
+                                                        {note}
+                                                    </span>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 align-middle">
@@ -178,16 +184,22 @@ export function ResourceTable({
                                                         {row.name}
                                                     </span>
                                                 </button>
+                                                <ActiveSosMark
+                                                    workerId={row.id}
+                                                    className="mt-1"
+                                                />
                                             </td>
                                             <td className="px-4 py-3 align-middle">
                                                 {qual.tone === 'danger' ? (
                                                     <ReadinessChip
                                                         tone="danger"
+                                                        className="rounded-lg whitespace-normal"
                                                         label={qual.text}
                                                     />
                                                 ) : qual.tone === 'warning' ? (
                                                     <ReadinessChip
                                                         tone="warning"
+                                                        className="rounded-lg whitespace-normal"
                                                         label={qual.text}
                                                     />
                                                 ) : (
@@ -211,7 +223,7 @@ export function ResourceTable({
                                                         label={
                                                             scheduleLine.text
                                                         }
-                                                        className="tabular-nums"
+                                                        className="rounded-lg whitespace-normal tabular-nums"
                                                     />
                                                 ) : scheduleLine.tone ===
                                                   'warning' ? (
@@ -220,7 +232,7 @@ export function ResourceTable({
                                                         label={
                                                             scheduleLine.text
                                                         }
-                                                        className="tabular-nums"
+                                                        className="rounded-lg whitespace-normal tabular-nums"
                                                     />
                                                 ) : (
                                                     <span

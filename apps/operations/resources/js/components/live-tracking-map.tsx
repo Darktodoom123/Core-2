@@ -7,6 +7,7 @@ import {
     useRef,
     useState,
 } from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { Button } from '@/components/ui';
 import { FleetAssetCategoryIcon } from '@/components/workspace/fleet/fleet-asset-category-icon';
 import {
@@ -20,6 +21,7 @@ import {
     getFleetLocationFreshnessLabel,
     hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
+import { mappedUnitStatus } from '@/components/workspace/fleet/fleet-readiness';
 import { formatCoordinates } from '@/lib/coordinates';
 import { useTheme } from '@/lib/use-theme';
 import { cn } from '@/lib/utils';
@@ -528,10 +530,9 @@ export function LiveTrackingMap({
                                     const category = classifyFleetAsset(
                                         location.asset!,
                                     );
-                                    const operationalStatus =
-                                        location.asset?.status_label ??
-                                        location.asset?.status ??
-                                        'Operational status unavailable';
+                                    const operationalStatus = mappedUnitStatus(
+                                        location.asset!,
+                                    );
                                     const freshnessLabel =
                                         getFleetLocationFreshnessLabel(
                                             location,
@@ -597,13 +598,28 @@ export function LiveTrackingMap({
                                                 <div className="min-w-0 flex-1">
                                                     <div className="min-w-0">
                                                         <div className="min-w-0">
-                                                            <span className="block truncate text-sm font-semibold text-ink">
-                                                                {location.asset
-                                                                    ?.code ??
-                                                                    location
+                                                            <span className="flex flex-wrap items-center gap-1.5">
+                                                                <span className="truncate text-sm font-semibold text-ink">
+                                                                    {location
                                                                         .asset
-                                                                        ?.name ??
-                                                                    'Asset'}
+                                                                        ?.code ??
+                                                                        location
+                                                                            .asset
+                                                                            ?.name ??
+                                                                        'Asset'}
+                                                                </span>
+                                                                <ActiveSosMark
+                                                                    assetId={
+                                                                        location
+                                                                            .asset
+                                                                            ?.id
+                                                                    }
+                                                                    jobId={
+                                                                        location
+                                                                            .job
+                                                                            ?.id
+                                                                    }
+                                                                />
                                                             </span>
                                                             <span className="mt-0.5 line-clamp-2 block text-xs leading-4 text-ink-soft">
                                                                 {location.asset

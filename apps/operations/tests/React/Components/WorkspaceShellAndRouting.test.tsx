@@ -21,6 +21,7 @@ import type {
 
 let mockPageUrl = '/?view=overview';
 let mockEchoInstance: unknown = null;
+const mockPoll = { start: vi.fn(), stop: vi.fn() };
 
 vi.mock('@inertiajs/react', () => ({
     Head: ({ children }: { children?: React.ReactNode }) => (
@@ -52,10 +53,7 @@ vi.mock('@inertiajs/react', () => ({
         component: 'workspace',
         version: null,
     }),
-    usePoll: () => ({
-        start: vi.fn(),
-        stop: vi.fn(),
-    }),
+    usePoll: () => mockPoll,
     router: {
         visit: vi.fn(),
         get: vi.fn(),
@@ -134,6 +132,7 @@ function makeWorkspaceProps(
         serviceRequests: [],
         assets: [],
         assets_total: 0,
+        assets_pagination: null,
         fuelRequests: [],
         locations: [],
         approvals: [],
@@ -311,6 +310,64 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         }
     });
 
+    it('does not refresh in the background again after Back replaced the page', () => {
+        const reloadMock = vi.mocked(router.reload);
+        const { unmount } = render(<Workspace {...makeWorkspaceProps()} />);
+
+        window.history.replaceState({}, '', '/?view=assets');
+        fireEvent(window, new PopStateEvent('popstate'));
+        const reload = reloadMock.mock.lastCall?.[0];
+        unmount();
+        mockPoll.start.mockClear();
+        reload?.onFinish?.({} as never);
+
+        expect(mockPoll.start).not.toHaveBeenCalled();
+    });
+
+    it('shows the section in the address when Back rebuilds the page from history', () => {
+        // Section visits never refresh initial_section, so history still says Today.
+        mockPageUrl = '/?view=notifications';
+        window.history.replaceState({}, '', mockPageUrl);
+
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    initial_section: 'overview',
+                    notifications: [],
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', { level: 1, name: 'Notifications' }),
+        ).toBeInTheDocument();
+    });
+
+    it('never counts a list Fleet had filtered on Today, and asks for the whole fleet', () => {
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    assets_pagination: {
+                        current_page: 1,
+                        last_page: 1,
+                        per_page: 50,
+                        total: 2,
+                        filtered: true,
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Readiness' }),
+        ).not.toBeInTheDocument();
+        expect(router.reload).toHaveBeenCalledWith(
+            expect.objectContaining({
+                only: expect.arrayContaining(['assets', 'assets_pagination']),
+            }),
+        );
+    });
+
     it('resyncs useServerListQuery state when usePage().url changes or popstate fires', () => {
         mockPageUrl = '/?view=fuel&fuel_request=10&fuel_search=diesel';
         window.history.replaceState({}, '', mockPageUrl);
@@ -468,6 +525,12 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
                     notifications: [],
                     notifications_total: 3,
                     notifications_has_more: false,
+                    notifications_category_counts: {
+                        safety: 0,
+                        dispatch: 3,
+                        fuel: 0,
+                        system: 0,
+                    },
                     badges: {
                         jobs: 0,
                         pending_approvals: 0,

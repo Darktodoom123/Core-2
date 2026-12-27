@@ -66,6 +66,7 @@ final class SafetyWorkspaceViewModel
                     'reference' => (string) $dispatch->getAttribute('reference'),
                     'title' => (string) $dispatch->getAttribute('title'),
                     'site' => $dispatch->getAttribute('site'),
+                    'units' => self::sosUnits($dispatch),
                 ],
                 'asset' => $asset === null ? null : [
                     'id' => (int) $asset->getKey(),
@@ -97,6 +98,32 @@ final class SafetyWorkspaceViewModel
             'role_label' => (string) $contact->role_label,
             'escalation_order' => (int) $contact->escalation_order,
         ])->all());
+    }
+
+    /**
+     * Units out on the worker's job: the phone rarely names the one involved.
+     *
+     * @return list<array{id: int, code: string, name: string}>
+     */
+    private static function sosUnits(Model $dispatch): array
+    {
+        if (! $dispatch->relationLoaded('assetAssignments')) {
+            return [];
+        }
+
+        $units = [];
+        foreach ($dispatch->getRelationValue('assetAssignments') as $assignment) {
+            $unit = self::sosRelation($assignment, 'asset');
+            if ($unit !== null) {
+                $units[(int) $unit->getKey()] = [
+                    'id' => (int) $unit->getKey(),
+                    'code' => (string) $unit->getAttribute('code'),
+                    'name' => (string) $unit->getAttribute('name'),
+                ];
+            }
+        }
+
+        return array_values($units);
     }
 
     private static function sosRelation(Model $model, string $relation): ?Model

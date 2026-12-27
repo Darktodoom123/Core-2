@@ -5,9 +5,8 @@ import type {
 
 export type FleetPermitIssue = 'expired' | 'expiring' | 'missing';
 
-export interface FleetPermitBadge {
-    issue: FleetPermitIssue;
-    tone: 'danger' | 'warning' | 'neutral';
+export interface FleetPermitReminder {
+    tone: 'warning' | 'neutral';
     label: string;
 }
 
@@ -42,48 +41,38 @@ export function describeDaysLeft(daysLeft: number): string {
     return daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`;
 }
 
-export function getFleetPermitBadge(
+/**
+ * A permit note that does not stop dispatch: one expiring soon, or records not
+ * on file. Permits that block belong to the readiness answer instead.
+ */
+export function getFleetPermitReminder(
     asset: AssetViewModel,
-): FleetPermitBadge | null {
-    const compliance = asset.permit_compliance;
-    const issue = getFleetPermitIssue(asset);
+): FleetPermitReminder | null {
+    const items = (asset.permit_compliance?.items ?? []).filter(
+        (item) => !item.blocks_dispatch,
+    );
 
-    if (!compliance || !issue) {
+    if (asset.permit_compliance?.state === 'expiring') {
+        const [soonest] = items
+            .filter((item) => item.state === 'valid' && item.days_left !== null)
+            .sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0));
+
+        if (soonest) {
+            return {
+                tone: 'warning',
+                label: `${shortPermitLabel(soonest)} expires ${describeDaysLeft(soonest.days_left ?? 0)}`,
+            };
+        }
+    }
+
+    const [first, ...more] = items.filter((item) => item.state === 'missing');
+
+    if (!first) {
         return null;
     }
 
-    const matching = compliance.items.filter((item) =>
-        issue === 'expired'
-            ? item.state === 'expired' || item.state === 'revoked'
-            : issue === 'missing'
-              ? item.state === 'missing'
-              : item.state === 'valid' && item.days_left !== null,
-    );
-
-    if (issue === 'expiring') {
-        const soonest = [...matching].sort(
-            (a, b) => (a.days_left ?? 0) - (b.days_left ?? 0),
-        )[0];
-
-        return {
-            issue,
-            tone: 'warning',
-            label: `${shortPermitLabel(soonest)} expires ${describeDaysLeft(soonest.days_left ?? 0)}`,
-        };
-    }
-
-    const [first] = matching;
-    const more = matching.length > 1 ? ` +${matching.length - 1}` : '';
-
-    return issue === 'expired'
-        ? {
-              issue,
-              tone: 'danger',
-              label: `${shortPermitLabel(first)} ${first.state === 'revoked' ? 'revoked' : 'expired'}${more}`,
-          }
-        : {
-              issue,
-              tone: first.blocks_dispatch ? 'danger' : 'neutral',
-              label: `${shortPermitLabel(first)} missing${more}`,
-          };
+    return {
+        tone: 'neutral',
+        label: `Reminder: ${shortPermitLabel(first)} not recorded${more.length > 0 ? `, +${more.length} more` : ''}`,
+    };
 }

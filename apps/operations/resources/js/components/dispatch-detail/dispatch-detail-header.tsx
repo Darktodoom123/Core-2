@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { JobSosMark } from '@/components/sos/active-sos';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatDateTime, formatWorkWindow } from '@/lib/formatters';
@@ -43,6 +44,7 @@ export function DispatchDetailHeader({
         >
             <div className="flex flex-wrap items-center gap-1.5">
                 <CanonicalStatusBadge status={job.status} />
+                <JobSosMark jobId={job.id} />
                 {activationBlocked && (
                     <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
                         Activation blocked

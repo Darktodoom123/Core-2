@@ -119,7 +119,12 @@ final class ShiftHistoryQuery
     public function serialize(OperatorShift $shift, CarbonImmutable $now): array
     {
         $isOpen = $shift->status->isOpen();
-        $countedMinutes = DoleOperatingLimit::minutesUsed($shift, $isOpen ? $shift->activeDutyLog : null, $now);
+        $activeLog = $isOpen ? $shift->activeDutyLog : null;
+        $countedMinutes = DoleOperatingLimit::minutesUsed($shift, $activeLog, $now);
+        // The duty still running is not in the shift totals yet; without it the parts would not add up.
+        $running = static fn (DutyStatus $status): int => $activeLog !== null && $activeLog->duty_status === $status
+            ? (int) max(0, $activeLog->started_at->diffInMinutes($now))
+            : 0;
 
         return [
             'id' => (int) $shift->id,
@@ -137,10 +142,10 @@ final class ShiftHistoryQuery
             'is_open' => $isOpen,
             'started_at' => $shift->started_at->toIso8601String(),
             'ended_at' => $shift->ended_at?->toIso8601String(),
-            'operating_minutes' => (int) $shift->operating_minutes,
-            'driving_minutes' => (int) $shift->driving_minutes,
-            'standby_minutes' => (int) $shift->standby_minutes,
-            'break_minutes' => (int) $shift->break_minutes,
+            'operating_minutes' => (int) $shift->operating_minutes + $running(DutyStatus::OPERATING),
+            'driving_minutes' => (int) $shift->driving_minutes + $running(DutyStatus::DRIVING),
+            'standby_minutes' => (int) $shift->standby_minutes + $running(DutyStatus::STANDBY),
+            'break_minutes' => (int) $shift->break_minutes + $running(DutyStatus::ON_BREAK),
             'counted_minutes' => $countedMinutes,
             'near_limit' => $countedMinutes >= DoleOperatingLimit::WARNING_MINUTES,
             'cap_reached' => $countedMinutes >= DoleOperatingLimit::CAP_MINUTES || $shift->status === ShiftStatus::LOCKED_OUT,

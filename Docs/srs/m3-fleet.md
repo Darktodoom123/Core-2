@@ -141,6 +141,15 @@ the **shared asset rules** that also apply to cranes and equipment
   (`asset_free_from`/`asset_free_until`), URL-persisted `?asset=<id>`
   selection (`selectedAsset`, resolving records past page 1), the action that
   fixes each blocker, and **Force-release unit link…** ([FR-ASG-041](m2-assignment.md)).
+- **FR-FLT-002** · Implemented — Each asset shows one readiness answer (can be
+  dispatched, can't be dispatched with the first reason, or in use); permits
+  that do not block are shown separately as reminders. "Needs attention" means
+  cannot be dispatched for any reason other than being out on a job (`assigned`,
+  `working`); those units read "In use". It is filtered (`asset_attention`) and counted on the
+  server over the whole list, with the same rule as the sidebar badge
+  (`NonDispatchableAssetFilter`). Release has one form: the verified path first,
+  and the managerial override as a separate step with a typed reason
+  ([BR-AST-005](#31-shared-asset-rules-fleet-and-crane--equipment)).
 
 ## 3.4 Driver Vehicle Inspection Report (DVIR)
 

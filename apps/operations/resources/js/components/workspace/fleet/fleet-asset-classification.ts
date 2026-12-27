@@ -90,6 +90,23 @@ export function classifyFleetAsset(
     return 'other';
 }
 
+export type FleetScope = 'all' | 'fleet' | 'equipment';
+
+/** The two register tabs: trucks and vehicles, or everything else. */
+export function filterFleetLocationsByScope<
+    T extends { asset: ClassifiableFleetAsset | null },
+>(locations: T[], scope: FleetScope): T[] {
+    if (scope === 'all') {
+        return locations;
+    }
+
+    return locations.filter(({ asset }) => {
+        const isVehicle = asset?.kind === 'truck' || asset?.kind === 'vehicle';
+
+        return asset !== null && isVehicle === (scope === 'fleet');
+    });
+}
+
 export function filterFleetLocationsByCategory<
     T extends {
         asset: ClassifiableFleetAsset | null;

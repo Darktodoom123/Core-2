@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { AlertTriangle, CheckCircle2, Lock, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { JobSosMark } from '@/components/sos/active-sos';
 import { DetailPanel, PriorityBadge } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
@@ -314,6 +315,7 @@ export function DispatchReviewPanel({
             moreButtonLabel={`More actions for ${job.reference}`}
             flags={
                 <>
+                    <JobSosMark jobId={job.id} />
                     {job.priority.value !== 'routine' && (
                         <PriorityBadge
                             priority={job.priority.value}

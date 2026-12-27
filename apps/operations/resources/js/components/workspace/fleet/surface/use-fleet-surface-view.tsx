@@ -7,6 +7,7 @@ import { FLEET_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
 import { isFleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
+import { getFleetReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import {
     PERMIT_FILTER_ISSUE,
     hasDvirDefect,
@@ -40,7 +41,7 @@ export function useFleetSurfaceView({
     setAppliedFreeUntil,
     setWindowError,
     triageFilter,
-    setTriageFilter,
+    setLocalTriageFilter,
     scopeTab,
     setLocalScopeTab,
     fallbackDefaultAssetId,
@@ -48,7 +49,8 @@ export function useFleetSurfaceView({
     buildFleetFilterUrl,
     syncFleetFilterUrl,
 }: FleetSurfaceHookInputs & FleetSurfaceFilterState) {
-    const counts = useMemo(() => {
+    const serverCounts = pagination?.counts ?? null;
+    const loadedCounts = useMemo(() => {
         let ready = 0;
         let working = 0;
         let maintenance = 0;
@@ -75,7 +77,7 @@ export function useFleetSurfaceView({
                 other += 1;
             }
 
-            if (a.is_dispatchable === true) {
+            if (getFleetReadiness(a).state === 'ready') {
                 ready += 1;
             }
 
@@ -121,7 +123,22 @@ export function useFleetSurfaceView({
         };
     }, [assets]);
 
-    const triageCounts = useMemo(() => {
+    const counts = serverCounts
+        ? {
+              total: serverCounts.by_category.all,
+              ready: serverCounts.by_category.available,
+              working: serverCounts.by_category.working,
+              maintenance: serverCounts.by_category.maintenance,
+              inspection: serverCounts.by_category.inspection,
+              towerCranes: serverCounts.by_category.tower_cranes,
+              mobileCranes: serverCounts.by_category.mobile_cranes,
+              heavyEquipment: serverCounts.by_category.heavy_equipment,
+              transport: serverCounts.by_category.transport,
+              other: serverCounts.by_category.other,
+          }
+        : loadedCounts;
+
+    const loadedTriageCounts = useMemo(() => {
         let needs_attention = 0;
         let lockouts = 0;
         let blocking_orders = 0;
@@ -161,7 +178,7 @@ export function useFleetSurfaceView({
                 stale_gps += 1;
             }
 
-            if (needsAttention(asset, isStale)) {
+            if (needsAttention(asset)) {
                 needs_attention += 1;
             }
         }
@@ -177,6 +194,19 @@ export function useFleetSurfaceView({
             permit_missing,
         };
     }, [assets, locations]);
+
+    const triageCounts = serverCounts
+        ? {
+              needs_attention: serverCounts.needs_attention,
+              lockouts: serverCounts.exceptions.lockouts,
+              blocking_orders: serverCounts.exceptions.blocking_orders,
+              dvir_defects: serverCounts.exceptions.dvir_defects,
+              stale_gps: loadedTriageCounts.stale_gps,
+              permit_expired: serverCounts.exceptions.permit_expired,
+              permit_expiring: serverCounts.exceptions.permit_expiring,
+              permit_missing: serverCounts.exceptions.permit_missing,
+          }
+        : loadedTriageCounts;
 
     const filteredAssets = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -202,7 +232,7 @@ export function useFleetSurfaceView({
 
                 const assetCategory = classifyFleetAsset(asset);
                 const status = asset.status?.value;
-                const isAvailable = asset.is_dispatchable === true;
+                const isAvailable = getFleetReadiness(asset).state === 'ready';
                 const isWorking = [
                     'working',
                     'assigned',
@@ -245,10 +275,12 @@ export function useFleetSurfaceView({
                 }
             }
 
-            if (triageFilter === 'needs_attention') {
-                const loc = locations.find((l) => l.asset?.id === asset.id);
+            if (isServerPaginated && triageFilter !== 'stale_gps') {
+                return true;
+            }
 
-                if (!needsAttention(asset, loc?.freshness_status === 'stale')) {
+            if (triageFilter === 'needs_attention') {
+                if (!needsAttention(asset)) {
                     return false;
                 }
             } else if (triageFilter === 'lockouts') {
@@ -368,7 +400,7 @@ export function useFleetSurfaceView({
     };
 
     const resetLocalFilters = () => {
-        setTriageFilter(null);
+        setLocalTriageFilter(null);
         setWindowError(null);
         setFreeFromDraft('');
         setFreeUntilDraft('');
@@ -461,24 +493,22 @@ export function useFleetSurfaceView({
         setIsMobileDetailOpen(true);
         changeView('list');
     };
-    // The browser only holds one page of assets, so these counts and filters say so.
-    const isPartialList = Boolean(pagination && pagination.last_page > 1);
+    const isNarrowed = Boolean(
+        serverCounts &&
+        (searchQuery.trim() || categoryFilter !== 'all' || hasActiveWindow),
+    );
     const chips: Array<{
         label: string;
         value: FleetAttentionFilter | null;
         count: number;
     }> = [
         {
-            label: 'All',
+            label: isNarrowed ? 'All matching' : 'All',
             value: null,
-            count: isPartialList
-                ? (pagination?.total ?? counts.total)
-                : counts.total,
+            count: serverCounts?.total ?? counts.total,
         },
         {
-            label: isPartialList
-                ? 'Needs attention on this page'
-                : 'Needs attention',
+            label: 'Needs attention',
             value: 'needs_attention',
             count: triageCounts.needs_attention,
         },
@@ -498,7 +528,7 @@ export function useFleetSurfaceView({
         changeView,
         handleClearFilters,
         handleShowSelectedAsset,
-        isPartialList,
+        serverScopeCounts: serverCounts?.scopes ?? null,
         hasActiveWindow,
         showFilters,
         viewToggle,

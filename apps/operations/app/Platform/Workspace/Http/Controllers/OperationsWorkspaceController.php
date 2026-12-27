@@ -7,6 +7,7 @@ use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Queries\UserNotificationsQuery;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Workspace\Queries\DispatchDeskIncomingQuery;
 use App\Platform\Workspace\Queries\DispatchDeskJobsQuery;
@@ -34,7 +35,7 @@ final class OperationsWorkspaceController extends Controller
 
     /** @var array<string, list<string>> */
     private const SECTION_PROPS = [
-        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday'],
+        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'assets_pagination', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday', 'crewStanding'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'dispatch_desk_counts', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
         'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
@@ -43,7 +44,7 @@ final class OperationsWorkspaceController extends Controller
         'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'fuel_config', 'assets', 'assets_total', 'reportExports'],
         'approvals' => ['approvals'],
         'reports' => ['jobReports', 'jobReports_total', 'jobReports_pagination', 'reportExports', 'jobs', 'sosHistory'],
-        'notifications' => ['notifications', 'notifications_total', 'notifications_has_more'],
+        'notifications' => ['notifications', 'notifications_total', 'notifications_has_more', 'notifications_category_counts'],
         'archive' => ['archivedJobs', 'archivedJobs_total', 'archivedJobs_pagination'],
         'gpt-recommendations' => ['gptRecommendations', 'gptRecommendationHistory_pagination', 'gptSelectedRecommendation', 'jobs'],
         'users' => ['users'],
@@ -70,13 +71,14 @@ final class OperationsWorkspaceController extends Controller
 
         $initialSection = $this->initialSection($request, $navigation, $user, $resolveActiveSos);
 
-        /** @var array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $assetFilters */
+        /** @var array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $assetFilters */
         $assetFilters = [
             'scope' => WorkspaceAssetsQuery::scope($request->query('asset_scope')),
-            'search' => $request->query('asset_search') ?? ($initialSection === 'assets' ? ($request->query('search') ?? $request->query('q')) : null),
-            'category' => $request->query('asset_category') ?? ($initialSection === 'assets' ? $request->query('category') : null),
-            'free_from' => $request->query('asset_free_from'),
-            'free_until' => $request->query('asset_free_until'),
+            'search' => self::text($request->query('asset_search') ?? ($initialSection === 'assets' ? ($request->query('search') ?? $request->query('q')) : null)),
+            'category' => self::text($request->query('asset_category') ?? ($initialSection === 'assets' ? $request->query('category') : null)),
+            'attention' => WorkspaceAssetsQuery::attention($request->query('asset_attention')),
+            'free_from' => self::text($request->query('asset_free_from')),
+            'free_until' => self::text($request->query('asset_free_until')),
             'page' => $request->integer('asset_page') ?: ($initialSection === 'assets' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('asset_per_page') ?: 50,
             'selected_id' => $request->integer('asset') ?: null,
@@ -168,7 +170,7 @@ final class OperationsWorkspaceController extends Controller
             $resolver = fn (): mixed => $this->resolveSectionProp($prop, $loadSection, $user, $canCreateDispatch, $canViewRentalHandoffs, $canViewAllAssignments, $assetFilters, $fuelFilters, $reportFilters, $requestedSosIncidentId, $archiveFilters);
             $belongsToInitialSection = in_array($prop, self::SECTION_PROPS[$initialSection] ?? [], true);
             $isNotificationSectionProp = $initialSection === 'notifications'
-                && in_array($prop, ['notifications', 'notifications_total', 'notifications_has_more'], true);
+                && in_array($prop, self::SECTION_PROPS['notifications'], true);
             $isSosSectionProp = $initialSection === 'sos'
                 && in_array($prop, ['sosHistory', 'sosEmergencyContacts'], true);
             $props[$prop] = $belongsToInitialSection
@@ -189,6 +191,12 @@ final class OperationsWorkspaceController extends Controller
     private function allSectionProps(): array
     {
         return array_values(array_unique(array_merge(...array_values(self::SECTION_PROPS))));
+    }
+
+    /** A query value like `?search[]=x` arrives as a list; treat it as absent. */
+    private static function text(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 
     /** @return list<string>|null */
@@ -212,7 +220,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
      * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  list<string>|null  $requestedProps
@@ -247,6 +255,10 @@ final class OperationsWorkspaceController extends Controller
                 } elseif ($wants('assets_total')) {
                     $data['assets_total'] = $this->assetData->fetchAssetsTotal($user);
                 }
+                if ($wants('assets_pagination')) {
+                    // Clears what Fleet left behind, so Today never counts a filtered list.
+                    $data['assets_pagination'] = null;
+                }
 
                 if ($wants('jobs')) {
                     $data['jobs'] = OperationsWorkspaceViewModel::jobs($this->recordData->fetchJobs($user, $canViewAllAssignments, 6));
@@ -261,7 +273,7 @@ final class OperationsWorkspaceController extends Controller
                     $data['fuelRequests'] = OperationsWorkspaceViewModel::fuelRequests($this->recordData->fetchFuelRequests($user));
                 }
                 if ($wants('locations')) {
-                    $data['locations'] = OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user, $overviewAssets, $overviewAssetsTotal));
+                    $data['locations'] = OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user, $overviewAssets, $overviewAssetsTotal, $data['assets'] ?? []));
                 }
                 if ($wants('approvals')) {
                     $data['approvals'] = OperationsWorkspaceViewModel::approvals($this->recordData->fetchApprovals($user), $user);
@@ -274,6 +286,9 @@ final class OperationsWorkspaceController extends Controller
                 }
                 if ($wants('handledToday')) {
                     $data['handledToday'] = OperationsWorkspaceViewModel::handledToday($user);
+                }
+                if ($wants('crewStanding')) {
+                    $data['crewStanding'] = OperationsWorkspaceViewModel::crewStanding($this->recordData->fetchDispatchResourceUsers($user));
                 }
 
                 return $data;
@@ -369,7 +384,7 @@ final class OperationsWorkspaceController extends Controller
                 }
 
                 if ($wants('locations')) {
-                    $data['locations'] = OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user, $defaultAssets, $defaultAssetsTotal));
+                    $data['locations'] = OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user, $defaultAssets, $defaultAssetsTotal, $data['assets'] ?? []));
                 }
 
                 return $data;
@@ -474,6 +489,7 @@ final class OperationsWorkspaceController extends Controller
                     return [
                         'notifications_total' => $total,
                         'notifications_has_more' => $total > 100,
+                        'notifications_category_counts' => app(UserNotificationsQuery::class)->categoryCounts($user),
                     ];
                 }
 
@@ -486,6 +502,7 @@ final class OperationsWorkspaceController extends Controller
                     'notifications' => OperationsWorkspaceViewModel::notifications($notifications),
                     'notifications_total' => $total,
                     'notifications_has_more' => $total > 100,
+                    'notifications_category_counts' => app(UserNotificationsQuery::class)->categoryCounts($user),
                 ];
             })(),
             'archive' => (function () use ($user, $archiveFilters, $wants): array {
@@ -569,7 +586,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
      * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $archiveFilters
@@ -596,7 +613,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
      * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $archiveFilters
@@ -645,6 +662,7 @@ final class OperationsWorkspaceController extends Controller
             'users' => OperationsWorkspaceViewModel::users($this->recordData->fetchUsers($user)),
             'gptRecommendations' => OperationsWorkspaceViewModel::gptRecommendations($this->recordData->fetchGptRecommendations($user)),
             'handledToday' => OperationsWorkspaceViewModel::handledToday($user),
+            'crewStanding' => OperationsWorkspaceViewModel::crewStanding($this->recordData->fetchDispatchResourceUsers($user)),
             'jobReports' => OperationsWorkspaceViewModel::jobReports(app(WorkspaceJobReportsQuery::class)->paginate($user, $reportFilters)->getCollection()),
             'jobReports_total' => app(WorkspaceJobReportsQuery::class)->paginate($user, $reportFilters)->total(),
             'jobReports_pagination' => (static function () use ($user, $reportFilters): array {
@@ -661,6 +679,7 @@ final class OperationsWorkspaceController extends Controller
             'notifications' => OperationsWorkspaceViewModel::notifications($this->recordData->fetchNotifications($user)),
             'notifications_total' => $this->recordData->countNotifications($user),
             'notifications_has_more' => $this->recordData->countNotifications($user) > 100,
+            'notifications_category_counts' => app(UserNotificationsQuery::class)->categoryCounts($user),
             'archivedJobs' => OperationsWorkspaceViewModel::archivedJobs(app(WorkspaceArchivedJobsQuery::class)->paginate($user, $archiveFilters)->getCollection()),
             'archivedJobs_total' => app(WorkspaceArchivedJobsQuery::class)->count($user, $archiveFilters),
             'archivedJobs_pagination' => (static function () use ($user, $archiveFilters): array {

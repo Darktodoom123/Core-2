@@ -4,6 +4,8 @@ import { humanize } from '@/lib/formatters';
 import {
     capitalize,
     hasResourceOverlap,
+    isOnJobNow,
+    NOT_ASSIGNABLE_GROUPS,
     operatorGroupOf,
     resourceCommitments,
 } from './dispatch-resources-helpers';
@@ -58,53 +60,30 @@ export function useDispatchResources({
             : defaultDate;
 
     const allRows = useMemo<ResourceRow[]>(() => {
-        const people = users
-            .filter(
-                (user) =>
-                    ['driver', 'crane_operator', 'field_foreman'].includes(
-                        user.role ?? '',
-                    ) ||
-                    user.availability_status !== null ||
-                    user.has_credentials,
-            )
-            .map((user) => {
-                const creds = user.credential_summaries ?? [];
-                const hasExpiredCred = creds.some(
-                    (c) =>
-                        c.validity_status === 'expired' ||
-                        c.validity_status === 'revoked',
-                );
-                const hosReached = Boolean(
-                    user.hos_summary?.dole_limit_reached,
-                );
+        const people = users.map((user) => {
+            const { state } = user.readiness;
 
-                return {
-                    id: user.id,
-                    name: user.name,
-                    detail:
-                        user.role_label ?? humanize(user.role ?? 'Operator'),
-                    status:
-                        !user.is_active || user.suspended_at
-                            ? 'Account unavailable'
-                            : user.availability_status
-                              ? capitalize(humanize(user.availability_status))
-                              : 'Availability not recorded',
-                    unrecorded:
-                        Boolean(user.is_active) &&
-                        !user.suspended_at &&
-                        !user.availability_status,
-                    warning:
-                        !user.is_active ||
-                        Boolean(user.suspended_at) ||
-                        hasExpiredCred ||
-                        hosReached ||
-                        Boolean(
-                            user.availability_status &&
-                            user.availability_status !== 'available',
-                        ),
-                    user,
-                };
-            });
+            return {
+                id: user.id,
+                name: user.name,
+                detail: user.role_label ?? humanize(user.role ?? 'Operator'),
+                status:
+                    !user.is_active || user.suspended_at
+                        ? 'Account unavailable'
+                        : user.availability_status
+                          ? capitalize(humanize(user.availability_status))
+                          : 'Availability not recorded',
+                unrecorded:
+                    Boolean(user.is_active) &&
+                    !user.suspended_at &&
+                    !user.availability_status,
+                warning:
+                    state === 'blocked' ||
+                    state === 'unavailable' ||
+                    Boolean(user.hos_summary?.dole_limit_reached),
+                user,
+            };
+        });
         const equipment = assets.map((asset) => ({
             id: asset.id,
             name: `${asset.code} · ${asset.name}`,
@@ -128,11 +107,18 @@ export function useDispatchResources({
         const mapped = (kind === 'people' ? people : equipment).map((row) => {
             const commitments = resourceCommitments(jobs, kind, row.id, date);
             const hasOverlap = hasResourceOverlap(commitments);
+            const onJobNow =
+                date === localDateKey(new Date()) && isOnJobNow(commitments);
+            const isFreeByRecord =
+                kind === 'people' && row.status === 'Available';
 
             return {
                 ...row,
+                status:
+                    onJobNow && isFreeByRecord ? 'On a job now' : row.status,
                 commitments,
                 hasOverlap,
+                onJobNow,
             };
         });
 
@@ -140,20 +126,19 @@ export function useDispatchResources({
             return mapped;
         }
 
-        return [...mapped].sort((left, right) => {
-            const rank = (row: ResourceRow) => {
-                const group = operatorGroupOf(row);
+        const rank = { blocked: 0, ready: 1, check: 2, leave: 3 };
 
-                return group === 'blocked' ? 0 : group === 'ready' ? 1 : 2;
-            };
-
-            return rank(left) - rank(right);
-        });
+        return [...mapped].sort(
+            (left, right) =>
+                rank[operatorGroupOf(left)] - rank[operatorGroupOf(right)],
+        );
     }, [assets, users, jobs, kind, date, fullPage]);
 
     const attentionCount = useMemo(
         () =>
-            allRows.filter((row) => operatorGroupOf(row) === 'blocked').length,
+            allRows.filter((row) =>
+                NOT_ASSIGNABLE_GROUPS.includes(operatorGroupOf(row)),
+            ).length,
         [allRows],
     );
     const freeAllDayCount = useMemo(
@@ -174,7 +159,7 @@ export function useDispatchResources({
                 fullPage &&
                 kind === 'people' &&
                 quickFilter === 'attention' &&
-                operatorGroupOf(row) !== 'blocked'
+                !NOT_ASSIGNABLE_GROUPS.includes(operatorGroupOf(row))
             ) {
                 return false;
             }

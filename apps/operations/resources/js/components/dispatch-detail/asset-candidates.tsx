@@ -2,6 +2,7 @@ import type { CancelToken } from '@inertiajs/core';
 import { Link, router } from '@inertiajs/react';
 import { Search } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -335,6 +336,18 @@ export function AssetCandidate({
     const detailsId = `asset-${candidate.id}-details`;
     const inputId = `asset-${candidate.id}-select`;
     const constraints = candidate.activation_constraints ?? [];
+    const blocks = candidate.blocking_maintenance_count;
+    const statusLine = [
+        // "Available" beside "can't go out yet" reads as a contradiction.
+        constraints.length === 0
+            ? `Recorded status: ${candidate.readiness.label}`
+            : null,
+        blocks > 0
+            ? `${blocks} maintenance ${blocks === 1 ? 'block' : 'blocks'}`
+            : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     return (
         <li
@@ -401,11 +414,7 @@ export function AssetCandidate({
                                 .join(' · ')}
                         </p>
                     )}
-                    <p>
-                        Readiness: {candidate.readiness.label}
-                        {candidate.blocking_maintenance_count > 0 &&
-                            ` · ${candidate.blocking_maintenance_count} maintenance ${candidate.blocking_maintenance_count === 1 ? 'block' : 'blocks'}`}
-                    </p>
+                    {statusLine && <p>{statusLine}</p>}
                     {constraints.map((constraint) => (
                         <p
                             key={constraint}
@@ -423,9 +432,11 @@ export function AssetCandidate({
                 </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                <ActiveSosMark assetId={candidate.id} />
                 <CandidateStateChip
                     eligible={candidate.eligible}
                     warning={constraints.length > 0}
+                    warningNote="Can't be dispatched yet"
                 />
                 {selected && <RowTag state="selected" />}
                 {candidate.already_assigned && !selected && (

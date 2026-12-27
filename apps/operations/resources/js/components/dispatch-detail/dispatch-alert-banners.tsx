@@ -1,7 +1,15 @@
-import { AlertTriangle, Check } from 'lucide-react';
+import { AlertTriangle, CircleAlert, CircleCheck, Info } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import React from 'react';
 import { cn } from '@/lib/utils';
 import type { WorkspaceFlash } from '@/types/workspace';
+
+const FLASH_ICONS: Record<WorkspaceFlash['tone'], LucideIcon> = {
+    success: CircleCheck,
+    info: Info,
+    warning: AlertTriangle,
+    error: CircleAlert,
+};
 
 export function DispatchAlertBanners({
     flash,
@@ -10,6 +18,9 @@ export function DispatchAlertBanners({
     flash: WorkspaceFlash | null;
     conflictMessage: string | null;
 }) {
+    const FlashIcon = flash ? (FLASH_ICONS[flash.tone] ?? Info) : Info;
+    const flashIsError = flash?.tone === 'error';
+
     return (
         <>
             {flash && (
@@ -25,11 +36,11 @@ export function DispatchAlertBanners({
                         flash.tone === 'info' &&
                             'border-info bg-info-soft text-info-strong',
                     )}
-                    role="status"
-                    aria-live="polite"
+                    role={flashIsError ? 'alert' : 'status'}
+                    aria-live={flashIsError ? 'assertive' : 'polite'}
                     aria-atomic="true"
                 >
-                    <Check
+                    <FlashIcon
                         className="mt-0.5 h-4 w-4 shrink-0"
                         aria-hidden="true"
                     />

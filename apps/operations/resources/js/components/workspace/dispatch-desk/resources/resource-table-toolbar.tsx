@@ -21,6 +21,7 @@ export function ResourceTableToolbar({
         dateContext,
         setDateSelection,
         date,
+        allRows,
         attentionCount,
         freeAllDayCount,
         rows,
@@ -79,7 +80,10 @@ export function ResourceTableToolbar({
                                 : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
                         )}
                     >
-                        Needs attention ({attentionCount})
+                        {allRows.some((row) => row.hasOverlap)
+                            ? "Can't be assigned or double-booked"
+                            : "Can't be assigned"}{' '}
+                        ({attentionCount})
                     </button>
                     <button
                         type="button"

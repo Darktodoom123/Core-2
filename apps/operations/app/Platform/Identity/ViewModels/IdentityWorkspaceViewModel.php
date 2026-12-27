@@ -2,6 +2,7 @@
 
 namespace App\Platform\Identity\ViewModels;
 
+use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\HoursOfService\Support\OperatorHosSummaryBuilder;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
@@ -75,8 +76,9 @@ final class IdentityWorkspaceViewModel
     {
         $now = Carbon::now();
         $hosSummariesByUser = OperatorHosSummaryBuilder::forUsers($users, $now);
+        $eligibility = app(DispatchResourceEligibility::class);
 
-        return $users->map(static function (User $user) use ($hosSummariesByUser, $now): array {
+        return $users->map(static function (User $user) use ($eligibility, $hosSummariesByUser, $now): array {
             $profile = $user->relationLoaded('personnelProfile') ? $user->personnelProfile : null;
             $credentials = $user->relationLoaded('personnelCredentials') ? $user->personnelCredentials : collect();
             $hosSummary = $hosSummariesByUser[(int) $user->getKey()] ?? null;
@@ -117,7 +119,38 @@ final class IdentityWorkspaceViewModel
                 'has_credentials' => $credentials->isNotEmpty(),
                 'credential_summaries' => $credentialSummaries,
                 'hos_summary' => $hosSummary,
+                'readiness' => $eligibility->standing($user),
             ];
         })->values()->all();
+    }
+
+    /**
+     * Who cannot be put on a job, by the same rule as the Assign roster. Null
+     * when the viewer may not see operators.
+     *
+     * @param  Collection<int, User>  $users
+     * @return array{total: int, held: list<array{id: int, name: string, state: string, reason: string|null}>}|null
+     */
+    public static function crewStanding(Collection $users): ?array
+    {
+        if ($users->isEmpty()) {
+            return null;
+        }
+
+        $eligibility = app(DispatchResourceEligibility::class);
+        $held = [];
+        foreach ($users as $user) {
+            $standing = $eligibility->standing($user);
+            if (in_array($standing['state'], ['blocked', 'unavailable'], true)) {
+                $held[] = [
+                    'id' => (int) $user->getKey(),
+                    'name' => $user->name,
+                    'state' => $standing['state'],
+                    'reason' => $standing['reason'],
+                ];
+            }
+        }
+
+        return ['total' => $users->count(), 'held' => $held];
     }
 }

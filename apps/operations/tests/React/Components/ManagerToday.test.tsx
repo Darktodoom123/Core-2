@@ -314,8 +314,9 @@ describe('ManagerToday HoS modal', () => {
                         id: 99,
                         code: 'CRN-99',
                         name: '50T Tadano Crane',
-                        kind: 'crane',
+                        kind: 'tower_crane',
                         status: { value: 'available', label: 'Available' },
+                        is_dispatchable: true,
                         blocking_work_orders_count: 0,
                     } as AssetViewModel,
                 ]}

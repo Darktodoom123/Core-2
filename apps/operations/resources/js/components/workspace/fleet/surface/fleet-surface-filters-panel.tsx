@@ -33,9 +33,11 @@ export function FleetSurfaceFiltersPanel({
         viewToggle,
         historyToggle,
         chips,
-        isPartialList,
-        pagination,
+        serverScopeCounts,
     } = state;
+    // A list already narrowed to one scope has no counts for the others.
+    const scopeTotals =
+        serverScopeCounts ?? (scopeParam === '' ? scopeCounts : null);
 
     return (
         <>
@@ -51,30 +53,17 @@ export function FleetSurfaceFiltersPanel({
                                 {
                                     value: 'all',
                                     label: 'All',
-                                    count:
-                                        scopeParam !== ''
-                                            ? undefined
-                                            : isPartialList
-                                              ? scopeTab === 'all'
-                                                  ? pagination?.total
-                                                  : undefined
-                                              : scopeCounts.all,
+                                    count: scopeTotals?.all,
                                 },
                                 {
                                     value: 'fleet',
                                     label: 'Vehicles',
-                                    count:
-                                        scopeParam === '' && !isPartialList
-                                            ? scopeCounts.fleet
-                                            : undefined,
+                                    count: scopeTotals?.fleet,
                                 },
                                 {
                                     value: 'equipment',
                                     label: 'Cranes & equipment',
-                                    count:
-                                        scopeParam === '' && !isPartialList
-                                            ? scopeCounts.equipment
-                                            : undefined,
+                                    count: scopeTotals?.equipment,
                                 },
                             ]}
                         />
@@ -135,7 +124,7 @@ export function FleetSurfaceFiltersPanel({
                                 }
                                 onFilterChange={setTriageFilter}
                                 counts={triageCounts}
-                                pageOnly={isPartialList}
+                                isPaged={serverScopeCounts !== null}
                             />
                             <div className="ml-auto flex gap-2">
                                 {historyToggle}

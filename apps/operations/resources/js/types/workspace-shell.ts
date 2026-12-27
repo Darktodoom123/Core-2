@@ -1,4 +1,5 @@
 import type {
+    AssetPaginationMeta,
     AssetStatusValue,
     AssetViewModel,
     LocationUpdateViewModel,
@@ -277,6 +278,13 @@ export interface WorkspaceRefreshState {
     tracking: ScopeRefreshState;
 }
 
+export interface NotificationCategoryCounts {
+    safety: number;
+    dispatch: number;
+    fuel: number;
+    system: number;
+}
+
 export interface WorkspaceFlash {
     tone: 'success' | 'error' | 'warning' | 'info';
     message: string;
@@ -301,6 +309,17 @@ export interface HandledTodayItemViewModel {
     occurred_at: string | null;
 }
 
+/** Operators nobody can put on a job, by the server's Assign rule. */
+export interface CrewStandingViewModel {
+    total: number;
+    held: Array<{
+        id: number;
+        name: string;
+        state: 'blocked' | 'unavailable';
+        reason: string | null;
+    }>;
+}
+
 export interface WorkspacePageProps {
     jobs?: DispatchJobViewModel[];
     clients?: ClientViewModel[];
@@ -313,7 +332,7 @@ export interface WorkspacePageProps {
     };
     assets?: AssetViewModel[];
     assets_total?: number;
-    assets_pagination?: PaginationMeta | null;
+    assets_pagination?: AssetPaginationMeta | null;
     selectedAsset?: AssetViewModel | null;
     fuelRequests?: FuelRequestViewModel[];
     fuelRequests_total?: number;
@@ -329,6 +348,7 @@ export interface WorkspacePageProps {
     gptRecommendationHistory_pagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
     jobReports?: JobReportViewModel[];
     jobReports_total?: number;
     jobReports_pagination?: PaginationMeta;
@@ -336,6 +356,7 @@ export interface WorkspacePageProps {
     notifications?: NotificationViewModel[];
     notifications_total?: number;
     notifications_has_more?: boolean;
+    notifications_category_counts?: NotificationCategoryCounts;
     archivedJobs?: ArchivedJobViewModel[];
     archivedJobs_total?: number;
     archivedJobs_pagination?: PaginationMeta;

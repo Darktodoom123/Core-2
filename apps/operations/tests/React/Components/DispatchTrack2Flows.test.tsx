@@ -388,6 +388,11 @@ describe('OperatorDetailModal Track 2 fixes', () => {
                         role_label: 'Crane operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'blocked',
+                            reason: 'No operator certification or driver licence recorded',
+                            roles: [],
+                        },
                         availability_status: 'available',
                         has_credentials: true,
                         credential_summaries: [],

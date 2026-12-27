@@ -13,12 +13,15 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type React from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { getFleetAssetCategoryLabel } from '@/components/workspace/fleet/fleet-asset-classification';
-import { getFleetDispatchabilityState } from '@/components/workspace/fleet/fleet-dispatchability';
 import {
     getFleetLocationFreshnessLabel,
     hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
 import type { FleetPrimaryBlockerAction } from '@/components/workspace/fleet/fleet-quick-action-toolbar';
+import {
+    getFleetReadiness,
+    isOnlyInUse,
+} from '@/components/workspace/fleet/fleet-readiness';
 import { presentFleetSpecifications } from '@/components/workspace/fleet/fleet-specifications';
 import { usePreciseLocation } from '@/services/reverse-geocoder';
 import type {
@@ -81,12 +84,6 @@ export function useFleetDetailPane({
     const releaseLinkErrorId = useId();
     const releaseLinkTextareaRef = useRef<HTMLTextAreaElement | null>(null);
     const releaseUnitLinkTriggerRef = useRef<HTMLButtonElement | null>(null);
-    const [showOverrideReleaseModal, setShowOverrideReleaseModal] =
-        useState(false);
-    const [overrideReleaseBusy, setOverrideReleaseBusy] = useState(false);
-    const [overrideReleaseError, setOverrideReleaseError] = useState<
-        string | null
-    >(null);
     const lockdownTriggerRef = useRef<HTMLButtonElement | null>(null);
     const tabRefs = useRef<
         Partial<Record<DetailTab, HTMLButtonElement | null>>
@@ -105,22 +102,13 @@ export function useFleetDetailPane({
         asset.maintenance_work_orders.find(
             (order) => order.dispatch_blocking && !order.released_at,
         ) ?? null;
-    const blockingWorkOrderId =
-        activeBlockingOrder?.id ??
-        asset.lockout?.blocking_work_order_id ??
-        null;
     const activeOrderVerified = activeBlockingOrder
         ? isWorkOrderPostRepairVerified(activeBlockingOrder, asset)
         : false;
-    const canOverrideRelease = Boolean(
-        capabilities.maintain_asset &&
-        blockingWorkOrderId !== null &&
-        (!activeBlockingOrder || !activeOrderVerified),
-    );
-    const dispatchabilityState = getFleetDispatchabilityState(asset);
+    const readiness = getFleetReadiness(asset);
 
     const primaryBlockerAction: FleetPrimaryBlockerAction | null = (() => {
-        if (asset.is_dispatchable) {
+        if (asset.is_dispatchable || isOnlyInUse(asset)) {
             return null;
         }
 
@@ -499,22 +487,14 @@ export function useFleetDetailPane({
         releaseLinkErrorId,
         releaseLinkTextareaRef,
         releaseUnitLinkTriggerRef,
-        showOverrideReleaseModal,
-        setShowOverrideReleaseModal,
-        overrideReleaseBusy,
-        setOverrideReleaseBusy,
-        overrideReleaseError,
-        setOverrideReleaseError,
         lockdownTriggerRef,
         tabRefs,
         tabListRef,
         hasFreshLocation,
         hasActiveSos,
         activeBlockingOrder,
-        blockingWorkOrderId,
         activeOrderVerified,
-        canOverrideRelease,
-        dispatchabilityState,
+        readiness,
         primaryBlockerAction,
         assetCategoryLabel,
         specificationPresentation,

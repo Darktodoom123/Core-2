@@ -552,7 +552,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
             'acknowledged',
         );
         expect(acknowledgedStrip).toHaveTextContent(
-            'SOS acknowledged · DSP-042 · resolve it in the incident',
+            'AcknowledgedDSP-042 · resolve it in the incident',
         );
     });
 

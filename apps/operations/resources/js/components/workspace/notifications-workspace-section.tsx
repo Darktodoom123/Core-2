@@ -18,6 +18,7 @@ import type {
 } from '@/components/workspace/notification-center-popover';
 import { cn } from '@/lib/utils';
 import type {
+    NotificationCategoryCounts,
     NotificationViewModel,
     WorkspaceSection,
 } from '@/types/workspace';
@@ -31,10 +32,20 @@ const GROUP_LABELS: Record<string, string> = {
     system: 'System',
 };
 
+const PAGE_SIZE = 25;
+
+function uniqueById(items: NotificationViewModel[]): NotificationViewModel[] {
+    return [...new Map(items.map((item) => [item.id, item])).values()];
+}
+
+const isUnread = (n: NotificationViewModel) =>
+    n.status !== 'read' && !n.read_at;
+
 export function NotificationsSurface({
     notifications = [],
     total,
     hasMore = false,
+    categoryCounts,
     unreadCount,
     availableSections,
     onNavigate,
@@ -42,6 +53,8 @@ export function NotificationsSurface({
     notifications?: NotificationViewModel[];
     total?: number;
     hasMore?: boolean;
+    /** Server totals per category; the loaded rows are only the newest ones. */
+    categoryCounts?: NotificationCategoryCounts;
     unreadCount?: number;
     availableSections?: ReadonlyArray<WorkspaceSection>;
     onNavigate?: NotificationNavigate;
@@ -50,68 +63,54 @@ export function NotificationsSurface({
         useState<NotificationCategory>('all');
     const [markingAllAsRead, setMarkingAllAsRead] = useState(false);
     const [processingId, setProcessingId] = useState<string | null>(null);
-    const [olderNotifications, setOlderNotifications] = useState<
-        NotificationViewModel[]
-    >([]);
+    // Kept per tab: each list then stays an unbroken run of newest rows, which
+    // is what the next page number is worked out from.
+    const [older, setOlder] = useState<
+        Partial<Record<NotificationCategory, NotificationViewModel[]>>
+    >({});
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
 
-    const isUnread = (n: NotificationViewModel) =>
-        n.status !== 'read' && !n.read_at;
-
-    const allNotifications = useMemo(() => {
-        const seen = new Set<string>();
-
-        return [...notifications, ...olderNotifications].filter((item) => {
-            if (seen.has(item.id)) {
-                return false;
-            }
-
-            seen.add(item.id);
-
-            return true;
-        });
-    }, [notifications, olderNotifications]);
+    const allNotifications = useMemo(
+        () => uniqueById([...notifications, ...(older.all ?? [])]),
+        [notifications, older.all],
+    );
 
     const totalCount = total ?? allNotifications.length;
-    const moreAvailable =
-        total === undefined ? hasMore : totalCount > allNotifications.length;
-    const nextPage = Math.floor(allNotifications.length / 25) + 1;
-
-    const stats = useMemo(() => {
-        const unread = unreadCount ?? allNotifications.filter(isUnread).length;
-        const dispatch = allNotifications.filter(
-            (n) => categorizeNotification(n) === 'dispatch',
-        ).length;
-        const safety = allNotifications.filter(
-            (n) => categorizeNotification(n) === 'safety',
-        ).length;
-        const fuel = allNotifications.filter(
-            (n) => categorizeNotification(n) === 'fuel',
-        ).length;
-        const system = allNotifications.filter(
-            (n) => categorizeNotification(n) === 'system',
-        ).length;
-
-        return {
-            total: totalCount,
-            unread,
-            dispatch,
-            safety,
-            fuel,
-            system,
-        };
-    }, [allNotifications, totalCount, unreadCount]);
 
     const filteredNotifications = useMemo(
         () =>
             categoryFilter === 'all'
                 ? allNotifications
-                : allNotifications.filter(
-                      (n) => categorizeNotification(n) === categoryFilter,
-                  ),
-        [allNotifications, categoryFilter],
+                : uniqueById([
+                      ...allNotifications.filter(
+                          (n) => categorizeNotification(n) === categoryFilter,
+                      ),
+                      ...(older[categoryFilter] ?? []),
+                  ]),
+        [allNotifications, categoryFilter, older],
     );
+
+    const stats = useMemo(() => {
+        const loaded = (category: keyof NotificationCategoryCounts) =>
+            allNotifications.filter(
+                (n) => categorizeNotification(n) === category,
+            ).length;
+
+        return {
+            all: totalCount,
+            unread: unreadCount ?? allNotifications.filter(isUnread).length,
+            dispatch: categoryCounts?.dispatch ?? loaded('dispatch'),
+            safety: categoryCounts?.safety ?? loaded('safety'),
+            fuel: categoryCounts?.fuel ?? loaded('fuel'),
+            system: categoryCounts?.system ?? loaded('system'),
+        };
+    }, [allNotifications, categoryCounts, totalCount, unreadCount]);
+
+    const moreAvailable =
+        total === undefined && categoryFilter === 'all'
+            ? hasMore
+            : stats[categoryFilter] > filteredNotifications.length;
 
     const groupedNotifications = useMemo(
         () =>
@@ -125,17 +124,29 @@ export function NotificationsSurface({
         [filteredNotifications],
     );
 
-    const loadOlderNotifications = async () => {
-        if (!moreAvailable || loadingOlder) {
+    const loadOlderNotifications = async (
+        category: NotificationCategory = categoryFilter,
+        loadedCount: number = filteredNotifications.length,
+    ) => {
+        if (loadingOlder) {
             return;
         }
 
         setLoadingOlder(true);
         setLoadOlderError(null);
 
+        const params = new URLSearchParams({
+            page: String(Math.floor(loadedCount / PAGE_SIZE) + 1),
+            per_page: String(PAGE_SIZE),
+        });
+
+        if (category !== 'all') {
+            params.set('category', category);
+        }
+
         try {
             const response = await fetch(
-                `/operations/notifications?page=${nextPage}&per_page=25`,
+                `/operations/notifications?${params}`,
                 {
                     credentials: 'same-origin',
                     headers: {
@@ -153,17 +164,15 @@ export function NotificationsSurface({
 
             const payload = (await response.json()) as {
                 data: NotificationViewModel[];
-                next_page_url: string | null;
             };
-            const currentIds = new Set(allNotifications.map((item) => item.id));
-            const addedNotifications = payload.data.filter(
-                (item) => !currentIds.has(item.id),
-            );
 
-            setOlderNotifications((current) => [
+            setOlder((current) => ({
                 ...current,
-                ...addedNotifications,
-            ]);
+                [category]: uniqueById([
+                    ...(current[category] ?? []),
+                    ...payload.data,
+                ]),
+            }));
         } catch {
             setLoadOlderError(
                 'Notification history could not be loaded. Try again.',
@@ -172,6 +181,35 @@ export function NotificationsSurface({
             setLoadingOlder(false);
         }
     };
+
+    const chooseCategory = (category: NotificationCategory) => {
+        setCategoryFilter(category);
+        setLoadOlderError(null);
+
+        const alreadyLoaded =
+            category === 'all' ||
+            (older[category]?.length ?? 0) > 0 ||
+            allNotifications.some(
+                (n) => categorizeNotification(n) === category,
+            );
+
+        // Older rows of this category may sit beyond the loaded page.
+        if (!alreadyLoaded && stats[category] > 0) {
+            void loadOlderNotifications(category, 0);
+        }
+    };
+
+    const updateOlder = (
+        change: (item: NotificationViewModel) => NotificationViewModel,
+    ) =>
+        setOlder((current) =>
+            Object.fromEntries(
+                Object.entries(current).map(([category, items]) => [
+                    category,
+                    items.map(change),
+                ]),
+            ),
+        );
 
     const markAsRead = (id: string, afterFinish?: () => void) => {
         if (processingId !== null || markingAllAsRead) {
@@ -189,12 +227,10 @@ export function NotificationsSurface({
                 onSuccess: () => {
                     requestSucceeded = true;
                     const readAt = new Date().toISOString();
-                    setOlderNotifications((current) =>
-                        current.map((item) =>
-                            item.id === id
-                                ? { ...item, status: 'read', read_at: readAt }
-                                : item,
-                        ),
+                    updateOlder((item) =>
+                        item.id === id
+                            ? { ...item, status: 'read', read_at: readAt }
+                            : item,
                     );
                 },
                 onFinish: () => {
@@ -228,13 +264,11 @@ export function NotificationsSurface({
                 onSuccess: () => {
                     requestSucceeded = true;
                     const readAt = new Date().toISOString();
-                    setOlderNotifications((current) =>
-                        current.map((item) => ({
-                            ...item,
-                            status: 'read',
-                            read_at: item.read_at ?? readAt,
-                        })),
-                    );
+                    updateOlder((item) => ({
+                        ...item,
+                        status: 'read',
+                        read_at: item.read_at ?? readAt,
+                    }));
                 },
                 onFinish: () => {
                     setMarkingAllAsRead(false);
@@ -284,15 +318,15 @@ export function NotificationsSurface({
 
     return (
         <div className="workspace-width-contained px-4 pb-8 md:pr-6 md:pl-8">
-            {/* v3 M13: category tabs, one grouped list, and a short note on what arrives here. */}
+            {/* v3 M13: category tabs and one grouped list. */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <SegmentedTabs
                     label="Filter notifications by category"
                     role="group"
                     value={categoryFilter}
-                    onChange={setCategoryFilter}
+                    onChange={chooseCategory}
                     items={[
-                        { id: 'all', label: 'All', count: stats.total },
+                        { id: 'all', label: 'All', count: stats.all },
                         { id: 'safety', label: 'Safety', count: stats.safety },
                         {
                             id: 'dispatch',
@@ -305,7 +339,7 @@ export function NotificationsSurface({
                 />
             </div>
 
-            <div className="grid items-start gap-4 xl:grid-cols-[880px_256px]">
+            <div className="max-w-[880px]">
                 <div className="min-w-0">
                     {allNotifications.length === 0 ? (
                         <SectionCard>
@@ -315,12 +349,29 @@ export function NotificationsSurface({
                                 message="Alerts about assigned jobs, schedule changes, safety events and completion updates will appear here."
                             />
                         </SectionCard>
+                    ) : filteredNotifications.length === 0 && loadingOlder ? (
+                        <SectionCard>
+                            <p
+                                role="status"
+                                className="px-6 py-10 text-center text-sm text-ink-soft"
+                            >
+                                Loading notifications…
+                            </p>
+                        </SectionCard>
                     ) : filteredNotifications.length === 0 ? (
                         <SectionCard>
                             <EmptyState
                                 icon={Filter}
-                                title="No notifications in this category"
-                                message="Choose All to see every notification."
+                                title={
+                                    moreAvailable
+                                        ? 'Older notifications not loaded yet'
+                                        : 'No notifications in this category'
+                                }
+                                message={
+                                    moreAvailable
+                                        ? 'Load older notifications to see them.'
+                                        : 'Choose All to see every notification.'
+                                }
                             />
                         </SectionCard>
                     ) : (
@@ -387,16 +438,6 @@ export function NotificationsSurface({
                         </div>
                     )}
                 </div>
-
-                <aside className="rounded-xl border border-line bg-surface-subtle p-4">
-                    <h2 className="text-sm leading-[17px] font-bold text-ink">
-                        What you get
-                    </h2>
-                    <p className="mt-[9px] text-xs leading-[18px] text-ink-soft">
-                        Safety alerts always show here and in the SOS strip.
-                        Dispatch and fuel notices follow your role.
-                    </p>
-                </aside>
             </div>
         </div>
     );

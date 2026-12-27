@@ -26,14 +26,12 @@ export interface FleetQuickActionToolbarProps {
     assetLocation?: LocationUpdateViewModel | null;
     capabilities: WorkspaceCapabilities;
     primaryBlockerAction?: FleetPrimaryBlockerAction | null;
-    canOverrideRelease?: boolean;
     onSelectTab?: (
         tab: 'overview' | 'status' | 'inspections' | 'maintenance',
     ) => void;
     onOpenStatusChange?: () => void;
     onOpenLockdown?: () => void;
     onOpenReleaseUnitLink?: () => void;
-    onOpenOverrideRelease?: () => void;
     onViewFullTracking?: () => void;
     onViewDvir?: () => void;
     lockdownTriggerRef?: React.RefObject<HTMLButtonElement | null>;
@@ -46,11 +44,9 @@ export function FleetQuickActionToolbar({
     assetLocation,
     capabilities,
     primaryBlockerAction = null,
-    canOverrideRelease = false,
     onOpenStatusChange,
     onOpenLockdown,
     onOpenReleaseUnitLink,
-    onOpenOverrideRelease,
     onViewFullTracking,
     onViewDvir,
     lockdownTriggerRef,
@@ -87,9 +83,7 @@ export function FleetQuickActionToolbar({
         asset.open_unit_link &&
         onOpenReleaseUnitLink,
     );
-    const hasBreakGlassMenu = Boolean(
-        canLockdown || (canOverrideRelease && onOpenOverrideRelease),
-    );
+    const hasBreakGlassMenu = canLockdown;
 
     const hasAnyAction =
         Boolean(primaryBlockerAction) ||
@@ -269,25 +263,6 @@ export function FleetQuickActionToolbar({
                                         aria-hidden="true"
                                     />
                                     <span>Safety lockdown…</span>
-                                </button>
-                            )}
-                            {canOverrideRelease && onOpenOverrideRelease && (
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                        setMoreOpen(false);
-                                        onOpenOverrideRelease();
-                                    }}
-                                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
-                                >
-                                    <ShieldAlert
-                                        className="h-3.5 w-3.5 shrink-0"
-                                        aria-hidden="true"
-                                    />
-                                    <span>
-                                        Release without post-repair inspection…
-                                    </span>
                                 </button>
                             )}
                         </div>

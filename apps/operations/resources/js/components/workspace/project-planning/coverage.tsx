@@ -1,6 +1,7 @@
 import { Search, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { Button, Input, Textarea } from '@/components/ui';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import { cn } from '@/lib/utils';
 import type {
     ProjectPhaseViewModel,
@@ -76,7 +77,7 @@ export function CoverageForm({
     shift: ProjectShiftViewModel;
     onClose: () => void;
 }) {
-    const [roster, setRoster] = useState(
+    const [roster, setRoster] = useKeptDraft('planning:roster', () =>
         shift.personnel
             .filter((p) => p.response !== 'rejected')
             .map((p) => ({
@@ -100,12 +101,12 @@ export function CoverageForm({
     const requestKey = `${plan.id}:${shift.id}:${role}:${search}:${page}:${retry}`;
     const result = response?.key === requestKey ? response.page : null;
     const [review, setReview] = useState(false);
-    const [reason, setReason] = useState('');
+    const [reason, setReason] = useKeptDraft('planning:roster-reason', '');
     const command = usePlanningMutation();
-    const [lockedVersions, setLockedVersions] = useState<{
+    const [lockedVersions, setLockedVersions] = useKeptDraft<{
         plan: number;
         shift: number;
-    } | null>(null);
+    } | null>('planning:roster-versions', null);
     const lockVersionsForEdit = () => {
         if (lockedVersions === null) {
             setLockedVersions({ plan: plan.version, shift: shift.version });

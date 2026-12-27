@@ -15,6 +15,8 @@ use App\Platform\Safety\Events\SosIncidentChanged;
 use App\Platform\Safety\Models\SosEmergencyContact;
 use App\Platform\Safety\Models\SosIncident;
 use App\Platform\Safety\Models\SosIncidentRecipient;
+use App\Platform\Workspace\Support\ActiveSosIncidents;
+use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -117,6 +119,29 @@ it('denies office roles even if the trigger permission is manually granted', fun
     $administrator->givePermissionTo(PermissionName::SosTrigger->value);
 
     triggerSafety($administrator)->assertForbidden();
+});
+
+it('tells the office which units are on the job when the phone named none', function (): void {
+    $worker = safetyUser(RoleName::CraneOperator);
+    $manager = safetyUser(RoleName::OperationsManager, 'Safety manager');
+    $job = safetyAssignment($worker, $manager)['job'];
+    foreach (['CRN-ON' => null, 'CRN-GONE' => now()->subMinute()] as $code => $until) {
+        $asset = OperationalAsset::query()->create(['code' => $code, 'name' => "Crane {$code}", 'kind' => 'mobile_crane', 'status' => 'working']);
+        DispatchAssetAssignment::query()->create([
+            'dispatch_job_id' => $job->id,
+            'operational_asset_id' => $asset->id,
+            'assignment_type' => 'crane',
+            'assigned_by' => $manager->id,
+            'active_from' => now()->subHour(),
+            'active_until' => $until,
+        ]);
+    }
+    triggerSafety($worker, ['dispatch_job_id' => $job->id])->assertSuccessful();
+
+    $incident = ActiveSosIncidents::for($manager)[0];
+
+    expect($incident['asset'])->toBeNull()
+        ->and(array_column($incident['dispatch']['units'], 'code'))->toBe(['CRN-ON']);
 });
 
 it('returns not found for a dispatch outside the worker assignment scope', function (): void {

@@ -64,8 +64,13 @@ export function useWorkspacePageView({
     const sectionVisitInFlight =
         pendingVisit !== null && pendingVisit.error === null;
     const sectionVisitError = pendingVisit?.error ?? null;
+    // Today adds up the whole fleet; a list Fleet had filtered must not pass for it.
+    const hasForeignAssets =
+        availableSection === 'overview' &&
+        props.assets_pagination?.filtered === true;
     const sectionReady =
         availableSection !== null &&
+        !hasForeignAssets &&
         sectionVisitError === null &&
         (availableSection === 'sos' && props.activeSosIncidents.length > 0
             ? true
@@ -214,11 +219,14 @@ export function useWorkspacePageView({
                           }
                         : availableSection === 'reports' &&
                             sectionReady &&
-                            pageParams.get('report') !== 'exports' &&
+                            // The dialog behind this button exports job reports only.
+                            (pageParams.get('report') ?? 'jobs') === 'jobs' &&
+                            pageParams.get('view') !== 'exports' &&
+                            pageParams.get('section') !== 'exports' &&
                             props.capabilities.export_reports
                           ? {
                                 id: 'reports-export-trigger',
-                                label: 'Export list',
+                                label: 'Export job reports',
                                 icon: Download,
                                 variant: 'secondary' as const,
                                 onClick: () => {
@@ -300,10 +308,26 @@ export function useWorkspacePageView({
             case 'assign':
                 return 'Operators & coverage plans';
             case 'assets': {
-                const total = props.assets_total ?? (props.assets ?? []).length;
-                const blocked = props.badges?.blocking_assets ?? 0;
+                const counts = props.assets_pagination?.counts;
+                const scope = pageParams.get('asset_scope');
+                const total =
+                    counts?.register_total ??
+                    props.assets_total ??
+                    (props.assets ?? []).length;
+                const blocked =
+                    counts?.register_needs_attention ??
+                    (scope === 'fleet' || scope === 'equipment'
+                        ? props.badges?.blocking_assets_by_scope?.[scope]
+                        : props.badges?.blocking_assets) ??
+                    0;
+                const noun =
+                    scope === 'fleet'
+                        ? 'trucks and vehicles'
+                        : scope === 'equipment'
+                          ? 'cranes and equipment'
+                          : 'assets';
 
-                return `${total} assets · ${blocked} blocked · register from Core 3`;
+                return `${total} ${noun} · ${blocked} need attention · register from Core 3`;
             }
             case 'fuel':
                 return 'Requests, logs & variance review';

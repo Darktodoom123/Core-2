@@ -106,9 +106,7 @@ export function WorkspaceSectionContent({
                             }
                             incidents={props.activeSosIncidents}
                             history={props.sosHistory ?? []}
-                            escalationContacts={
-                                props.sosEmergencyContacts ?? []
-                            }
+                            escalationContacts={props.sosEmergencyContacts}
                             historyLoading={!('sosHistory' in props)}
                             initialTab={
                                 pageParams.get('sos_tab') === 'history'
@@ -133,6 +131,8 @@ export function WorkspaceSectionContent({
                             users={props.users ?? []}
                             gptRecommendations={props.gptRecommendations ?? []}
                             handledToday={props.handledToday}
+                            crewStanding={props.crewStanding}
+                            heldUnitTotal={props.badges?.blocking_assets}
                             capabilities={props.capabilities}
                             availableSections={availableSections}
                             refresh={refreshState.tracking}
@@ -228,6 +228,7 @@ export function WorkspaceSectionContent({
                             notifications={props.notifications ?? []}
                             total={props.notifications_total}
                             hasMore={props.notifications_has_more ?? false}
+                            categoryCounts={props.notifications_category_counts}
                             unreadCount={unreadNotificationCount}
                             availableSections={availableSections}
                             onNavigate={changeSection}

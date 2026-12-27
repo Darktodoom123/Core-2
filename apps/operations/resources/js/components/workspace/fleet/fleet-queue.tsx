@@ -83,7 +83,7 @@ function FleetCategoryFilterMenu({
     const stateOptions = [
         {
             key: 'available' as const,
-            label: 'Ready for dispatch',
+            label: 'Can be dispatched',
             count: counts.ready ?? 0,
         },
         {

@@ -3,6 +3,7 @@ import { useServerListQuery } from '@/components/workspace/use-server-list-query
 import { FLEET_PROPS, fleetUrl, readFleetUrl } from './fleet-helpers';
 import type { FleetScope, FleetViewMode } from './fleet-helpers';
 import type { FleetCategoryFilter } from './fleet-queue';
+import type { FleetAttentionFilter } from './surface/fleet-surface-filters';
 
 /**
  * Keeps the fleet registry's scope, search, category, availability window,
@@ -25,6 +26,7 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
     const hasFilters =
         list.state.scope !== 'all' ||
         list.state.category !== 'all' ||
+        list.state.attention !== null ||
         list.state.search.trim() !== '' ||
         (list.state.freeFrom.trim() !== '' &&
             list.state.freeUntil.trim() !== '');
@@ -40,6 +42,8 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
         setScope: (scope: FleetScope) => list.update({ scope }),
         setCategory: (category: FleetCategoryFilter) =>
             list.update({ category }),
+        setAttention: (attention: FleetAttentionFilter | null) =>
+            list.update({ attention }),
         setWindow: (freeFrom: string, freeUntil: string) =>
             list.update({ freeFrom, freeUntil }),
         setView: (view: FleetViewMode) => {
@@ -53,6 +57,7 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
             list.update({
                 search: '',
                 category: 'all',
+                attention: null,
                 freeFrom: '',
                 freeUntil: '',
             }),
@@ -62,6 +67,7 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
                 scope: 'all',
                 search: '',
                 category: 'all',
+                attention: null,
                 freeFrom: '',
                 freeUntil: '',
                 selectedId,

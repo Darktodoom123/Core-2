@@ -22,7 +22,10 @@ import type {
     DispatchProgressStage,
 } from '../types';
 import { useDispatchDeskState } from '../use-dispatch-desk-state';
-import { useDispatchSearch } from '../use-dispatch-search';
+import {
+    attentionSpansAllDates,
+    useDispatchSearch,
+} from '../use-dispatch-search';
 import { WeekBoard } from '../week-board';
 import { isUndatedPreparation, matchesStatus } from './desk-view-items';
 import { useIsDesktop } from './use-is-desktop';
@@ -92,7 +95,13 @@ export function useDispatchDesk({
     } = useDispatchDeskState(initialServiceRequestId, currentWorkspaceUrl);
     const isDesktop = useIsDesktop();
     const mode: DispatchDeskMode = isDesktop ? state.mode : 'list';
-    const search = useDispatchSearch(state, initialJobs, refreshing);
+    const search = useDispatchSearch(
+        // A phone always shows the list, so it must ask for the list's scope.
+        { ...state, mode },
+        initialJobs,
+        refreshing,
+    );
+    const allDates = attentionSpansAllDates({ ...state, mode });
     const { jobs, contextJobs } = search;
     const [directIntakeDirty, setDirectIntakeDirty] = useState(false);
     const [mobileReview, setMobileReview] = useState(
@@ -130,11 +139,21 @@ export function useDispatchDesk({
     const assignmentCount =
         search.page?.needs_assignment_total ??
         jobs.filter((job) => jobNeedsAssignment(job)).length;
-    const attentionCount =
-        search.page?.attention_total ??
+    // The list's filter spans all dates, so it shows the header's number; the
+    // board only draws one period and names it in the label. A search or source
+    // filter also narrows the list, so then no number is shown.
+    const isNarrowed =
+        mode === 'list' &&
+        (state.query.trim() !== '' || state.source !== 'all');
+    const loadedAttentionCount =
+        (mode === 'list'
+            ? (search.page?.desk_counts?.needs_attention ??
+              deskCounts?.needs_attention)
+            : search.page?.attention_total) ??
         jobs.filter((job) =>
             conflicts.some((conflict) => conflict.jobId === job.id),
         ).length;
+    const attentionCount = isNarrowed ? null : loadedAttentionCount;
     const filteredJobs = useMemo(() => {
         const normalizedQuery = state.query.trim().toLowerCase();
         const schedulePeriod = mode === 'list' ? 'day' : state.period;
@@ -146,6 +165,7 @@ export function useDispatchDesk({
 
             if (
                 state.view === 'schedule' &&
+                !allDates &&
                 !jobOverlapsPeriod(job, state.date, schedulePeriod) &&
                 !isUndatedPreparation(job)
             ) {
@@ -211,7 +231,7 @@ export function useDispatchDesk({
                     .includes(normalizedQuery)
             );
         });
-    }, [conflicts, jobs, state, search.page, mode]);
+    }, [allDates, conflicts, jobs, state, search.page, mode]);
 
     const stageCounts = useMemo(() => {
         const stages: ReadonlyArray<[DispatchProgressStage, string]> = [
@@ -602,6 +622,7 @@ export function useDispatchDesk({
         conflicts,
         assignmentCount,
         attentionCount,
+        allDates,
         filteredJobs,
         stageCounts,
         viewJobs,

@@ -1,5 +1,6 @@
 import { AlertTriangle, Ban } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { isOnlyInUse } from '@/components/workspace/fleet/fleet-readiness';
 import { cn } from '@/lib/utils';
 import type {
     AssetDispatchabilityBlockerViewModel,
@@ -28,6 +29,10 @@ export interface FleetBlockerStripProps {
 function blockersFor(
     asset: AssetViewModel,
 ): AssetDispatchabilityBlockerViewModel[] {
+    if (isOnlyInUse(asset)) {
+        return [];
+    }
+
     const blockers = asset.dispatchability?.blockers ?? [];
 
     if (blockers.length > 0 || !asset.permit_compliance?.blocks_dispatch) {

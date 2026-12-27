@@ -37,6 +37,18 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
 - **BR-ASG-005** · Implemented — Preventive maintenance due before the job
   ends is a warning while planning (draft, scheduled) and a blocker at
   activation ([BR-AST-008](m3-fleet.md)).
+- **BR-ASG-007** · Implemented — The Operator roster on Assign lists Operators
+  only and takes each one's readiness and reason from the same service as the
+  picker (`DispatchResourceEligibility::standing`), judged for today (Manila)
+  without a job: `ready` (assignable and recorded `available`), `check`
+  (assignable, but availability is not recorded or is `assigned`; never shown
+  as ready), `unavailable` (`unavailable`, `on_leave`) and `blocked` (account
+  inactive or suspended, or no valid driver licence and no valid operator
+  certification). A ready person who is on an `en_route`, `arrived` or
+  `working` job right now is listed under "Check availability first" as "On a
+  job now". Today names the `blocked` and `unavailable` people with the same
+  reasons (`crewStanding`). Hours of Service do not change readiness: they are shown as
+  a warning, as in the picker ([BR-HOS-002](#25-hours-of-service-hos)).
 - **BR-ASG-006** · Implemented — "Own" always means the authenticated user is
   the requester or holds an active assignment. A client-supplied user ID is
   never trusted.
@@ -144,8 +156,9 @@ Code: `app/Modules/HoursOfService/`.
   Reports → **Hours** (`GET /operations/hos-shifts`,
   `ShiftHistoryQuery`): every shift newest first with operating, driving,
   standby and break time, counted time against the 9.0h warning and 10.0h cap
-  ([BR-HOS-002](#25-hours-of-service-hos)) — including live open duty-log
-  minutes for `near_limit` and `cap_reached` evaluation — and certification,
+  ([BR-HOS-002](#25-hours-of-service-hos)) and certification. The duty still
+  running is included in its own column and in the counted time, so the parts
+  add up. The list is
   filtered by operator name, period and flag (reached 9h, hit 10h cap, not
   certified, open). The Operations Manager is notified when a shift locks at
   the cap (`safety.hos_cap_reached`).

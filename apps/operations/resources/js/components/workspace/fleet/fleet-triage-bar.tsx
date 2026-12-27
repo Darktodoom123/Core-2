@@ -37,8 +37,8 @@ export interface FleetTriageBarProps {
     activeFilter: FleetTriageException | null;
     onFilterChange: (filter: FleetTriageException | null) => void;
     counts: FleetTriageCounts;
-    /** The counts cover one page of a longer list. */
-    pageOnly?: boolean;
+    /** More pages exist, so counts from loaded rows must say so. */
+    isPaged?: boolean;
     className?: string;
 }
 
@@ -46,7 +46,7 @@ export function FleetTriageBar({
     activeFilter,
     onFilterChange,
     counts,
-    pageOnly = false,
+    isPaged = false,
     className,
 }: FleetTriageBarProps) {
     const [isOpen, setIsOpen] = useState(false);
@@ -115,7 +115,7 @@ export function FleetTriageBar({
         },
         {
             key: 'stale_gps' as const,
-            label: 'Stale GPS',
+            label: isPaged ? 'Stale GPS on this page' : 'Stale GPS',
             count: counts.stale_gps,
             Icon: Radio,
         },
@@ -162,14 +162,6 @@ export function FleetTriageBar({
                     aria-hidden="true"
                 />
                 <span>Exceptions</span>
-                {counts.needs_attention > 0 && (
-                    <span
-                        aria-hidden="true"
-                        className="inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-surface/80 px-1.5 text-[11px] font-semibold tabular-nums"
-                    >
-                        {counts.needs_attention}
-                    </span>
-                )}
                 <ChevronDown
                     className={cn(
                         'h-3.5 w-3.5 shrink-0 transition-transform',
@@ -186,14 +178,6 @@ export function FleetTriageBar({
                     aria-label="Fleet exception filters"
                     className="absolute top-full right-0 z-30 mt-2 w-64 rounded-lg border border-line bg-surface p-1.5 shadow-lg"
                 >
-                    {pageOnly && (
-                        <p
-                            role="presentation"
-                            className="px-2 py-1 text-xs text-ink-soft"
-                        >
-                            Counts cover this page only.
-                        </p>
-                    )}
                     {filterOptions.length > 0 ? (
                         filterOptions.map(({ key, label, count, Icon }) => (
                             <button

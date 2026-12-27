@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     classifyFleetAsset,
     filterFleetLocationsByCategory,
+    filterFleetLocationsByScope,
 } from '@/components/workspace/fleet/fleet-asset-classification';
 
 describe('fleet asset categories', () => {
@@ -64,5 +65,21 @@ describe('fleet asset categories', () => {
         expect(
             filterFleetLocationsByCategory(locations, null).map(({ id }) => id),
         ).toEqual([1, 2]);
+    });
+});
+
+describe('filterFleetLocationsByScope', () => {
+    it('keeps the map to the units of the open register tab', () => {
+        const locations = ['truck', 'vehicle', 'crane', 'equipment'].map(
+            (kind, id) => ({ id, asset: { kind } }),
+        );
+        const kinds = (scope: 'all' | 'fleet' | 'equipment') =>
+            filterFleetLocationsByScope(locations, scope).map(
+                ({ asset }) => asset.kind,
+            );
+
+        expect(kinds('all')).toHaveLength(4);
+        expect(kinds('fleet')).toEqual(['truck', 'vehicle']);
+        expect(kinds('equipment')).toEqual(['crane', 'equipment']);
     });
 });

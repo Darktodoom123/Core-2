@@ -202,17 +202,17 @@ export function OperatorDetailModal({
         (typeof window !== 'undefined'
             ? `${window.location.pathname}${window.location.search}${window.location.hash}`
             : '/?view=assign');
-    const isLeave =
-        row.status.toLowerCase().includes('leave') ||
-        row.status.toLowerCase().includes('unavailable');
-    const isBlocked = row.warning && !isLeave;
+    const state = user?.readiness.state;
+    const isLeave = state === 'unavailable';
+    const isBlocked = state === 'blocked' || row.hasOverlap;
+    const isUnconfirmed = state === 'check';
     const readinessLabel = isBlocked
         ? 'Blocked'
         : isLeave
           ? `${row.status} on ${formatDateLabel(date)}`
-          : row.unrecorded
-            ? 'Status not recorded'
-            : `Ready on ${formatDateLabel(date)}`;
+          : isUnconfirmed
+            ? row.status
+            : 'Ready to assign';
 
     const tabs: Array<{ id: OperatorTab; label: string }> = [
         {
@@ -306,7 +306,7 @@ export function OperatorDetailModal({
                                 ? 'text-danger-strong'
                                 : isLeave
                                   ? 'text-warning-strong'
-                                  : row.unrecorded
+                                  : isUnconfirmed
                                     ? 'text-ink-soft'
                                     : 'text-success-strong',
                         )}

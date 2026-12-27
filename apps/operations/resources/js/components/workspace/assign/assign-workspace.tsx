@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { buttonVariants } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
 import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
@@ -80,18 +80,7 @@ export function AssignWorkspace({
         }
     }
 
-    const operatorCount = useMemo(
-        () =>
-            users.filter(
-                (user) =>
-                    ['driver', 'crane_operator', 'field_foreman'].includes(
-                        user.role ?? '',
-                    ) ||
-                    user.availability_status !== null ||
-                    user.has_credentials,
-            ).length,
-        [users],
-    );
+    const operatorCount = users.length;
     const coverageCount = planning?.projects?.length ?? 0;
 
     const [createRequest, setCreateRequest] = useState(0);

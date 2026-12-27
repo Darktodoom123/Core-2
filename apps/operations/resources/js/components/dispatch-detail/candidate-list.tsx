@@ -85,10 +85,13 @@ export function summarizeReasons(
     );
     const shown = sorted
         .slice(0, limit)
-        .map(([reason, count]) => `${count} ${reason}`);
+        .map(([reason, count]) =>
+            count > 1 ? `${reason} (${count})` : reason,
+        );
 
     if (sorted.length > limit) {
-        shown.push(`${sorted.length - limit} other reasons`);
+        const others = sorted.length - limit;
+        shown.push(`${others} other ${others === 1 ? 'reason' : 'reasons'}`);
     }
 
     return shown.join('; ');

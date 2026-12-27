@@ -253,7 +253,10 @@ export interface DeskToolbarProps {
     period: DispatchDeskPeriod;
     date: string;
     filters: DeskFilterState;
-    attentionCount: number;
+    /** Null when the list is narrowed and the whole-desk number would mislead. */
+    attentionCount: number | null;
+    /** The attention filter ignores the chosen day, so the date control steps aside. */
+    allDates?: boolean;
     assignmentCount: number;
     completeSearch: boolean;
     refreshing: boolean;
@@ -291,6 +294,7 @@ export function DeskToolbar({
     date,
     filters,
     attentionCount,
+    allDates = false,
     assignmentCount,
     completeSearch,
     refreshing,
@@ -434,7 +438,7 @@ export function DeskToolbar({
             label="Dispatch filters"
             className="min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2 md:px-5"
         >
-            {isSchedule && !isCoverage && (
+            {isSchedule && !isCoverage && !allDates && (
                 <DeskDateControl
                     date={date}
                     period={mode === 'list' ? 'day' : period}
@@ -465,7 +469,8 @@ export function DeskToolbar({
                             onClick={() => onAttention(!filters.attentionOnly)}
                             className={cn(
                                 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11',
-                                filters.attentionOnly || attentionCount > 0
+                                filters.attentionOnly ||
+                                    (attentionCount ?? 0) > 0
                                     ? 'border-warning bg-warning-soft text-warning'
                                     : 'border-border-control bg-surface text-ink-soft',
                             )}
@@ -476,9 +481,12 @@ export function DeskToolbar({
                             />
                             <span>
                                 Needs attention{' '}
-                                <span className="tabular-nums">
-                                    {attentionCount}
-                                </span>
+                                {mode === 'calendar' && `this ${period} `}
+                                {attentionCount !== null && (
+                                    <span className="tabular-nums">
+                                        {attentionCount}
+                                    </span>
+                                )}
                                 {scope && (
                                     <span className="sr-only">{scope}</span>
                                 )}

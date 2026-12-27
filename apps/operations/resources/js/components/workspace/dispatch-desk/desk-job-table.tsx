@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
+import { useSosJobIds } from '@/components/sos/active-sos';
 import {
     Button,
     EmptyState,
@@ -96,11 +97,12 @@ export interface DeskJobTableProps {
     onSelectJob: (id: number) => void;
     /** Group heading for `jobs` ("Today · Tue 10 Nov"); none hides the group row. */
     groupLabel?: string | null;
+    /** Total behind that heading when the rows are one page of it. */
+    groupCount?: number;
     /** Later dispatches shown as a second "Coming up" group (v3 M02). */
     upcoming?: DispatchJobViewModel[];
     onSelectUpcoming?: (job: DispatchJobViewModel) => void;
     /** Dispatches with an unresolved SOS; their row is tinted and tagged. */
-    sosJobIds?: ReadonlySet<number>;
     /** Current desk URL so detail links can return to the same view/filters. */
     returnTo?: string;
     /** v3 column set: Schedule (M02), In progress (T03) or History (T04). */
@@ -255,12 +257,13 @@ export function DeskJobTable({
     empty,
     onSelectJob,
     groupLabel = null,
+    groupCount,
     upcoming = [],
     onSelectUpcoming,
-    sosJobIds,
     returnTo,
     variant = 'schedule',
 }: DeskJobTableProps) {
+    const sosJobIds = useSosJobIds();
     const columns = COLUMNS[variant];
     const idsOf = (type: DerivedConflict['type']) =>
         new Set(
@@ -294,7 +297,7 @@ export function DeskJobTable({
         rowDateKey: string | null | typeof UPCOMING,
     ) => {
         const selected = selectedJobId === job.id;
-        const sos = sosJobIds?.has(job.id) ?? false;
+        const sos = sosJobIds.has(job.id);
         const missing = missingTag(job);
 
         return (
@@ -456,7 +459,8 @@ export function DeskJobTable({
                     </tr>
                 </thead>
                 <tbody>
-                    {groupLabel && groupRow(groupLabel, jobs.length)}
+                    {groupLabel &&
+                        groupRow(groupLabel, groupCount ?? jobs.length)}
                     {jobs.length === 0 ? (
                         <tr>
                             <td colSpan={columns.length}>{empty}</td>
@@ -610,6 +614,7 @@ export function DeskPager({
     page,
     shown,
     pending,
+    scope = null,
     snapshotNote,
     onPage,
 }: {
@@ -621,6 +626,8 @@ export function DeskPager({
     } | null;
     shown: number;
     pending: boolean;
+    /** What the total covers, e.g. "on Sun 27 Dec". */
+    scope?: string | null;
     snapshotNote: string | null;
     onPage: (page: number) => void;
 }) {
@@ -633,7 +640,7 @@ export function DeskPager({
     return (
         <div className="flex min-h-row flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-4 py-2 text-xs text-ink-soft sm:px-5 lg:px-7">
             <span role="status" aria-live="polite">
-                {summary}
+                {[summary, scope].filter(Boolean).join(' ')}
                 {snapshotNote && (
                     <span className="ml-2 text-warning-strong">
                         {snapshotNote}

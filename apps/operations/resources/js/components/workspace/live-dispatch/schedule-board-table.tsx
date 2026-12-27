@@ -1,7 +1,12 @@
-import { AlertTriangle, Clock, SearchX } from 'lucide-react';
+import { AlertTriangle, Clock, SearchX, Siren } from 'lucide-react';
 import { useMemo } from 'react';
+import { useSosJobIds } from '@/components/sos/active-sos';
 import { EmptyState, Panel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import {
+    contradictsReadiness,
+    getFleetReadiness,
+} from '@/components/workspace/fleet/fleet-readiness';
 import { getScheduleAwareStatus } from '@/components/workspace/resource-schedule-status';
 import { cn } from '@/lib/utils';
 import type {
@@ -36,6 +41,7 @@ export function ScheduleBoardTable({
     selectedDate: string;
     onSelectJob: (jobId: number) => void;
 }) {
+    const sosJobIds = useSosJobIds();
     const timeWindow = useMemo(
         () => calculateBoardTimeWindow(jobs, selectedDate),
         [jobs, selectedDate],
@@ -120,14 +126,22 @@ export function ScheduleBoardTable({
                 continue;
             }
 
-            const assetStatus = getScheduleAwareStatus(
-                asset.status.label,
-                getAssetStatusTone(
-                    asset.status.value,
-                    asset.blocking_work_orders_count,
-                ),
-                assignedJobsForAsset.map((aj) => aj.job),
-            );
+            const assetStatus = contradictsReadiness(
+                getFleetReadiness(asset),
+                asset.status.value,
+            )
+                ? {
+                      label: "Can't be dispatched",
+                      tone: 'error' as const,
+                  }
+                : getScheduleAwareStatus(
+                      asset.status.label,
+                      getAssetStatusTone(
+                          asset.status.value,
+                          asset.blocking_work_orders_count,
+                      ),
+                      assignedJobsForAsset.map((aj) => aj.job),
+                  );
 
             resourceRows.push({
                 id: `asset-${asset.id}`,
@@ -335,7 +349,10 @@ export function ScheduleBoardTable({
                                     >
                                         {row.jobAssignments.map(
                                             ({ job, startCol, colSpan }) => {
+                                                const hasOpenSos =
+                                                    sosJobIds.has(job.id);
                                                 const hasJobConflict =
+                                                    hasOpenSos ||
                                                     row.hasConflict ||
                                                     job.priority.value ===
                                                         'emergency';
@@ -382,7 +399,15 @@ export function ScheduleBoardTable({
                                                             <span className="truncate text-[11px] font-bold tracking-tight">
                                                                 {job.reference}
                                                             </span>
-                                                            {hasJobConflict ? (
+                                                            {hasOpenSos ? (
+                                                                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-danger-strong">
+                                                                    <Siren
+                                                                        className="size-3"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                    Open SOS
+                                                                </span>
+                                                            ) : hasJobConflict ? (
                                                                 <AlertTriangle
                                                                     className="h-3 w-3 shrink-0 text-danger"
                                                                     aria-hidden="true"

@@ -5,8 +5,8 @@ import {
     Radio,
     ShieldAlert,
     ShieldCheck,
-    Wrench,
 } from 'lucide-react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { FleetPill } from '@/components/workspace/fleet/fleet-detail-primitives';
 import {
@@ -14,6 +14,7 @@ import {
     hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
 import { FleetQuickActionToolbar } from '@/components/workspace/fleet/fleet-quick-action-toolbar';
+import { contradictsReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
 import { formatDateTime } from '@/lib/formatters';
 import type { FleetDetailPaneState } from './use-fleet-detail-pane';
@@ -34,16 +35,14 @@ export function FleetDetailHeader({ state }: { state: FleetDetailPaneState }) {
         setReleaseLinkReason,
         setReleaseLinkError,
         releaseUnitLinkTriggerRef,
-        setShowOverrideReleaseModal,
-        setOverrideReleaseError,
         lockdownTriggerRef,
         hasFreshLocation,
-        canOverrideRelease,
-        dispatchabilityState,
+        readiness,
         primaryBlockerAction,
         assetCategoryLabel,
         displayLocation,
     } = state;
+    const displayStatus = resolveAssetDisplayStatus(asset);
 
     return (
         <>
@@ -64,12 +63,21 @@ export function FleetDetailHeader({ state }: { state: FleetDetailPaneState }) {
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        <CanonicalStatusBadge
-                            status={resolveAssetDisplayStatus(asset)}
-                            variant="soft"
-                            size="sm"
-                            presentation="pill"
+                        <ActiveSosMark
+                            assetId={asset.id}
+                            jobId={asset.dispatch_occupancy?.job.id}
                         />
+                        {!contradictsReadiness(
+                            readiness,
+                            displayStatus.value,
+                        ) && (
+                            <CanonicalStatusBadge
+                                status={displayStatus}
+                                variant="soft"
+                                size="sm"
+                                presentation="pill"
+                            />
+                        )}
                         {asset.dispatch_occupancy && (
                             <FleetPill
                                 tone={
@@ -91,28 +99,24 @@ export function FleetDetailHeader({ state }: { state: FleetDetailPaneState }) {
                                     : ''}
                             </FleetPill>
                         )}
-                        {dispatchabilityState === 'ready' ? (
-                            <FleetPill tone="success" icon={ShieldCheck}>
-                                Ready for dispatch
-                            </FleetPill>
-                        ) : dispatchabilityState === 'blocking_work_orders' ? (
-                            <FleetPill tone="danger" icon={Wrench}>
-                                {asset.blocking_work_orders_count} blocking work
-                                order
-                                {asset.blocking_work_orders_count > 1
-                                    ? 's'
-                                    : ''}
-                            </FleetPill>
-                        ) : dispatchabilityState ===
-                          'preventive_maintenance_overdue' ? (
-                            <FleetPill tone="warning" icon={CalendarClock}>
-                                Preventive maintenance overdue
-                            </FleetPill>
-                        ) : dispatchabilityState === 'inspection_required' ? (
-                            <FleetPill tone="warning" icon={ShieldAlert}>
-                                Inspection required before dispatch
-                            </FleetPill>
-                        ) : null}
+                        <FleetPill
+                            tone={
+                                readiness.state === 'blocked'
+                                    ? 'danger'
+                                    : readiness.state === 'ready'
+                                      ? 'success'
+                                      : 'brand'
+                            }
+                            icon={
+                                readiness.state === 'blocked'
+                                    ? ShieldAlert
+                                    : readiness.state === 'ready'
+                                      ? ShieldCheck
+                                      : CalendarClock
+                            }
+                        >
+                            {readiness.label}
+                        </FleetPill>
                         {assetLocation &&
                             (hasFreshLocation ? (
                                 <FleetPill tone="success" icon={Radio}>
@@ -178,7 +182,6 @@ export function FleetDetailHeader({ state }: { state: FleetDetailPaneState }) {
                     assetLocation={assetLocation}
                     capabilities={capabilities}
                     primaryBlockerAction={primaryBlockerAction}
-                    canOverrideRelease={canOverrideRelease}
                     onSelectTab={setActiveTab}
                     onOpenStatusChange={() => setShowStatusModal(true)}
                     onOpenLockdown={() => setShowLockdownModal(true)}
@@ -186,10 +189,6 @@ export function FleetDetailHeader({ state }: { state: FleetDetailPaneState }) {
                         setReleaseLinkReason('');
                         setReleaseLinkError(null);
                         setShowReleaseUnitLinkModal(true);
-                    }}
-                    onOpenOverrideRelease={() => {
-                        setOverrideReleaseError(null);
-                        setShowOverrideReleaseModal(true);
                     }}
                     onViewFullTracking={onViewFullTracking}
                     onViewDvir={() => {

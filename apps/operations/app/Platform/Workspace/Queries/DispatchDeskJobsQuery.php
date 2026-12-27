@@ -311,10 +311,13 @@ final class DispatchDeskJobsQuery
             ->select('operational_asset_id', 'completed_at', 'id as inspection_id')
             ->selectRaw("CASE WHEN result = 'passed' THEN 1 ELSE 0 END as is_passing")
             ->selectRaw('2 as source_priority');
+        // A clean DVIR neither gives nor restores clearance, so only defective ones count.
         $dvirInspections = DB::table('dvir_inspections')
             ->whereNotNull('completed_at')
+            ->where(static fn (\Illuminate\Database\Query\Builder $defective) => $defective
+                ->where('has_defects', true)->orWhere('critical_defects_count', '>', 0))
             ->select('operational_asset_id', 'completed_at', 'id as inspection_id')
-            ->selectRaw('CASE WHEN has_defects = FALSE AND critical_defects_count = 0 THEN 1 ELSE 0 END as is_passing')
+            ->selectRaw('0 as is_passing')
             ->selectRaw('1 as source_priority');
 
         return $legacyInspections->unionAll($dvirInspections);

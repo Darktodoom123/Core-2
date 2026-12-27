@@ -52,8 +52,10 @@ page and warns when the selected period has additional pages. Changing a search
 filter resets the page. Search failures show **Retry** and identify the fallback
 as a limited workspace snapshot.
 
-“Needs attention” and “Needs assignment” counts cover the current permitted
-search, source, view, and schedule period. Attention filtering runs against the
+In the list, “Needs attention” covers every permitted open dispatch on any date:
+it is the same number as the page header, and choosing it lists exactly those
+dispatches. On the calendar it covers, and names, the period on show. “Needs
+assignment” covers the current search, source, view, and schedule period. Attention filtering runs against the
 complete server result set and covers any pending reassignment approvals,
 rejected assignments, unassigned preparation jobs, assignment overlaps,
 unavailable assigned assets, and visible dispatch advisories. It summarizes

@@ -1,5 +1,5 @@
 import type { DispatchExecutionDelayViewModel } from './workspace-dispatch';
-import type { StatusViewModel } from './workspace-shell';
+import type { PaginationMeta, StatusViewModel } from './workspace-shell';
 
 export type AssetStatusValue =
     | 'available'
@@ -223,6 +223,8 @@ export interface AssetDispatchabilityBlockerViewModel {
     code: 'status' | 'maintenance' | 'inspection' | string;
     label: string;
     detail: string;
+    /** Short wording for the one-line readiness answer. */
+    reason?: string;
 }
 
 export interface AssetDispatchabilityViewModel {
@@ -404,6 +406,9 @@ export interface LocationUpdateViewModel {
         location?: string | null;
         status?: string | null;
         status_label?: string | null;
+        cannot_be_dispatched?: boolean;
+        /** What an open unit is committed to, in the words the fleet list uses. */
+        commitment_label?: string | null;
     } | null;
     job: {
         id: number;
@@ -429,4 +434,22 @@ export interface LocationUpdateViewModel {
     recorded_location?: string | null;
     has_gps_report?: boolean;
     reported_via_phone?: boolean;
+}
+
+/** Whole-list counts from the server, never one page of it. */
+export interface AssetCounts {
+    listed: number;
+    total: number;
+    needs_attention: number;
+    register_total: number;
+    register_needs_attention: number;
+    scopes: Record<'all' | 'fleet' | 'equipment', number>;
+    by_category: Record<string, number>;
+    exceptions: Record<string, number>;
+}
+
+export interface AssetPaginationMeta extends PaginationMeta {
+    counts?: AssetCounts | null;
+    /** True when the loaded list is a filtered or later page of the register. */
+    filtered?: boolean;
 }

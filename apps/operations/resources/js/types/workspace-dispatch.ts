@@ -226,6 +226,18 @@ export interface DispatchResourceHosSummaryViewModel {
     is_stale?: boolean;
 }
 
+/** Decided by the server with the assignment picker's rules. */
+export interface DispatchResourceReadinessViewModel {
+    state: 'ready' | 'check' | 'unavailable' | 'blocked';
+    reason: string | null;
+    roles: {
+        type: 'driver' | 'crane_operator';
+        label: string;
+        eligible: boolean;
+        reason: string | null;
+    }[];
+}
+
 export interface DispatchResourceUserViewModel {
     id: number;
     name: string;
@@ -237,6 +249,7 @@ export interface DispatchResourceUserViewModel {
     has_credentials: boolean;
     credential_summaries?: DispatchResourceCredentialSummaryViewModel[];
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    readiness: DispatchResourceReadinessViewModel;
 }
 
 export interface JobReportMeterFlagViewModel {

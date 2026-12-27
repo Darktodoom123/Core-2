@@ -373,14 +373,8 @@ export function FleetStatusForm({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                    <p className="text-xs text-ink-soft">
-                        Current status:{' '}
-                        <span className="font-semibold text-ink">
-                            {asset.status.label}
-                        </span>
-                    </p>
-                    {!hideTrigger && (
+                {!hideTrigger && (
+                    <div className="flex justify-end border-t border-line pt-4">
                         <Button
                             type="button"
                             variant="secondary"
@@ -388,8 +382,8 @@ export function FleetStatusForm({
                         >
                             Change status…
                         </Button>
-                    )}
-                </div>
+                    </div>
+                )}
             </div>
 
             {!onOpenStatusModal && (

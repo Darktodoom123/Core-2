@@ -1,4 +1,5 @@
 import {
+    act,
     fireEvent,
     render,
     screen,
@@ -11,6 +12,7 @@ import {
     DispatchWorkspace,
     ResourceCoverageWorkspace,
 } from '@/components/workspace/project-planning-workspace';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type { ProjectPlanningViewModel } from '@/types/workspace';
 
 const post = vi.hoisted(() => vi.fn());
@@ -89,6 +91,7 @@ function fixture(): ProjectPlanningViewModel {
 }
 
 beforeEach(() => {
+    discardDrafts('');
     window.history.replaceState(
         {},
         '',
@@ -118,6 +121,80 @@ beforeEach(() => {
 });
 
 describe('project planning workflow', () => {
+    it('keeps a half-typed coverage record when an SOS takes the screen away, and drops it on Cancel', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        fireEvent.change(screen.getByLabelText('Coverage record name'), {
+            target: { value: 'Harbour lift' },
+        });
+        first.unmount();
+
+        const second = open();
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue(
+            'Harbour lift',
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        second.unmount();
+
+        open();
+        expect(
+            screen.queryByLabelText('Coverage record name'),
+        ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue('');
+    });
+
+    it('does not bring back a form that was already sent', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        const name = screen.getByLabelText('Coverage record name');
+        fireEvent.change(name, { target: { value: 'Harbour lift' } });
+        fireEvent.submit(name.closest('form')!);
+        expect(post).toHaveBeenCalledOnce();
+        first.unmount();
+
+        open();
+        expect(
+            screen.queryByLabelText('Coverage record name'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('keeps the form through an SOS after the server refused it', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        const name = screen.getByLabelText('Coverage record name');
+        fireEvent.change(name, { target: { value: 'Harbour lift' } });
+        fireEvent.submit(name.closest('form')!);
+        act(() => post.mock.calls[0][2].onError({ code: 'Already used.' }));
+        first.unmount();
+
+        open();
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue(
+            'Harbour lift',
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
     it('presents planning as operational resource coverage with Core 1 context, an h2 heading, and a non-duplicate secondary add button', () => {
         render(<ResourceCoverageWorkspace planning={fixture()} assets={[]} />);
 

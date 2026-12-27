@@ -327,7 +327,7 @@ final class MaintenanceWorkOrderController extends Controller
 
                 $updateData = [
                     'work_performed' => $validated['work_performed'],
-                    'parts' => $validated['parts'] ?? [],
+                    'parts' => $validated['parts'] ?? ($request->is('api/*') ? [] : $work->parts ?? []),
                     'status' => MaintenanceWorkOrderStatus::ReadyForService->value,
                     'dispatch_blocking' => false,
                     'completed_at' => $work->completed_at ?? (isset($validated['completed_at']) ? Carbon::parse($validated['completed_at']) : now()),

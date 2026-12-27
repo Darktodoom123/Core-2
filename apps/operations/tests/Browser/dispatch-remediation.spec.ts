@@ -97,7 +97,7 @@ test('inspection clearance is consistent from candidate selection to desk readin
     await page.goto(
         `/?view=dispatch&dispatch_view=schedule&dispatch_q=R6-BROWSER-001&dispatch_date=${date}`,
     );
-    await expect(page.getByText('1 dispatch', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^1 dispatch on Tomorrow, /)).toBeVisible();
     await page
         .getByRole('region', { name: 'Dispatch list' })
         .getByRole('button', { name: /R6-BROWSER-001/ })

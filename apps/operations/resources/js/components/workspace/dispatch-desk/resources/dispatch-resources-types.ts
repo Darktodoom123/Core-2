@@ -13,6 +13,8 @@ export interface ResourceRow {
     warning: boolean;
     commitments: DispatchJobViewModel[];
     hasOverlap: boolean;
+    /** Out on one of today's jobs at this moment. */
+    onJobNow: boolean;
     user?: DispatchResourceUserViewModel;
     asset?: AssetViewModel;
 }

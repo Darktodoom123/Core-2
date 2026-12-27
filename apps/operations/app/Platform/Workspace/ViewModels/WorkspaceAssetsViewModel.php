@@ -13,7 +13,9 @@ use App\Modules\HoursOfService\Queries\CalculateHosClocksQuery;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Workspace\Queries\NonDispatchableAssetFilter;
 use App\Shared\Assets\Enums\AssetCategory;
+use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
 use Carbon\CarbonImmutable;
@@ -92,8 +94,13 @@ final class WorkspaceAssetsViewModel
             $overduePmByAsset += $preventiveMaintenance->dueBeforeForAssets($missingPmAssetIds, $now);
         }
         $hosClocksQuery = app(CalculateHosClocksQuery::class);
+        $defectiveDvirs = self::latestDefectiveDvirs($assets);
+        // Callers that skip documents still need the permit block in readiness.
+        $unloadedPermitBlocks = array_filter($permitComplianceService->blockingIssuesForAssets(
+            $assets->reject(static fn (OperationalAsset $asset): bool => $asset->relationLoaded('documents')),
+        ));
 
-        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges, $inspectionReadiness, $permitComplianceService, $preventiveMaintenance, $overduePmByAsset, $hosClocksQuery, $resolvedActor): array {
+        return $assets->map(static function (OperationalAsset $asset) use ($defectiveDvirs, $unloadedPermitBlocks, $latestStatusChanges, $inspectionReadiness, $permitComplianceService, $preventiveMaintenance, $overduePmByAsset, $hosClocksQuery, $resolvedActor): array {
             $blockingCount = (int) $asset->getAttribute('blocking_work_orders_count');
             $inspectionsCount = $asset->getAttribute('inspections_count');
             $dvirInspectionsCount = $asset->getAttribute('dvir_inspections_count');
@@ -112,27 +119,24 @@ final class WorkspaceAssetsViewModel
                         ->sortByDesc(static fn (DvirInspection $dvir): array => [$dvir->completed_at->getTimestamp(), (int) $dvir->id])
                         ->first()
                     : null);
-            $inspectionBlocked = $inspectionReadiness->lacksPassingClearance($inspections, $latestDvir);
+            $inspectionBlocked = $inspectionReadiness->lacksPassingClearance($inspections, $latestDvir, $defectiveDvirs->get((int) $asset->getKey()));
             $permitCompliance = $asset->relationLoaded('documents')
                 ? $permitComplianceService->summary($asset, $asset->documents)
                 : null;
-            $permitBlocked = $permitCompliance['blocks_dispatch'] ?? false;
+            $permitIssues = $permitCompliance === null
+                ? ($unloadedPermitBlocks[(int) $asset->getKey()] ?? [])
+                : array_values(array_filter($permitCompliance['items'], static fn (array $item): bool => $item['blocks_dispatch']));
+            $permitBlocked = $permitIssues !== [];
             $pmDueAt = $overduePmByAsset[(int) $asset->getKey()] ?? null;
             $pmOverdue = $pmDueAt !== null;
             $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked && ! $pmOverdue;
             $dispatchabilityBlockers = [];
-            if (! $asset->status->dispatchable()) {
-                $dispatchabilityBlockers[] = [
-                    'code' => 'status',
-                    'label' => 'Operational status prevents dispatch',
-                    'detail' => "Current status is {$asset->status->label()}.",
-                ];
-            }
             if ($blockingCount > 0) {
                 $dispatchabilityBlockers[] = [
                     'code' => 'maintenance',
                     'label' => 'Dispatch-blocking maintenance is open',
                     'detail' => "{$blockingCount} open maintenance order(s) block dispatch.",
+                    'reason' => $blockingCount === 1 ? '1 open blocking work order' : "{$blockingCount} open blocking work orders",
                 ];
             }
             if ($inspectionBlocked) {
@@ -140,6 +144,7 @@ final class WorkspaceAssetsViewModel
                     'code' => 'inspection',
                     'label' => 'Workshop inspection required before activation',
                     'detail' => 'A completed passing workshop inspection is required before activation; a later failed inspection or defective DVIR removes clearance.',
+                    'reason' => 'workshop inspection required',
                 ];
             }
             if ($permitBlocked) {
@@ -147,6 +152,7 @@ final class WorkspaceAssetsViewModel
                     'code' => 'permit',
                     'label' => 'Required permit is not valid',
                     'detail' => 'Renew or upload the permit in Permits and compliance before dispatch.',
+                    'reason' => self::permitReason($permitIssues),
                 ];
             }
             if ($pmOverdue) {
@@ -154,6 +160,20 @@ final class WorkspaceAssetsViewModel
                     'code' => 'preventive_maintenance',
                     'label' => 'Preventive maintenance is overdue',
                     'detail' => "Preventive maintenance was due {$preventiveMaintenance->describe($pmDueAt)}. Complete and release maintenance before dispatch.",
+                    'reason' => 'preventive maintenance overdue',
+                ];
+            }
+            // Last, so the cause behind a held status is named first.
+            if (! $asset->status->dispatchable()) {
+                $dispatchabilityBlockers[] = [
+                    'code' => 'status',
+                    'label' => 'Operational status prevents dispatch',
+                    'detail' => "Current status is {$asset->status->label()}.",
+                    'reason' => match ($asset->status) {
+                        AssetStatus::Assigned, AssetStatus::Working => 'in use ('.strtolower($asset->status->label()).')',
+                        AssetStatus::Unavailable => 'marked unavailable',
+                        default => strtolower($asset->status->label()),
+                    },
                 ];
             }
 
@@ -408,6 +428,61 @@ final class WorkspaceAssetsViewModel
     }
 
     /**
+     * The newest defective DVIR per asset: a later clean one does not restore
+     * workshop clearance (BR-AST-007). Asset queries select the time up front;
+     * other callers cost one query for all their assets.
+     *
+     * @param  Collection<int, OperationalAsset>  $assets
+     * @return Collection<int, DvirInspection>
+     */
+    private static function latestDefectiveDvirs(Collection $assets): Collection
+    {
+        $unselected = $assets->reject(static fn (OperationalAsset $asset): bool => array_key_exists('latest_defective_dvir_at', $asset->getAttributes()));
+        $queried = $unselected->isEmpty()
+            ? collect()
+            : NonDispatchableAssetFilter::addLatestDefectiveDvirSelect(OperationalAsset::query()->withTrashed())
+                ->whereKey($unselected->map(static fn (OperationalAsset $asset): int => (int) $asset->getKey())->values()->all())
+                ->get()
+                ->keyBy('id');
+
+        return $assets->mapWithKeys(static function (OperationalAsset $asset) use ($queried): array {
+            $completedAt = ($queried->get($asset->getKey()) ?? $asset)->getAttributes()['latest_defective_dvir_at'] ?? null;
+
+            return $completedAt === null
+                ? []
+                : [(int) $asset->getKey() => new DvirInspection(['has_defects' => true, 'completed_at' => $completedAt])];
+        });
+    }
+
+    /** @param  list<array{category: string, label: string, state: string}>  $issues */
+    private static function permitReason(array $issues): string
+    {
+        $short = [
+            'registrations' => 'LTO registration',
+            'insurance' => 'Insurance',
+            'emission_certs' => 'Emission clearance',
+            'load_test_certs' => 'Load test certificate',
+            'road_permits' => 'Road permit',
+        ];
+        $first = $issues[0];
+        $state = $first['state'] === 'missing' ? 'not recorded' : $first['state'];
+        $more = count($issues) > 1 ? ' and '.(count($issues) - 1).' more permit(s)' : '';
+
+        return ($short[$first['category']] ?? $first['label'])." {$state}{$more}";
+    }
+
+    /** Of a unit's open jobs, the lowest rank is the one it is on now. */
+    public static function occupancyRank(DispatchStatus $status): int
+    {
+        return match ($status) {
+            DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working => 0,
+            DispatchStatus::Dispatched => 1,
+            DispatchStatus::Scheduled => 2,
+            default => 3,
+        };
+    }
+
+    /**
      * The asset's fleet status only changes when the asset itself is moved (rental
      * checkout, maintenance), so an "Available" asset can still be committed to
      * dispatch work. Derive that commitment from open dispatch assignments whose
@@ -416,18 +491,13 @@ final class WorkspaceAssetsViewModel
      * @param  array<int, int|string>  $assetIds
      * @return array<int, array<string, mixed>>
      */
-    private static function dispatchOccupancies(array $assetIds): array
+    public static function dispatchOccupancies(array $assetIds): array
     {
         if ($assetIds === []) {
             return [];
         }
 
-        $rank = static fn (DispatchStatus $status): int => match ($status) {
-            DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working => 0,
-            DispatchStatus::Dispatched => 1,
-            DispatchStatus::Scheduled => 2,
-            default => 3,
-        };
+        $rank = self::occupancyRank(...);
         $now = now();
 
         return DispatchAssetAssignment::query()

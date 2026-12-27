@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal } from '@/components/ui/modal';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -59,11 +60,19 @@ export function usePlanningMutation() {
             return;
         }
 
+        // The request may finish after the user has left for an SOS. Coming back
+        // to a filled form would invite saving the same record twice.
+        const keepDrafts = discardDrafts('planning:');
         setBusy(true);
         setErrors([]);
         router.post(url, data as Parameters<typeof router.post>[1], {
             preserveScroll: true,
-            onError: (messages) => setErrors(Object.values(messages)),
+            onError: (messages) => {
+                keepDrafts();
+                setErrors(Object.values(messages));
+            },
+            onHttpException: keepDrafts,
+            onNetworkError: keepDrafts,
             onSuccess: done,
             onFinish: () => setBusy(false),
         });

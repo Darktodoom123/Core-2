@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { discardDrafts, useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -23,7 +24,23 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
         Number(initial.get('phase')) || null,
     );
     const [phaseTrigger, setPhaseTrigger] = useState<HTMLElement | null>(null);
-    const [editor, setEditor] = useState<PlanningEditor | null>(null);
+    const [editor, keepEditor] = useKeptDraft<PlanningEditor | null>(
+        'planning:editor',
+        null,
+    );
+    const keepEditorRef = useRef(keepEditor);
+    useEffect(() => {
+        keepEditorRef.current = keepEditor;
+    });
+    /** Opens a form afresh; closing or saving it drops what was typed. */
+    const setEditor = useCallback((next: PlanningEditor | null) => {
+        discardDrafts('planning:');
+        keepEditorRef.current(next);
+
+        if (next === null) {
+            discardDrafts('planning:');
+        }
+    }, []);
     const [planToDelete, setPlanToDelete] =
         useState<ProjectPlanViewModel | null>(null);
     const deleteCommand = usePlanningMutation();
@@ -42,7 +59,7 @@ export function useProjectPlans({ planning, assets }: ProjectPlansProps) {
                 'core2:coverage-open-create',
                 openCreate,
             );
-    }, [planning.can_edit]);
+    }, [planning.can_edit, setEditor]);
     const draggedRef = useRef<{
         x: number;
         plan: number;

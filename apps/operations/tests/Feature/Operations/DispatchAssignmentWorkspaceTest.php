@@ -230,4 +230,12 @@ it('surfaces active-shift HoS summaries, expiring credentials, and advisory warn
                 ->where('personnel_candidates.data.1.hos_summary.dole_limit_reached', false)
                 ->where('personnel_candidates.data.1.warnings.0.code', 'hos_warning_9h'))
         );
+
+    // Hours only warn: saving accepts the person the picker cautioned about.
+    // The cap itself is enforced when they switch to operating or driving.
+    $this->post("/operations/dispatch-jobs/{$job->id}/assignments", [
+        'personnel' => [['user_id' => $warnedOperator->id, 'assignment_type' => 'crane_operator']],
+        'version' => $job->fresh()->version,
+    ])->assertSessionHasNoErrors();
+    expect($job->personnelAssignments()->pluck('user_id')->all())->toBe([$warnedOperator->id]);
 });

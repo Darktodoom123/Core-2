@@ -364,6 +364,9 @@ it('limits dispatch personnel props to resource discovery fields', function (): 
                         'credential_number',
                     ]);
 
+                    expect(collect($users)->pluck('role')->unique()->all())->toBe([RoleName::CraneOperator->value])
+                        ->and($resource['readiness'])->toMatchArray(['state' => 'ready', 'reason' => null]);
+
                     expect($resource['credential_summaries'])->toHaveCount(1);
                     expect($resource['credential_summaries'][0])
                         ->toMatchArray([

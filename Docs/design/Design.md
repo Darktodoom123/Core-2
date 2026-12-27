@@ -219,7 +219,7 @@ Rather than stamping every page with a permanent `400px` right column, Web v3 ma
 
 - **Operations Manager (`M01`, `/?view=overview`):**
   - Left column (`1fr`): `Next decision` hero card (`TodayHero`, `elevation-3`, `24px` title, single gold primary CTA, `Skip` cycling, available-crane strip) → quieter `Also waiting` sheet (active SOS deduplicated whenever `SosTopStrip` is active; actions needing a reason end with `…`) → collapsed-by-default `Handled today` disclosure (actor-scoped, [IF-UI-005](../srs/interfaces.md)) and read-only `View hours` HoS modal (`GET /operations/operators/{user}/current-shift`, [FR-HOS-006](../srs/m2-assignment.md)).
-  - Right rail (`388px`): `Today's dispatches` short agenda with `"now"` marker, and single-bar `Readiness` card (`Fleet →` opens `/?view=assets`).
+  - Right rail (`388px`): `Today's dispatches` short agenda with `"now"` marker, and single-bar `Readiness` card (`Fleet →` opens `/?view=assets`), which also names up to two units that can't go out and two operators who can't be assigned, each with the reason and a link to the full list.
 - **System Administrator (`A01`, `/?view=overview`):**
   - Fixed-viewport desktop layout (`1fr` + `416px` rail): `DoNowList` (open SOS view-only, missing credentials, suspended accounts, AI proposals), 6-subsystem `SystemHealthPanel` (`Database`, `Cache`, `Dispatch outbox`, `Background jobs`, `Tracking service`, `Live updates`, collapsed behind `Show details` when healthy), `AiGovernancePanel`, and `RecentAuditPanel`.
 
@@ -236,7 +236,7 @@ Rather than stamping every page with a permanent `400px` right column, Web v3 ma
 ### Assign and Coverage Plans (`M15`, `T14–T16`, `M19`, `M20`)
 
 - **Scope (`/?view=assign`):** Two tabs (`Operators · N`, `Coverage plans`) plus `Fleet availability →` link.
-- **Operators (`M15`, [FR-DSP-051](../srs/m1-dispatch.md)):** 3-group roster (`Needs attention (blocked)`, `Ready to assign`, `On leave / vacation`) with `#EMP-{id} · Operator` labels, non-PII `400px` docked inspector featuring a cobalt DOLE-OSHC 10h meter (`bg-info`), and `Open full` launching `OperatorDetailModal` (`T14` Qualifications & licences, `T15` Leave & schedule, `T16` Hours & dispatches from `/operations/hos-shifts`).
+- **Operators (`M15`, [FR-DSP-051](../srs/m1-dispatch.md)):** 4-group roster (`Needs attention`, `On leave or unavailable`, `Ready to assign`, `Check availability first`; each blocked row states its reason, [BR-ASG-007](../srs/m2-assignment.md); the `Can't be assigned` filter counts the first two groups, so it matches Today) with `#EMP-{id} · Operator` labels, non-PII `400px` docked inspector featuring a cobalt DOLE-OSHC 10h meter (`bg-info`), and `Open full` launching `OperatorDetailModal` (`T14` Qualifications & licences, `T15` Leave & schedule, `T16` Hours & dispatches from `/operations/hos-shifts`).
 - **Coverage plans (`M19`/`M20`, [FR-PLN-001](../srs/m1-dispatch.md), [FR-PLN-002](../srs/m1-dispatch.md), [BR-PLN-001](../srs/m1-dispatch.md)):** Week, Month, and Quarter timelines each show four intervals with a gold `"Today"` marker, striped maintenance bars (not color-only), and a Table view listing phases and allocations with dates. Includes `F15` Confirm baseline, `F16` Phase impact preview with required change reason, and `M20` `CoverageForm` weekly shift matrix.
 
 ### Unified Fleet (`M05`, `T05–T08`) and Live Tracking (`M16`)

@@ -69,7 +69,7 @@ function requestedIncidentId(): string | null {
 export function SosResponseQueue({
     incidents,
     history = [],
-    escalationContacts = [],
+    escalationContacts,
     historyLoading = false,
     initialTab = 'active',
     refreshing = false,

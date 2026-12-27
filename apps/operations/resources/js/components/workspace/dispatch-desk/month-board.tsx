@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { useSosJobIds } from '@/components/sos/active-sos';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
@@ -28,10 +29,10 @@ const DOT: Record<Tone, string> = {
     neutral: 'bg-neutral-fg',
 };
 
-function toneOf(job: DispatchJobViewModel, overlap: boolean): Tone {
+function toneOf(job: DispatchJobViewModel, isUrgent: boolean): Tone {
     const value = job.status.value;
 
-    if (overlap) {
+    if (isUrgent) {
         return 'danger';
     }
 
@@ -96,6 +97,7 @@ export function MonthBoard({
             index < 5 ||
             week.some((day) => day.getMonth() === anchor.getMonth()),
     );
+    const sosJobIds = useSosJobIds();
     const overlapIds = new Set(
         conflicts
             .filter((conflict) => conflict.type === 'overlap')
@@ -209,14 +211,19 @@ export function MonthBoard({
                                                             job,
                                                             overlapIds.has(
                                                                 job.id,
-                                                            ),
+                                                            ) ||
+                                                                sosJobIds.has(
+                                                                    job.id,
+                                                                ),
                                                         )
                                                     ],
                                                     selectedJobId === job.id &&
                                                         'ring-2 ring-ink',
                                                 )}
                                             >
-                                                {job.reference}
+                                                {sosJobIds.has(job.id)
+                                                    ? `SOS · ${job.reference}`
+                                                    : job.reference}
                                             </button>
                                         ))}
                                         {hidden > 0 && (
@@ -276,7 +283,12 @@ export function MonthBoard({
                                                 {dayJobs.map((job) => {
                                                     const tone = toneOf(
                                                         job,
-                                                        overlapIds.has(job.id),
+                                                        overlapIds.has(
+                                                            job.id,
+                                                        ) ||
+                                                            sosJobIds.has(
+                                                                job.id,
+                                                            ),
                                                     );
 
                                                     return (
@@ -342,6 +354,11 @@ export function MonthBoard({
                                                                         job.id,
                                                                     )
                                                                         ? ' · Overlap'
+                                                                        : ''}
+                                                                    {sosJobIds.has(
+                                                                        job.id,
+                                                                    )
+                                                                        ? ' · Open SOS'
                                                                         : ''}
                                                                 </span>
                                                             </button>

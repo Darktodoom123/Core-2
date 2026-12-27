@@ -108,43 +108,30 @@ export function hosTone(hos: DispatchResourceHosSummaryViewModel): {
     };
 }
 
-function isOnLeaveStatus(status: string | null | undefined): boolean {
-    return (
-        status !== null &&
-        status !== undefined &&
-        ['on_leave', 'vacation', 'sick_leave', 'unavailable'].includes(status)
-    );
-}
+export type OperatorGroup = 'blocked' | 'ready' | 'check' | 'leave';
 
-export function operatorGroupOf(
-    row: ResourceRow,
-): 'blocked' | 'ready' | 'leave' {
+/** The people Today counts as "can't be assigned", plus the double-booked. */
+export const NOT_ASSIGNABLE_GROUPS: ReadonlyArray<OperatorGroup> = [
+    'blocked',
+    'leave',
+];
+
+export function operatorGroupOf(row: ResourceRow): OperatorGroup {
     if (row.hasOverlap) {
         return 'blocked';
     }
 
-    const user = row.user;
-
-    if (!user) {
+    if (!row.user) {
         return row.warning ? 'blocked' : 'ready';
     }
 
-    const creds = user.credential_summaries ?? [];
-    const hasExpiredOrRevoked = creds.some(
-        (c) =>
-            c.validity_status === 'expired' || c.validity_status === 'revoked',
-    );
-    const inactive = !user.is_active || Boolean(user.suspended_at);
+    const { state } = row.user.readiness;
 
-    if (inactive || hasExpiredOrRevoked) {
-        return 'blocked';
+    if (state === 'ready' && row.onJobNow) {
+        return 'check';
     }
 
-    if (isOnLeaveStatus(user.availability_status)) {
-        return 'leave';
-    }
-
-    return 'ready';
+    return state === 'unavailable' ? 'leave' : state;
 }
 
 export function operatorBlockerLabel(row: ResourceRow): string {
@@ -154,31 +141,11 @@ export function operatorBlockerLabel(row: ResourceRow): string {
 
     const user = row.user;
 
-    if (!user) {
-        return 'Needs attention';
-    }
-
-    if (!user.is_active || user.suspended_at) {
+    if (user && (!user.is_active || user.suspended_at)) {
         return 'Account unavailable';
     }
 
-    const creds = user.credential_summaries ?? [];
-
-    if (
-        creds.some(
-            (c) =>
-                c.validity_status === 'expired' ||
-                c.validity_status === 'revoked',
-        )
-    ) {
-        return 'Expired cert';
-    }
-
-    if (isOnLeaveStatus(user.availability_status)) {
-        return row.status;
-    }
-
-    return 'Needs attention';
+    return 'Blocked';
 }
 
 export function formatQualificationLine(user?: DispatchResourceUserViewModel): {
@@ -254,6 +221,12 @@ export function resourceCommitments(
     );
 }
 
+const RUNNING_STATUSES = ['en_route', 'arrived', 'working'];
+
+export function isOnJobNow(jobs: DispatchJobViewModel[]): boolean {
+    return jobs.some((job) => RUNNING_STATUSES.includes(job.status.value));
+}
+
 export function hasResourceOverlap(jobs: DispatchJobViewModel[]) {
     return jobs.some((first, index) =>
         jobs.slice(index + 1).some((second) => {
@@ -274,4 +247,47 @@ export function hasResourceOverlap(jobs: DispatchJobViewModel[]) {
             );
         }),
     );
+}
+
+export function assignableLine(
+    readiness: DispatchResourceUserViewModel['readiness'],
+): string {
+    if (readiness.state === 'blocked') {
+        return readiness.reason ?? 'Blocked';
+    }
+
+    const labels = readiness.roles
+        .filter((role) => role.eligible)
+        .map((role) => role.label);
+
+    return labels.length > 0
+        ? `Can be assigned as: ${labels.join(', ')}`
+        : 'Cannot be assigned while unavailable';
+}
+
+/** The line under the status: why someone is held back, or the one role they qualify for. */
+export function standingNote(row: ResourceRow): string | null {
+    if (row.hasOverlap) {
+        return 'Overlapping jobs';
+    }
+
+    const readiness = row.user?.readiness;
+
+    if (!readiness) {
+        return null;
+    }
+
+    if (readiness.state === 'blocked') {
+        return readiness.reason;
+    }
+
+    if (readiness.state === 'unavailable') {
+        return null;
+    }
+
+    const eligible = readiness.roles.filter((role) => role.eligible);
+
+    return eligible.length === 1 && readiness.roles.length > 1
+        ? `As ${eligible[0].label.toLowerCase()} only`
+        : null;
 }

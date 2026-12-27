@@ -2,9 +2,13 @@ import { router } from '@inertiajs/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SOS_ESCALATED_COPY } from '@/components/sos/sos-helpers';
+import {
+    describeSosStrip,
+    SOS_ESCALATED_COPY,
+} from '@/components/sos/sos-helpers';
 import { SosIncidentDetail } from '@/components/sos/sos-incident-detail';
 import { SosResponseQueue } from '@/components/sos/sos-response-queue';
+import { stripSegments } from '@/components/sos/sos-top-strip';
 import type { SosIncidentViewModel } from '@/types/workspace';
 
 vi.mock('@inertiajs/react', () => ({
@@ -596,7 +600,9 @@ describe('SOS response queue tabs & closed incident history', () => {
         expect(screen.getByText('Engr. Victor Santos')).toBeInTheDocument();
         expect(screen.getAllByText('Number saved')).toHaveLength(2);
         // Zero tel: links on company emergency contacts (worker Call button only).
-        const telLinks = Array.from(container.querySelectorAll('a[href^="tel:"]'));
+        const telLinks = Array.from(
+            container.querySelectorAll('a[href^="tel:"]'),
+        );
         expect(telLinks).toHaveLength(1);
         expect(telLinks[0]).toHaveTextContent(/Call /);
 
@@ -607,7 +613,11 @@ describe('SOS response queue tabs & closed incident history', () => {
                     reference: 'SOS-2026-0014',
                     status: { value: 'acknowledged', label: 'Acknowledged' },
                     acknowledged_at: '2026-09-10T08:01:00Z',
-                    acknowledged_by: { id: 9, name: 'Elena Morales', phone: null },
+                    acknowledged_by: {
+                        id: 9,
+                        name: 'Elena Morales',
+                        phone: null,
+                    },
                     can_acknowledge: false,
                     can_resolve: true,
                 })}
@@ -622,6 +632,70 @@ describe('SOS response queue tabs & closed incident history', () => {
         ).not.toBeInTheDocument();
     });
 });
+describe('SOS location and contacts wording', () => {
+    it('names the reported position in the strip, and says so when it only knows the job site', () => {
+        const strip = (incident: SosIncidentViewModel) =>
+            stripSegments([incident], false, '2:43 left', null)
+                ?.locationContext;
+
+        expect(strip(createIncident())).toBe('Manila North Harbor');
+        expect(strip(createIncident({ location: null }))).toBe(
+            'Job site: Pier 4 Berth',
+        );
+        expect(
+            describeSosStrip([createIncident({ location: null })]).detail,
+        ).toBe('Carlos Reyes · Job site: Pier 4 Berth');
+    });
+
+    it('names the unit on the job when the phone did not, and says so', () => {
+        const incident = createIncident({
+            asset: null,
+            dispatch: {
+                id: 77,
+                reference: 'DISP-0077',
+                title: 'Lift',
+                site: 'Pier 4 Berth',
+                units: [{ id: 5, code: 'CRN-005', name: 'Liebherr' }],
+            },
+        });
+
+        expect(
+            stripSegments([incident], false, '2:43 left', null)?.primaryContext,
+        ).toBe('Carlos Reyes · DISP-0077 · CRN-005');
+        render(<SosIncidentDetail incident={incident} />);
+        expect(
+            screen.getByText(
+                'CRN-005 · Liebherr (on the same job; the phone named no unit)',
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it('does not send anyone to a company contact that is not set up', () => {
+        const { rerender } = render(
+            <SosIncidentDetail incident={createIncident()} />,
+        );
+
+        expect(
+            screen.queryByText(/No company emergency contact/),
+        ).not.toBeInTheDocument();
+
+        rerender(
+            <SosIncidentDetail
+                incident={createIncident()}
+                escalationContacts={[]}
+            />,
+        );
+
+        const steps = within(
+            screen.getByRole('region', { name: 'What to do now' }),
+        );
+        expect(steps.queryByText(/escalation contact/)).not.toBeInTheDocument();
+        expect(
+            steps.getByText(/No company emergency contact is set up/),
+        ).toBeInTheDocument();
+    });
+});
+
 describe('SosResponseQueue deep links', () => {
     it('opens the history tab on the incident named by ?sos_incident=', () => {
         window.history.replaceState(

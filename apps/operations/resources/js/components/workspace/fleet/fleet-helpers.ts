@@ -1,9 +1,21 @@
 import { isFleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
 import type { FleetHistoryTab } from '@/components/workspace/fleet/fleet-history-view';
 import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-queue';
+import type { FleetAttentionFilter } from '@/components/workspace/fleet/surface/fleet-surface-filters';
 
 export type FleetScope = 'all' | 'fleet' | 'equipment';
 export type FleetViewMode = 'list' | 'map' | FleetHistoryTab;
+
+/** `asset_attention` values, mirroring WorkspaceAssetsQuery::ATTENTION. */
+const ATTENTION_VALUES = [
+    'needs_attention',
+    'lockouts',
+    'blocking_orders',
+    'dvir_defects',
+    'permit_expired',
+    'permit_expiring',
+    'permit_missing',
+] as const;
 
 export const FLEET_FILTER_VALUES: readonly FleetCategoryFilter[] = [
     'all',
@@ -30,6 +42,7 @@ export interface FleetUrlState {
     scope: FleetScope;
     search: string;
     category: FleetCategoryFilter;
+    attention: FleetAttentionFilter | null;
     view: FleetViewMode | null;
     freeFrom: string;
     freeUntil: string;
@@ -48,6 +61,10 @@ function isCategory(value: string | null): value is FleetCategoryFilter {
     );
 }
 
+function readAttention(value: string | null): FleetAttentionFilter | null {
+    return ATTENTION_VALUES.find((known) => known === value) ?? null;
+}
+
 /** Reads the fleet view from a URL; unknown values fall back to defaults. */
 export function readFleetUrl(href: string): FleetUrlState {
     try {
@@ -62,6 +79,7 @@ export function readFleetUrl(href: string): FleetUrlState {
             scope: isScope(scopeParam) ? scopeParam : 'all',
             search: params.get('asset_search') ?? '',
             category: isCategory(category) ? category : 'all',
+            attention: readAttention(params.get('asset_attention')),
             view:
                 view === 'map' || view === 'list' || isFleetHistoryView(view)
                     ? view
@@ -79,6 +97,7 @@ export function readFleetUrl(href: string): FleetUrlState {
             scope: 'all',
             search: '',
             category: 'all',
+            attention: null,
             view: null,
             freeFrom: '',
             freeUntil: '',
@@ -102,6 +121,7 @@ export function fleetUrl(
         ['asset_scope', state.scope, state.scope !== 'all'],
         ['asset_search', state.search.trim(), state.search.trim() !== ''],
         ['asset_category', state.category, state.category !== 'all'],
+        ['asset_attention', state.attention ?? '', state.attention !== null],
         ['asset_free_from', state.freeFrom.trim(), hasWindow],
         ['asset_free_until', state.freeUntil.trim(), hasWindow],
         [

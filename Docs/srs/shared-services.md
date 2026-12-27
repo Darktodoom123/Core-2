@@ -160,6 +160,13 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   web-only and supports both a synchronized past-incidents list and a
   multi-pin history map plotting trigger-time coordinates retained within the
   30-day window (`BR-SOS-008`), filtered by outcome and search query.
+- **FR-SOS-004** · Implemented — While an SOS is open, every web screen that
+  lists its worker, unit or job marks it: the Assign roster, person panel and
+  picker, Fleet rows and map list, the asset header, Today's dispatches, the
+  Dispatch list, day, week and month, and the dispatch panel and page. When the phone names no unit, the strip and the
+  incident list the units out on that job and say the phone named none, and
+  those units read "Open SOS on this job". The strip gives the position the phone reported;
+  with none it gives the job's site, labelled "Job site".
 - **FR-SOS-003** · Implemented — A user with `sos.configure` (System
   Administrator) manages the company emergency contacts used for escalation on
   the **Users & access → SOS contacts** tab: name, role, phone in E.164 format
@@ -272,7 +279,9 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
   category (`dispatch.*`, `safety.*`, `fuel.*`, `system.*`). Field users
   receive push notifications for new assignments. Opening a notification goes
   to its record (the dispatch job, fuel request, SOS incident or asset) when
-  the payload names one. Office users are also notified when an Operator
+  the payload names one. The count beside each category is the server total for
+  that person, not the rows loaded so far, and choosing a category lists it
+  from the server (`category` on `GET /operations/notifications`). Office users are also notified when an Operator
   declines an assignment (`dispatch.assignment_declined`), a critical DVIR
   locks out a unit (`inspection.dvir_lockout`), an assigned asset is locked
   down (`dispatch.asset_locked_down`), or a shift reaches the 10h cap

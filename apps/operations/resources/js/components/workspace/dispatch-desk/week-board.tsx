@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useSosJobIds } from '@/components/sos/active-sos';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
@@ -69,6 +70,7 @@ function barFor(
     job: DispatchJobViewModel,
     weekStart: Date,
     overlapIds: ReadonlySet<number>,
+    sosJobIds: ReadonlySet<number>,
 ): Bar | null {
     if (!job.scheduled_start) {
         return null;
@@ -94,19 +96,22 @@ function barFor(
         job.personnel_assignments.length === 0 ||
         job.asset_assignments.length === 0;
     const overlap = overlapIds.has(job.id);
+    const sos = sosJobIds.has(job.id);
     const value = job.status.value;
-    const tone: BarTone = overlap
-        ? 'danger'
-        : value === 'draft' || value === 'pending_approval'
-          ? 'draft'
-          : value === 'completed'
-            ? 'neutral'
-            : value === 'dispatched' || value === 'accepted'
-              ? 'success'
-              : value === 'cancelled'
+    const tone: BarTone =
+        overlap || sos
+            ? 'danger'
+            : value === 'draft' || value === 'pending_approval'
+              ? 'draft'
+              : value === 'completed'
                 ? 'neutral'
-                : 'scheduled';
+                : value === 'dispatched' || value === 'accepted'
+                  ? 'success'
+                  : value === 'cancelled'
+                    ? 'neutral'
+                    : 'scheduled';
     const line = [
+        sos ? 'Open SOS' : null,
         job.status.label,
         missingCrew && tone === 'draft' ? 'Needs crew' : null,
         overlap ? 'Overlap' : null,
@@ -140,6 +145,7 @@ export function WeekBoard({
     pageNote: string | null;
     onSelectJob: (id: number) => void;
 }) {
+    const sosJobIds = useSosJobIds();
     const weekStart = mondayOf(date);
     const today = localDateKey(new Date());
     const days = Array.from({ length: 7 }, (_, index) => {
@@ -160,7 +166,7 @@ export function WeekBoard({
             .filter((id): id is number => id !== undefined),
     );
     const bars = jobs
-        .map((job) => barFor(job, weekStart, overlapIds))
+        .map((job) => barFor(job, weekStart, overlapIds, sosJobIds))
         .filter((bar): bar is Bar => bar !== null);
     const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 

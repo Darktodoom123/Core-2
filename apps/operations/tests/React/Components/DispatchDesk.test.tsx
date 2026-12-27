@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DispatchDesk } from '@/components/workspace/dispatch-desk';
 import {
@@ -157,6 +164,11 @@ describe('dispatch resources', () => {
                         role_label: 'Operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'unavailable',
+                            reason: 'On leave',
+                            roles: [],
+                        },
                         availability_status: 'on_leave',
                         has_credentials: false,
                     },
@@ -653,6 +665,80 @@ describe('DispatchDesk', () => {
         expect(window.location.search).toContain('dispatch_attention=1');
     });
 
+    it('shows the header attention count on the filter and lists every date behind it', async () => {
+        window.history.replaceState({}, '', '/?view=dispatch');
+        const nextWeek = job(41, 'draft');
+        const start = new Date(nextWeek.scheduled_start!);
+        start.setDate(start.getDate() + 7);
+        nextWeek.scheduled_start = start.toISOString();
+        nextWeek.scheduled_end = new Date(
+            start.getTime() + 3_600_000,
+        ).toISOString();
+        const fetchMock = vi.fn().mockImplementation(async (url: string) => ({
+            ok: true,
+            json: async () => ({
+                jobs: url.includes('attention=1') ? [nextWeek] : [job(8)],
+                total: 1,
+                current_page: 1,
+                last_page: 1,
+                per_page: 25,
+                attention_total: 0,
+                needs_assignment_total: 0,
+                desk_counts: { in_progress: 0, needs_attention: 1 },
+            }),
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            render(
+                <DispatchDesk
+                    jobs={[job(8)]}
+                    clients={[]}
+                    serviceRequests={[]}
+                    rentalHandoffs={[]}
+                    capabilities={capabilities()}
+                    canCreate={false}
+                    refreshing={false}
+                    deskCounts={{ in_progress: 0, needs_attention: 1 }}
+                />,
+            );
+
+            const filter = screen.getByRole('button', {
+                name: /Needs attention/,
+            });
+            expect(filter).toHaveTextContent('Needs attention 1');
+            expect(await screen.findByText(/^1 dispatch on /)).toBeVisible();
+
+            fireEvent.click(filter);
+
+            expect(
+                await screen.findByText('Needs attention · all dates'),
+            ).toBeVisible();
+            expect(
+                await screen.findByText('1 dispatch across all dates'),
+            ).toBeVisible();
+            expect(screen.getByText(/DSP-41/)).toBeVisible();
+
+            // A search narrows the list, so the whole-desk number would be wrong.
+            fireEvent.change(
+                screen.getByPlaceholderText('Job, site or client'),
+                { target: { value: 'DSP' } },
+            );
+            await waitFor(() =>
+                expect(
+                    screen
+                        .getByRole('button', { name: /Needs attention/ })
+                        .textContent?.trim(),
+                ).toBe('Needs attention'),
+            );
+            const lastUrl = String(fetchMock.mock.calls.at(-1)?.[0]);
+            expect(lastUrl).toContain('attention=1');
+            expect(lastUrl).not.toContain('starts_before');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('follows browser URL changes without losing the desk view', () => {
         window.history.replaceState({}, '', '/?dispatch_view=schedule');
         render(
@@ -990,6 +1076,11 @@ describe('DispatchDesk', () => {
                         role_label: 'Operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'ready',
+                            reason: null,
+                            roles: [],
+                        },
                         availability_status: 'available',
                         has_credentials: true,
                     },
@@ -1000,6 +1091,11 @@ describe('DispatchDesk', () => {
                         role_label: 'Operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'unavailable',
+                            reason: 'On leave',
+                            roles: [],
+                        },
                         availability_status: 'on_leave',
                         has_credentials: false,
                     },
@@ -1010,6 +1106,11 @@ describe('DispatchDesk', () => {
                         role_label: 'Operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'check',
+                            reason: 'Availability not recorded',
+                            roles: [],
+                        },
                         availability_status: null,
                         has_credentials: true,
                     },
@@ -1025,15 +1126,16 @@ describe('DispatchDesk', () => {
 
         const region = screen.getByRole('region', { name: 'Resource results' });
         const rows = within(region).getAllByRole('row').slice(1);
-        expect(rows[0]).toHaveTextContent('Ready to assign');
-        expect(rows[1]).toHaveTextContent('Clear Operator');
-        expect(rows[1]).toHaveTextContent('Ready');
-        expect(rows[2]).toHaveTextContent('Unrecorded Operator');
-        expect(rows[2]).toHaveTextContent('Not recorded');
-        expect(rows[2]).not.toHaveTextContent('Ready');
-        expect(rows[3]).toHaveTextContent('On leave / vacation');
-        expect(rows[4]).toHaveTextContent('Leave Operator');
-        expect(rows[4]).toHaveTextContent('On leave');
+        expect(rows[0]).toHaveTextContent('On leave or unavailable');
+        expect(rows[1]).toHaveTextContent('Leave Operator');
+        expect(rows[1]).toHaveTextContent('On leave');
+        expect(rows[2]).toHaveTextContent('Ready to assign');
+        expect(rows[3]).toHaveTextContent('Clear Operator');
+        expect(rows[3]).toHaveTextContent('Ready');
+        expect(rows[4]).toHaveTextContent('Check availability first');
+        expect(rows[5]).toHaveTextContent('Unrecorded Operator');
+        expect(rows[5]).toHaveTextContent('Not recorded');
+        expect(rows[5]).not.toHaveTextContent('Ready');
     });
 
     it('wires In progress Delayed only to dispatch_delayed=1 and shows All history on History tab', () => {
@@ -1174,6 +1276,11 @@ describe('DispatchDesk', () => {
                         role_label: 'Operator',
                         is_active: true,
                         suspended_at: null,
+                        readiness: {
+                            state: 'ready',
+                            reason: null,
+                            roles: [],
+                        },
                         availability_status: 'available',
                         has_credentials: true,
                         hos_summary: {

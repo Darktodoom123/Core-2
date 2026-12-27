@@ -12,6 +12,7 @@ use App\Modules\Rental\Enums\RentalFulfillmentMode;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Models\Notification;
 use App\Platform\Reporting\Models\JobReport;
@@ -165,11 +166,12 @@ final class WorkspaceRecordData
         }
 
         return User::query()
+            ->role(RoleName::CraneOperator->value)
             ->select(['id', 'name', 'is_active', 'suspended_at'])
             ->with([
                 'roles:id,name',
                 'personnelProfile:id,user_id,availability_status',
-                'personnelCredentials:id,user_id,kind,credential_type,status,expires_at,verified_at',
+                'personnelCredentials:id,user_id,kind,credential_type,status,issued_at,expires_at,verified_at',
             ])
             ->orderBy('name')
             ->limit($limit)

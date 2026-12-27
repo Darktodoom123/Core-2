@@ -19,6 +19,7 @@ import type {
     EquipmentHosViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    CrewStandingViewModel,
     HandledTodayItemViewModel,
     LocationUpdateViewModel,
     OperatorCurrentShiftResponseViewModel,
@@ -56,6 +57,8 @@ export interface ManagerTodayProps {
     approvals: ApprovalViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
+    heldUnitTotal?: number;
     capabilities: WorkspaceCapabilities;
     availableSections: WorkspaceSection[];
     workspaceRefresh?: ScopeRefreshState;
@@ -92,6 +95,8 @@ export function ManagerToday({
     approvals,
     gptRecommendations = EMPTY_RECOMMENDATIONS,
     handledToday = EMPTY_HANDLED_TODAY,
+    crewStanding = null,
+    heldUnitTotal,
     capabilities,
     availableSections,
     workspaceRefresh,
@@ -168,12 +173,12 @@ export function ManagerToday({
         [todayJobs, now],
     );
 
-    const loadingNote =
-        today.status === 'loading'
-            ? "Checking today's dispatches for missing crew and overlaps…"
-            : today.status === 'error'
-              ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
-              : null;
+    const isChecking = today.status === 'loading';
+    const loadingNote = isChecking
+        ? "Checking today's dispatches for missing crew and overlaps…"
+        : today.status === 'error'
+          ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
+          : null;
 
     const partialScopeNotes = useMemo(() => {
         const notes: string[] = [];
@@ -246,8 +251,9 @@ export function ManagerToday({
     );
 
     useEffect(() => {
-        onNeedCountChange?.(decisions.length);
-    }, [decisions.length, onNeedCountChange]);
+        // No number until today's jobs are checked: it would jump a moment later.
+        onNeedCountChange?.(isChecking ? 0 : decisions.length);
+    }, [decisions.length, isChecking, onNeedCountChange]);
 
     return (
         <>
@@ -257,7 +263,7 @@ export function ManagerToday({
                         <TodayHero
                             item={hero}
                             position={heroIndex + 1}
-                            total={decisions.length}
+                            total={isChecking ? null : decisions.length}
                             whenLabel={heroWhen(hero.job)}
                             nextFreeCrane={freeCranes}
                             onSkip={
@@ -289,6 +295,7 @@ export function ManagerToday({
                     )}
                     <AlsoWaiting
                         items={alsoWaiting}
+                        isChecking={isChecking}
                         onNavigate={onNavigate}
                         onOpenHos={setHosAssetId}
                     />
@@ -330,7 +337,19 @@ export function ManagerToday({
                         schedule={schedule}
                         locations={locations}
                         canOpenAssets={availableSections.includes('assets')}
+                        crew={crewStanding}
+                        heldUnitTotal={heldUnitTotal}
                         onOpenFleet={() => onNavigate('assets')}
+                        onOpenHeldUnits={() =>
+                            onNavigate('assets', {
+                                asset_attention: 'needs_attention',
+                            })
+                        }
+                        onOpenCrew={
+                            availableSections.includes('assign')
+                                ? () => onNavigate('assign')
+                                : undefined
+                        }
                         onOpenMap={() =>
                             onNavigate('assets', { asset_view: 'map' })
                         }

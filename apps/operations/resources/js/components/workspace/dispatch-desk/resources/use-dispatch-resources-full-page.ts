@@ -37,9 +37,15 @@ export function useDispatchResourcesFullPage({
     const peopleGroups = [
         {
             id: 'blocked' as const,
-            label: 'Needs attention (blocked)',
+            label: 'Needs attention',
             dotClass: 'bg-danger',
             rows: rows.filter((row) => operatorGroupOf(row) === 'blocked'),
+        },
+        {
+            id: 'leave' as const,
+            label: 'On leave or unavailable',
+            dotClass: 'bg-ink-soft',
+            rows: rows.filter((row) => operatorGroupOf(row) === 'leave'),
         },
         {
             id: 'ready' as const,
@@ -48,10 +54,10 @@ export function useDispatchResourcesFullPage({
             rows: rows.filter((row) => operatorGroupOf(row) === 'ready'),
         },
         {
-            id: 'leave' as const,
-            label: 'On leave / vacation',
-            dotClass: 'bg-ink-soft',
-            rows: rows.filter((row) => operatorGroupOf(row) === 'leave'),
+            id: 'check' as const,
+            label: 'Check availability first',
+            dotClass: 'bg-warning',
+            rows: rows.filter((row) => operatorGroupOf(row) === 'check'),
         },
     ].filter((group) => group.rows.length > 0);
 

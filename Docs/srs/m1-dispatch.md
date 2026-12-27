@@ -1,6 +1,6 @@
 # Module 1 — Dispatch Job and Scheduling (Real-Time Activation)
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-27.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Dispatch/`.
 Assignment and eligibility rules are in [Module 2](m2-assignment.md); asset
@@ -112,7 +112,9 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
   lines (crew, equipment, before activation) with the blockers that stop
   activation. Readiness codes are listed in `DispatchReadinessBlockerCode`.
   The desk's "Needs attention" count summarises recorded issues; it is not a
-  readiness decision.
+  readiness decision. It covers every open dispatch whatever its date, and the
+  list filter with the same name opens exactly those dispatches; on the
+  calendar the label names the period it covers.
 
 ## 1.5 Field progression
 

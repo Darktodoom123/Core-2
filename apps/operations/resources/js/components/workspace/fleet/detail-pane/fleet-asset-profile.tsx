@@ -95,7 +95,7 @@ export function FleetAssetProfile({ state }: { state: FleetDetailPaneState }) {
                     </div>
                     <div className="border-b border-line py-4">
                         <dt className="text-xs font-semibold text-ink-soft">
-                            Safety blocks
+                            Blocking work orders
                         </dt>
                         <dd className="mt-1 text-base font-semibold">
                             {asset.blocking_work_orders_count > 0 ? (

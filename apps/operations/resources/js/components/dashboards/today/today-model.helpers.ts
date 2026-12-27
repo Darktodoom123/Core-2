@@ -496,6 +496,11 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 hos.fatigue_status === 'critical' ||
                 hos.fatigue_status === 'violation';
             const operator = asset.active_operator?.name ?? 'Operator';
+            // The cap counts operating plus driving, not the whole shift.
+            const countedHours =
+                hos.limit_counter_minutes != null
+                    ? hos.limit_counter_minutes / 60
+                    : hos.hours_elapsed;
 
             return {
                 key: `hours-${asset.id}`,
@@ -507,7 +512,7 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                     : 'Operator past 9 h DOLE-OSHC warning',
                 facts: joinFacts([
                     operator,
-                    `${hos.hours_elapsed.toFixed(1)} h of 10 h`,
+                    `${countedHours.toFixed(1)} h of 10 h`,
                     asset.code,
                 ]),
                 when: null,
@@ -523,19 +528,17 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
 
 /**
  * v3 M01 hero line: "Next free crane: CRN-102 from 14:00 · DEF-CRN-8005 all day".
- * Available cranes with no booking today are free all day; booked ones are free
- * from the end of their last booking today. At most two are named.
+ * Dispatchable cranes with no booking today are free all day; booked ones are
+ * free from the end of their last booking today. At most two are named.
  */
+export const CRANE_KINDS = ['crane', 'mobile_crane', 'tower_crane'];
+
 export function nextFreeCranes(
     assets: AssetViewModel[],
     todayJobs: DispatchJobViewModel[],
 ): string | null {
     const cranes = assets.filter(
-        (asset) =>
-            asset.kind === 'crane' &&
-            asset.status.value === 'available' &&
-            (asset.blocking_work_orders_count ?? 0) === 0 &&
-            !asset.permit_compliance?.blocks_dispatch,
+        (asset) => CRANE_KINDS.includes(asset.kind) && asset.is_dispatchable,
     );
 
     if (cranes.length === 0) {

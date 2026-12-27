@@ -234,6 +234,38 @@ it('strictly rejects releasing a work order without a passing post-repair inspec
     expect($asset->fresh()->status)->toBe(AssetStatus::UnderMaintenance);
 });
 
+it('keeps the phone release answer unchanged when it sends no parts', function (): void {
+    $user = User::factory()->create(['is_active' => true]);
+    $user->givePermissionTo('equipment.maintain');
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-TEST-07',
+        'name' => 'Test Crane 7',
+        'kind' => 'crane',
+        'status' => AssetStatus::UnderMaintenance->value,
+    ]);
+    $workOrder = $asset->maintenanceWorkOrders()->create([
+        'technician_id' => $user->id,
+        'status' => 'open',
+        'defect' => 'Worn brake pads',
+        'parts' => ['BP-500'],
+        'dispatch_blocking' => true,
+        'completed_at' => now()->subHour(),
+    ]);
+    $asset->inspections()->create([
+        'technician_id' => $user->id,
+        'type' => 'post_repair',
+        'result' => 'passed',
+        'checklist' => ['brakes' => true],
+        'completed_at' => now(),
+    ]);
+
+    // Only the web release form keeps the parts recorded with the repair.
+    $this->withToken($user->createToken('Mobile Token')->plainTextToken)
+        ->postJson("/api/v1/maintenance/{$workOrder->id}/release", ['work_performed' => ['Replaced brake pads']])
+        ->assertOk()
+        ->assertJsonPath('data.parts', []);
+});
+
 it('keeps asset locked in maintenance if another blocking work order exists', function (): void {
     $user = User::factory()->create(['is_active' => true]);
     $user->givePermissionTo('equipment.maintain');

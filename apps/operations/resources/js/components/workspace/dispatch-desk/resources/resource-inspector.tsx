@@ -10,6 +10,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { Button, buttonVariants, StatusBadge } from '@/components/ui';
 import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -18,6 +19,7 @@ import {
     credentialStatusLabel,
     credentialTone,
     formatExpiryDate,
+    assignableLine,
     formatQualificationLine,
     hosTone,
     isStaleHosShift,
@@ -66,6 +68,9 @@ export function ResourceInspector({
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold">
                                 {kind === 'people' && (
+                                    <ActiveSosMark workerId={selectedRow.id} />
+                                )}
+                                {kind === 'people' && (
                                     <span className="text-ink-soft tabular-nums">
                                         #EMP-{selectedRow.id}
                                     </span>
@@ -80,9 +85,13 @@ export function ResourceInspector({
                                     </span>
                                 ) : selectedRow.unrecorded ? (
                                     <StatusBadge status="unknown" />
+                                ) : selectedGroup === 'check' ? (
+                                    <span className="text-ink-soft">
+                                        {selectedRow.status}
+                                    </span>
                                 ) : (
                                     <span className="text-success-strong">
-                                        Ready on {formatDeskDate(date)}
+                                        Ready to assign
                                     </span>
                                 )}
                             </div>
@@ -118,7 +127,11 @@ export function ResourceInspector({
                                             : '/?view=dispatch'
                                     }
                                     className={buttonVariants({
-                                        variant: 'primary',
+                                        variant:
+                                            selectedGroup === 'blocked' ||
+                                            selectedGroup === 'leave'
+                                                ? 'secondary'
+                                                : 'primary',
                                         size: 'md',
                                         className: 'flex-1',
                                     })}
@@ -176,7 +189,8 @@ export function ResourceInspector({
                                 </h4>
                                 <ul className="space-y-2.5 text-xs">
                                     <li className="flex items-start gap-2">
-                                        {selectedGroup === 'blocked' ? (
+                                        {selectedRow.user.readiness.state ===
+                                        'blocked' ? (
                                             <AlertTriangle
                                                 className="mt-0.5 h-4 w-4 shrink-0 text-danger"
                                                 aria-hidden="true"
@@ -199,10 +213,17 @@ export function ResourceInspector({
                                                     ).text
                                                 }
                                             </p>
+                                            <p className="text-ink-soft">
+                                                {assignableLine(
+                                                    selectedRow.user.readiness,
+                                                )}
+                                            </p>
                                         </div>
                                     </li>
                                     <li className="flex items-start gap-2">
-                                        {selectedGroup === 'leave' ? (
+                                        {selectedRow.user
+                                            .availability_status !==
+                                        'available' ? (
                                             <AlertTriangle
                                                 className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong"
                                                 aria-hidden="true"
@@ -225,7 +246,8 @@ export function ResourceInspector({
                                     </li>
                                     <li className="flex items-start gap-2">
                                         {selectedRow.hasOverlap ||
-                                        selectedHos?.dole_limit_reached ? (
+                                        selectedHos?.dole_limit_reached ||
+                                        selectedHos?.dole_warning ? (
                                             <AlertTriangle
                                                 className="mt-0.5 h-4 w-4 shrink-0 text-danger"
                                                 aria-hidden="true"

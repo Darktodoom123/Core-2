@@ -285,6 +285,20 @@ describe('fleet summary', () => {
         ).toBe('on_job');
         expect(
             fleetBucket(
+                asset(6, {
+                    status: { value: 'working', label: 'Working' },
+                    is_dispatchable: false,
+                    dispatchability: {
+                        is_dispatchable: false,
+                        blockers: [
+                            { code: 'permit', label: 'Expired', detail: '' },
+                        ],
+                    },
+                }),
+            ),
+        ).toBe('not_cleared');
+        expect(
+            fleetBucket(
                 asset(3, {
                     status: {
                         value: 'awaiting_parts',

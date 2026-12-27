@@ -2,6 +2,7 @@ import type { CancelToken } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { AlertTriangle, Ban, Clock, Search } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -509,6 +510,7 @@ export function PersonnelCandidate({
                 </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                <ActiveSosMark workerId={candidate.id} />
                 <CandidateStateChip
                     eligible={candidate.eligible}
                     warning={hasCaution}

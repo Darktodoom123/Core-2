@@ -122,13 +122,7 @@ final class OperationalAssetAvailability
 
         $inspections = $asset->inspections()->whereNotNull('completed_at')->get();
         $latestDvir = $asset->dvirInspections()->whereNotNull('completed_at')->latest('completed_at')->first();
-        $latestDefectiveDvir = $asset->dvirInspections()
-            ->whereNotNull('completed_at')
-            ->where(static function ($query): void {
-                $query->where('has_defects', true)->orWhere('critical_defects_count', '>', 0);
-            })
-            ->latest('completed_at')
-            ->first();
+        $latestDefectiveDvir = $this->inspectionReadiness->latestDefectiveDvir($asset);
 
         if (in_array($request->usageType, [AssetUsageType::DispatchAssign, AssetUsageType::DispatchReassign, AssetUsageType::DispatchActivate], true)) {
             $requiresClearance = $request->usageType === AssetUsageType::DispatchActivate || $request->requireActivationClearance;

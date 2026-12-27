@@ -1,5 +1,6 @@
 import { useId, useReducer, useRef, useState } from 'react';
 import { Button, Input, Label, Select, Textarea } from '@/components/ui';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     AssetViewModel,
     ProjectPhaseViewModel,
@@ -20,7 +21,7 @@ import {
 import type { Allocation } from './shared';
 
 export function ProjectForm({ onClose }: { onClose: () => void }) {
-    const [data, setData] = useState({
+    const [data, setData] = useKeptDraft('planning:project', {
         name: '',
         source_reference: '',
         client: '',
@@ -111,7 +112,7 @@ export function AllocationForm({
     moveDays?: number;
     onClose: () => void;
 }) {
-    const [data, setData] = useState({
+    const [data, setData] = useKeptDraft('planning:allocation', {
         version: plan.version,
         operational_asset_id: allocation?.operational_asset_id ?? 0,
         kind: allocation?.kind ?? 'reservation',
@@ -350,7 +351,7 @@ export function ShiftForm({
     phase: ProjectPhaseViewModel;
     onClose: () => void;
 }) {
-    const [data, setData] = useState({
+    const [data, setData] = useKeptDraft('planning:shifts', {
         version: plan.version,
         starts_at: localValue(phase.starts_at),
         ends_at: localValue(
@@ -444,11 +445,15 @@ export function SwapAssetForm({
     onClose: () => void;
 }) {
     const currentAssets = shift.assets ?? [];
-    const [oldAssetId, setOldAssetId] = useState<number>(
+    const [oldAssetId, setOldAssetId] = useKeptDraft<number>(
+        'planning:swap-old',
         currentAssets[0]?.id ?? 0,
     );
-    const [newAssetId, setNewAssetId] = useState<number>(0);
-    const [reason, setReason] = useState('');
+    const [newAssetId, setNewAssetId] = useKeptDraft<number>(
+        'planning:swap-new',
+        0,
+    );
+    const [reason, setReason] = useKeptDraft('planning:swap-reason', '');
     const [reasonError, setReasonError] = useState<string | null>(null);
     const oldAssetSelectId = useId();
     const newAssetSelectId = useId();

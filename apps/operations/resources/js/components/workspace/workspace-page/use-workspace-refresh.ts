@@ -15,6 +15,9 @@ import {
 } from './workspace-coordinator';
 import { getPageWorkspaceFreshness, isStale } from './workspace-freshness';
 
+const FOREIGN_ASSETS_RETRY_MS = 3_000;
+const STOPPED_POLL = { polling: false, start: () => {}, stop: () => {} };
+
 export function useWorkspaceRefresh({
     props,
     dispatchCoordinator,
@@ -175,6 +178,7 @@ export function useWorkspaceRefresh({
                               'notifications',
                               'notifications_total',
                               'notifications_has_more',
+                              'notifications_category_counts',
                           ]
                         : []),
                 ],
@@ -227,6 +231,7 @@ export function useWorkspaceRefresh({
                     data: WorkspacePageProps['notifications'];
                     unread_count: number;
                     has_more: boolean;
+                    category_counts?: WorkspacePageProps['notifications_category_counts'];
                     total: number;
                 }>;
             })
@@ -242,6 +247,14 @@ export function useWorkspaceRefresh({
                 router.replaceProp('notifications', payload.data ?? []);
                 router.replaceProp('notifications_total', payload.total);
                 router.replaceProp('notifications_has_more', payload.has_more);
+
+                if (payload.category_counts) {
+                    router.replaceProp(
+                        'notifications_category_counts',
+                        payload.category_counts,
+                    );
+                }
+
                 router.replaceProp(
                     'badges.unread_notifications',
                     payload.unread_count,
@@ -261,11 +274,27 @@ export function useWorkspaceRefresh({
         },
         [notificationsAbortRef],
     );
+    const hasForeignAssets =
+        availableSection === 'overview' &&
+        props.assets_pagination?.filtered === true;
     const refreshRef = useRef(refresh);
 
     useEffect(() => {
         refreshRef.current = refresh;
     }, [refresh]);
+
+    useEffect(() => {
+        if (!hasForeignAssets) {
+            return;
+        }
+
+        // A refresh is refused while a visit is still finishing, so keep asking.
+        const ask = () => refreshRef.current('workspace', 'manual');
+        const timer = window.setInterval(ask, FOREIGN_ASSETS_RETRY_MS);
+        ask();
+
+        return () => window.clearInterval(timer);
+    }, [hasForeignAssets]);
 
     const fallbackPoll = usePoll(
         FALLBACK_POLL_INTERVAL_MS,
@@ -301,6 +330,13 @@ export function useWorkspaceRefresh({
 
     useEffect(() => {
         fallbackPollControlsRef.current = fallbackPoll;
+
+        // Browser Back replaces this page while its own reload is still running.
+        // That reload must not start the poll again once the page is gone, or it
+        // keeps asking for this section with the next section's address.
+        return () => {
+            fallbackPollControlsRef.current = STOPPED_POLL;
+        };
     }, [fallbackPoll]);
     const refreshing = refreshState.workspace.status === 'refreshing';
     const usingPollingFallback = wsState !== 'connected';

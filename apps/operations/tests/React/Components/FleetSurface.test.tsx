@@ -323,7 +323,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toBeInTheDocument();
             expect(
                 within(categoryMenu).getByRole('menuitemradio', {
-                    name: /ready for dispatch \(2\)/i,
+                    name: /can be dispatched \(2\)/i,
                 }),
             ).toBeInTheDocument();
             expect(
@@ -572,6 +572,17 @@ describe('FleetSurface & Modular Fleet Components', () => {
         it('explains when an available asset still needs an inspection before dispatch', () => {
             const asset = createAsset(1, 'TRK-201', 'truck', 'available', {
                 is_dispatchable: false,
+                dispatchability: {
+                    is_dispatchable: false,
+                    blockers: [
+                        {
+                            code: 'inspection',
+                            label: 'Workshop inspection required before activation',
+                            detail: 'A completed passing workshop inspection is required.',
+                            reason: 'workshop inspection required',
+                        },
+                    ],
+                },
                 inspections: [],
                 latest_dvir: null,
             });
@@ -585,11 +596,18 @@ describe('FleetSurface & Modular Fleet Components', () => {
             );
 
             expect(
-                screen.getAllByText('Inspection required before dispatch'),
+                screen.getAllByText(
+                    "Can't be dispatched: workshop inspection required",
+                ),
             ).toHaveLength(2);
             expect(
-                screen.queryByText('Non-dispatchable'),
+                within(
+                    screen.getByRole('list', { name: 'Fleet assets' }),
+                ).queryByText('Available'),
             ).not.toBeInTheDocument();
+            expect(
+                screen.getByText('Held by the blockers below'),
+            ).toBeInTheDocument();
         });
     });
 
@@ -932,9 +950,11 @@ describe('FleetSurface & Modular Fleet Components', () => {
             );
 
             // In queue: blocker visible
-            expect(screen.getAllByText('1 blocking work order')).toHaveLength(
-                2,
-            );
+            expect(
+                screen.getAllByText(
+                    "Can't be dispatched: 1 blocking work order",
+                ),
+            ).toHaveLength(2);
 
             // Lockout reason visible in both queue row badge and detail pane banner
             const lockoutReasons = screen.getAllByText(
@@ -1342,9 +1362,13 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 screen.getByRole('tab', { name: /readiness & status/i }),
             );
 
-            expect(screen.getAllByText('Available').length).toBeGreaterThan(0);
             expect(
-                screen.getAllByText('Not dispatchable').length,
+                screen.getByText('Held by the blockers below'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getAllByText(
+                    "Can't be dispatched: Dispatch-blocking maintenance is open",
+                ).length,
             ).toBeGreaterThan(0);
             expect(
                 screen.getAllByText(
@@ -2191,29 +2215,26 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 />,
             );
 
-            const resolveBtn = screen.getByRole('button', {
-                name: /resolve & clear lockout/i,
-            });
-            fireEvent.click(resolveBtn);
-
-            expect(
-                screen.getByRole('heading', {
-                    level: 3,
-                    name: 'Safety Lockout Resolution',
-                }),
-            ).toBeInTheDocument();
-
-            const reasonInput = screen.getByLabelText(
-                /managerial justification/i,
+            fireEvent.click(
+                screen.getByRole('button', { name: /release to service…/i }),
             );
-            fireEvent.change(reasonInput, {
-                target: { value: 'Hydraulics pressure tested at 250 bar' },
-            });
 
-            const submitBtn = screen.getByRole('button', {
-                name: /sign off & return to service/i,
+            const dialog = screen.getByRole('dialog', {
+                name: 'Release CRN-001 to service',
             });
-            fireEvent.click(submitBtn);
+            const work = within(dialog).getByLabelText(/work performed/i);
+            expect(work).toHaveValue('');
+            expect(dialog).toHaveTextContent(/repair completion/i);
+            expect(dialog).toHaveTextContent(/post-repair verification/i);
+
+            fireEvent.change(work, {
+                target: { value: 'Replaced boom cylinder seal' },
+            });
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: 'Release to service',
+                }),
+            );
 
             expect(mockPost).toHaveBeenCalledWith(
                 '/operations/maintenance/303/release',
@@ -2269,6 +2290,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 blocking_work_orders_count: 2,
             });
             const asset4 = createAsset(4, 'TRK-004', 'truck', 'available', {
+                is_dispatchable: false,
                 latest_dvir: {
                     id: 401,
                     status: 'critical_defect',
@@ -2307,7 +2329,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             // The chip carries the accurate unique-asset count
             expect(
                 screen.getByRole('button', {
-                    name: /needs attention \(4\)/i,
+                    name: /needs attention \(3\)/i,
                 }),
             ).toBeInTheDocument();
 
@@ -2508,99 +2530,113 @@ describe('FleetSurface & Modular Fleet Components', () => {
         });
 
         it('SafetyLockoutBanner prevents empty submission and displays validation errors', () => {
-            const lockout = {
-                is_locked_out: true,
-                lockout_reason: 'Hydraulic failure',
-                locked_at: '2026-09-07T08:00:00Z',
-                critical_defects_count: 1,
-                can_override: true,
-            };
-            const workOrders = [
-                {
-                    id: 304,
-                    defect: 'Hydraulic line rupture',
-                    status: 'open',
-                    dispatch_blocking: true,
-                    scheduled_at: null,
-                    next_due_at: null,
-                    remarks: 'Safety hold',
-                    work_performed: ['Replaced high-pressure hose'],
-                    parts: ['Hose #3'],
-                    released_at: null,
-                },
-            ];
-
             render(
                 <SafetyLockoutBanner
-                    lockout={lockout}
-                    assetCode="CRN-001"
-                    maintenanceWorkOrders={workOrders}
+                    lockout={{
+                        is_locked_out: true,
+                        lockout_reason: 'Weld crack',
+                        locked_at: '2026-09-07T08:00:00Z',
+                        critical_defects_count: 1,
+                        can_override: true,
+                        blocking_work_order_id: 888,
+                    }}
+                    assetCode="TRK-009"
+                    maintenanceWorkOrders={[
+                        {
+                            id: 888,
+                            defect: 'Weld crack',
+                            status: 'open',
+                            dispatch_blocking: true,
+                            scheduled_at: null,
+                            next_due_at: null,
+                            remarks: null,
+                            work_performed: [],
+                            parts: [],
+                            released_at: null,
+                        },
+                    ]}
                 />,
             );
 
-            // Open modal
             fireEvent.click(
-                screen.getByRole('button', {
-                    name: /resolve & clear lockout/i,
+                screen.getByRole('button', { name: /release to service…/i }),
+            );
+            const dialog = screen.getByRole('dialog', {
+                name: 'Release TRK-009 to service',
+            });
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: 'Release to service',
                 }),
             );
-            expect(
-                screen.getByText('Safety Lockout Resolution'),
-            ).toBeInTheDocument();
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: /release by managerial override/i,
+                }),
+            );
 
-            // Submit button clicked without filling required override_reason
-            const submitBtn = screen.getByRole('button', {
-                name: /sign off & return to service/i,
-            });
-            fireEvent.click(submitBtn);
-
-            // Should NOT have called mockPost because reason is empty
             expect(mockPost).not.toHaveBeenCalled();
-
-            // Validation error message rendered
             expect(
-                screen.getByText(/managerial justification is required/i),
-            ).toBeInTheDocument();
+                screen.queryByRole('dialog', {
+                    name: /by managerial override/i,
+                }),
+            ).not.toBeInTheDocument();
         });
 
         it('SafetyLockoutBanner resolves using lockout.blocking_work_order_id when work orders array is empty', () => {
-            const lockoutWithId = {
-                is_locked_out: true,
-                lockout_reason: 'Weld crack',
-                locked_at: '2026-09-07T08:00:00Z',
-                critical_defects_count: 1,
-                can_override: true,
-                blocking_work_order_id: 888,
-            };
-
             render(
                 <SafetyLockoutBanner
-                    lockout={lockoutWithId}
+                    lockout={{
+                        is_locked_out: true,
+                        lockout_reason: 'Weld crack',
+                        locked_at: '2026-09-07T08:00:00Z',
+                        critical_defects_count: 1,
+                        can_override: true,
+                        blocking_work_order_id: 888,
+                    }}
                     assetCode="TRK-009"
                     maintenanceWorkOrders={[]}
                 />,
             );
 
-            // Button should still appear because blocking_work_order_id is available
-            const resolveBtn = screen.getByRole('button', {
-                name: /resolve & clear lockout/i,
-            });
-            expect(resolveBtn).toBeInTheDocument();
-            fireEvent.click(resolveBtn);
-
-            expect(screen.getByText(/work order #888/i)).toBeInTheDocument();
-
-            const reasonInput = screen.getByLabelText(
-                /managerial justification/i,
+            fireEvent.click(
+                screen.getByRole('button', { name: /release to service…/i }),
             );
-            fireEvent.change(reasonInput, {
+            const dialog = screen.getByRole('dialog', {
+                name: 'Release TRK-009 to service',
+            });
+            expect(dialog).toHaveTextContent(/work order #888/i);
+            fireEvent.change(within(dialog).getByLabelText(/work performed/i), {
                 target: { value: 'Weld ultrasound test passed' },
             });
-
-            const submitBtn = screen.getByRole('button', {
-                name: /sign off & return to service/i,
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: /release by managerial override/i,
+                }),
+            );
+            const confirm = screen.getByRole('dialog', {
+                name: 'Release TRK-009 by managerial override',
             });
-            fireEvent.click(submitBtn);
+            fireEvent.click(
+                within(confirm).getByRole('button', {
+                    name: 'Release by override',
+                }),
+            );
+            expect(mockPost).not.toHaveBeenCalled();
+
+            fireEvent.change(
+                within(confirm).getByLabelText(/override reason/i),
+                { target: { value: 'Weld retested by supervisor' } },
+            );
+            fireEvent.change(
+                within(confirm).getByLabelText(/type the unit code/i),
+                { target: { value: 'TRK-009' } },
+            );
+            fireEvent.click(
+                within(confirm).getByRole('button', {
+                    name: 'Release by override',
+                }),
+            );
 
             expect(mockPost).toHaveBeenCalledWith(
                 '/operations/maintenance/888/release',
@@ -2901,13 +2937,15 @@ describe('FleetSurface & Modular Fleet Components', () => {
             const list = screen.getByRole('list', { name: 'Fleet assets' });
 
             expect(
-                within(list).getByText('LTO registration expired'),
+                within(list).getByText(
+                    "Can't be dispatched: LTO registration expired",
+                ),
             ).toBeInTheDocument();
             expect(
                 within(list).getByText('Insurance expires in 12 days'),
             ).toBeInTheDocument();
             expect(
-                within(list).getByText('Insurance missing'),
+                within(list).getByText('Reminder: Insurance not recorded'),
             ).toBeInTheDocument();
             expect(within(list).queryByText(/CRN-OK.*expire/)).toBeNull();
         });
@@ -2948,7 +2986,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             expect(within(list).queryByText('CRN-OK')).toBeNull();
         });
 
-        it('counts expired and expiring permits as needing attention but not missing ones that do not block', () => {
+        it('counts only permits that block dispatch as needing attention', () => {
             render(
                 <FleetSurface
                     assets={[
@@ -2962,7 +3000,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             );
 
             expect(
-                screen.getByRole('button', { name: /needs attention \(2\)/i }),
+                screen.getByRole('button', { name: /needs attention \(1\)/i }),
             ).toBeInTheDocument();
         });
 
@@ -3507,45 +3545,44 @@ describe('Operational asset profile', () => {
             />,
         );
 
+        expect(
+            screen.queryByRole('button', { name: 'More asset actions' }),
+        ).not.toBeInTheDocument();
         fireEvent.click(
-            screen.getByRole('button', { name: 'More asset actions' }),
+            screen.getByRole('button', { name: /release to service…/i }),
         );
+        const release = screen.getByRole('dialog', {
+            name: 'Release CRN-OVR to service',
+        });
+        fireEvent.change(within(release).getByLabelText(/work performed/i), {
+            target: { value: 'Replaced limit switch' },
+        });
         fireEvent.click(
-            screen.getByRole('menuitem', {
-                name: 'Release without post-repair inspection…',
+            within(release).getByRole('button', {
+                name: /release by managerial override/i,
             }),
         );
 
         const dialog = screen.getByRole('dialog', {
-            name: 'Release CRN-OVR without post-repair inspection?',
+            name: 'Release CRN-OVR by managerial override',
         });
-        expect(
-            within(dialog).getByRole('button', { name: 'Keep lockout active' }),
-        ).toHaveFocus();
-
-        fireEvent.change(
-            within(dialog).getByLabelText(/override justification/i),
-            { target: { value: 'Emergency typhoon demobilization clearance' } },
+        expect(within(dialog).getByLabelText(/override reason/i)).toHaveValue(
+            '',
         );
+        fireEvent.change(within(dialog).getByLabelText(/override reason/i), {
+            target: { value: 'Emergency typhoon demobilization clearance' },
+        });
         fireEvent.change(
-            within(dialog).getByLabelText(/type crn-ovr to confirm/i),
+            within(dialog).getByLabelText(/type the unit code to confirm/i),
             { target: { value: 'CRN-OVR' } },
         );
         fireEvent.click(
-            within(dialog).getByRole('button', { name: 'Release CRN-OVR' }),
+            within(dialog).getByRole('button', { name: 'Release by override' }),
         );
 
-        expect(vi.mocked(router.post)).toHaveBeenCalledWith(
+        expect(mockPost).toHaveBeenCalledWith(
             '/operations/maintenance/42/release',
-            {
-                work_performed: [
-                    'Managerial override release without post-repair inspection',
-                ],
-                parts: [],
-                managerial_override: true,
-                override_reason: 'Emergency typhoon demobilization clearance',
-            },
-            expect.objectContaining({ preserveScroll: true }),
+            expect.any(Object),
         );
     });
 
@@ -3645,9 +3682,10 @@ describe('Operational asset profile', () => {
         );
     });
 
-    it('says when fleet counts cover one page only', () => {
+    it('shows whole-list server counts and filters needs attention through the URL', () => {
         mockPageUrl = '/?view=assets';
         window.history.replaceState({}, '', mockPageUrl);
+        vi.mocked(router.get).mockClear();
 
         render(
             <FleetSurface
@@ -3658,20 +3696,82 @@ describe('Operational asset profile', () => {
                     last_page: 2,
                     per_page: 50,
                     total: 75,
+                    counts: {
+                        listed: 75,
+                        total: 75,
+                        needs_attention: 7,
+                        register_total: 75,
+                        register_needs_attention: 7,
+                        scopes: { all: 75, fleet: 60, equipment: 15 },
+                        by_category: { all: 75, available: 40 },
+                        exceptions: { lockouts: 2 },
+                    },
                 }}
                 locations={[]}
                 capabilities={createCapabilities()}
             />,
         );
 
-        expect(
-            screen.getByRole('button', {
-                name: /^Needs attention on this page/,
-            }),
-        ).toBeInTheDocument();
+        expect(screen.queryByText(/on this page|this page only/i)).toBeNull();
         expect(
             screen.getByRole('button', { name: 'All (75)' }),
         ).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Needs attention (7)' }),
+        );
+
+        expect(vi.mocked(router.get)).toHaveBeenCalledWith(
+            expect.stringContaining('asset_attention=needs_attention'),
+            {},
+            expect.objectContaining({
+                only: expect.arrayContaining(['assets', 'assets_pagination']),
+            }),
+        );
+    });
+
+    it('keeps the stale GPS filter on a paged list and says it covers this page only', async () => {
+        mockPageUrl = '/?view=assets';
+        window.history.replaceState({}, '', mockPageUrl);
+        vi.mocked(router.get).mockClear();
+
+        render(
+            <FleetSurface
+                assets={[
+                    createAsset(1, 'CRN-001', 'crane', 'available'),
+                    createAsset(2, 'CRN-002', 'crane', 'available'),
+                ]}
+                assetsTotal={75}
+                pagination={{
+                    current_page: 1,
+                    last_page: 2,
+                    per_page: 50,
+                    total: 75,
+                    counts: {
+                        listed: 75,
+                        total: 75,
+                        needs_attention: 7,
+                        register_total: 75,
+                        register_needs_attention: 7,
+                        scopes: { all: 75, fleet: 60, equipment: 15 },
+                        by_category: { all: 75, available: 40 },
+                        exceptions: { lockouts: 2 },
+                    },
+                }}
+                locations={[createLocation(2, 'stale')]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Exceptions' }));
+        fireEvent.click(
+            screen.getByRole('menuitemcheckbox', {
+                name: 'Stale GPS on this page (1)',
+            }),
+        );
+
+        expect(screen.queryByText('CRN-001')).not.toBeInTheDocument();
+        expect(screen.getAllByText('CRN-002').length).toBeGreaterThan(0);
+        expect(vi.mocked(router.get)).not.toHaveBeenCalled();
     });
 
     it('displays open_unit_link without active shift and submits non-destructive Force-release unit link modal', () => {

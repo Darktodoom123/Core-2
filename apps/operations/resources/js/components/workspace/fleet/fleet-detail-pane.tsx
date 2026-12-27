@@ -90,6 +90,7 @@ export function FleetDetailPane(props: FleetDetailPaneProps) {
                         lockout={asset.lockout}
                         assetId={asset.id}
                         assetCode={asset.code}
+                        asset={asset}
                         canMaintain={capabilities.maintain_asset}
                         maintenanceWorkOrders={asset.maintenance_work_orders}
                     />

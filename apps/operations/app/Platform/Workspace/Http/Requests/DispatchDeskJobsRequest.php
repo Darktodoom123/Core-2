@@ -22,6 +22,8 @@ final class DispatchDeskJobsRequest extends FormRequest
     public function rules(): array
     {
         $timestamp = ['bail', 'nullable', 'string', 'date', 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/'];
+        // "Needs attention" covers every date; any other schedule needs its period.
+        $periodRequired = Rule::requiredIf(fn (): bool => $this->input('view') === 'schedule' && ! $this->boolean('attention'));
 
         return [
             'view' => ['required', Rule::in(['schedule', 'in-progress', 'history'])],
@@ -33,8 +35,8 @@ final class DispatchDeskJobsRequest extends FormRequest
             'stage' => ['sometimes', 'nullable', Rule::in(['dispatched', 'en_route', 'arrived', 'working'])],
             'outcome' => ['sometimes', 'nullable', Rule::in(['all', 'completed', 'cancelled'])],
             'needs_assignment' => ['sometimes', 'boolean'],
-            'ends_after' => [...$timestamp, 'required_if:view,schedule', 'required_with:starts_before'],
-            'starts_before' => [...$timestamp, 'required_if:view,schedule', 'required_with:ends_after', 'after:ends_after'],
+            'ends_after' => [...$timestamp, $periodRequired, 'required_with:starts_before'],
+            'starts_before' => [...$timestamp, $periodRequired, 'required_with:ends_after', 'after:ends_after'],
         ];
     }
 

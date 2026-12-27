@@ -150,7 +150,7 @@ describe('SOS strip', () => {
     it('describes what, who, where, age and state of the most urgent incident', () => {
         expect(describeSosStrip([incident()], now)).toEqual({
             what: 'SOS: Site accident',
-            detail: 'Browser Crane Operator · Pier 4 yard',
+            detail: 'Browser Crane Operator · Job site: Pier 4 yard',
             status: '8 min, escalated, not acknowledged',
             more: 0,
         });
@@ -202,7 +202,7 @@ describe('SOS header badge', () => {
         const onOpen = vi.fn();
         render(<SosHeaderBadge incidents={[incident()]} onOpen={onOpen} />);
         const badge = screen.getByRole('button', {
-            name: /SOS: Site accident · Browser Crane Operator · Pier 4 yard · .*escalated, not acknowledged\. Open SOS incident$/,
+            name: /SOS: Site accident · Browser Crane Operator · Job site: Pier 4 yard · .*escalated, not acknowledged\. Open SOS incident$/,
         });
 
         expect(badge).toHaveTextContent('SOS');
@@ -436,7 +436,9 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
             />,
         );
 
-        const urgentCue = container.querySelector('[data-sos-urgent-cue="true"]');
+        const urgentCue = container.querySelector(
+            '[data-sos-urgent-cue="true"]',
+        );
         expect(urgentCue).not.toBeNull();
         expect(urgentCue).toHaveTextContent('Escalates in 0:15');
         expect(urgentCue?.className).toContain('shrink-0');

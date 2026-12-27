@@ -5,6 +5,8 @@ import type { SosIncidentViewModel } from '@/types/workspace';
 import {
     describeSosEscalation,
     describeSosStrip,
+    sosSubject,
+    sosWhere,
     SOS_ESCALATED_STRIP_SHORT,
 } from './sos-helpers';
 import { useSosAnnouncement } from './use-sos-announcement';
@@ -64,18 +66,16 @@ export function stripSegments(
         return null;
     }
 
-    const subject = lead.asset?.code ?? lead.dispatch?.reference ?? null;
+    const subject = sosSubject(lead);
 
     if (allAcknowledged) {
-        const primaryContext = [
-            lead.acknowledged_by
-                ? `SOS acknowledged by ${lead.acknowledged_by.name}`
-                : 'SOS acknowledged',
-            subject,
-        ]
+        // What and what next come first: a phone shows only the start of this.
+        const primaryContext = [subject ?? 'SOS', 'resolve it in the incident']
             .filter(Boolean)
             .join(' · ');
-        const secondaryContext = 'resolve it in the incident';
+        const secondaryContext = lead.acknowledged_by
+            ? `acknowledged by ${lead.acknowledged_by.name}`
+            : null;
 
         return {
             stateLabel: 'Acknowledged',
@@ -83,15 +83,13 @@ export function stripSegments(
             primaryContext,
             secondaryContext,
             locationContext: null,
-            fullMessage: [primaryContext, secondaryContext].join(' · '),
+            fullMessage: [primaryContext, secondaryContext]
+                .filter(Boolean)
+                .join(' · '),
         };
     }
 
-    const where =
-        lead.dispatch?.site ??
-        lead.location?.place?.primary ??
-        lead.location?.context ??
-        null;
+    const where = sosWhere(lead);
     const isEscalated =
         lead.status.value === 'escalated' || Boolean(escalatedCopy);
     const urgentCue = countdownLabel

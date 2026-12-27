@@ -149,7 +149,8 @@ export function TodayHero({
 }: {
     item: DoNowItem;
     position: number;
-    total: number;
+    /** Null until every source is checked: the number would jump. */
+    total: number | null;
     /** "Wed 11 Nov, 14:00" for the dispatch the decision is about. */
     whenLabel: string | null;
     nextFreeCrane: string | null;
@@ -177,7 +178,9 @@ export function TodayHero({
         >
             <div className="flex items-start justify-between gap-4">
                 <p className="text-xs font-bold text-warning">
-                    Next decision · {position} of {total}
+                    {total === null
+                        ? 'Next decision'
+                        : `Next decision · ${position} of ${total}`}
                 </p>
                 <div className="-mt-1 flex shrink-0 items-center gap-[3px]">
                     {job && <CanonicalStatusBadge status={job.status} />}
@@ -290,10 +293,13 @@ function StatusPill({
 /** v3 M01 "Also waiting": everything after the hero, one 68 px row each. */
 export function AlsoWaiting({
     items,
+    isChecking = false,
     onNavigate,
     onOpenHos,
 }: {
     items: DoNowItem[];
+    /** Today's jobs are still being checked, so more rows may follow. */
+    isChecking?: boolean;
     onNavigate: DoNowNavigate;
     onOpenHos?: (assetId: number) => void;
 }) {
@@ -312,7 +318,7 @@ export function AlsoWaiting({
             >
                 Also waiting
                 <span className="text-[13px] font-semibold text-muted tabular-nums">
-                    {items.length}
+                    {isChecking ? 'Still checking…' : items.length}
                 </span>
             </h2>
             <ol aria-label="Also waiting" className="divide-y divide-divider">
