@@ -655,35 +655,38 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
         );
 
-        const readiness = page.getByRole('region', {
-            name: 'Readiness checks',
-        });
-        await expect(readiness).toBeVisible();
-        await expect(readiness.getByRole('listitem')).toHaveCount(3);
-        await expect(
-            page.getByRole('region', { name: 'Assignment summary' }),
-        ).toBeAttached();
+        await expect(page.locator('#assignment-summary')).toBeAttached();
 
         // Below 1024px the fixed bar holds the only primary action; the
         // summary card's own button is hidden at this width.
         const bar = page.locator('#mobile-assignment-action-bar');
         await expect(bar).toBeVisible();
-        await expect(bar.getByRole('button')).toHaveCount(1);
-        await expect(bar.getByRole('button')).toHaveText(
-            /Select crew and equipment|Save assignment|Activate dispatch/,
+        await expect(bar.locator('.ui-btn-primary')).toHaveCount(1);
+        await expect(bar.getByRole('button')).toHaveCount(2);
+        await expect(bar.locator('.ui-btn-primary')).toHaveText(
+            /Save assignment|Activate dispatch/,
         );
         await expect(
             page
                 .getByRole('region', { name: 'Assignment summary' })
                 .getByRole('button', {
-                    name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                    name: /Save assignment|Activate dispatch/,
                 }),
         ).toBeHidden();
 
-        const cancelTrigger = page.getByRole('button', {
-            name: 'Cancel dispatch…',
+        // The checklist opens inside the bar; no second copy is on the page.
+        const readiness = page.getByRole('region', {
+            name: 'Readiness checks',
         });
-        await expect(cancelTrigger).toBeVisible();
+        await expect(readiness).toHaveCount(0);
+        await bar.getByRole('button', { name: /Show checklist/ }).click();
+        await expect(readiness).toBeVisible();
+        await expect(readiness.getByRole('listitem')).toHaveCount(3);
+        await bar.getByRole('button', { name: /Hide checklist/ }).click();
+        await expect(readiness).toHaveCount(0);
+
+        const lastControl = page.locator('#dispatch-details > summary');
+        await expect(lastControl).toBeVisible();
         await page.evaluate(() =>
             window.scrollTo(0, document.body.scrollHeight),
         );
@@ -691,27 +694,29 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             const actionBar = document.querySelector(
                 '#mobile-assignment-action-bar',
             );
-            const cancelButton = Array.from(
-                document.querySelectorAll('button'),
-            ).find(
-                (button) => button.textContent?.trim() === 'Cancel dispatch…',
+            const lastControl = document.querySelector(
+                '#dispatch-details > summary',
             );
 
-            if (!actionBar || !cancelButton) {
+            if (!actionBar || !lastControl) {
                 return null;
             }
 
             return {
                 actionBarTop: actionBar.getBoundingClientRect().top,
-                cancelButtonBottom: cancelButton.getBoundingClientRect().bottom,
+                lastControlBottom: lastControl.getBoundingClientRect().bottom,
             };
         });
         expect(mobileBottomSafety).not.toBeNull();
-        expect(mobileBottomSafety?.cancelButtonBottom).toBeLessThanOrEqual(
+        expect(mobileBottomSafety?.lastControlBottom).toBeLessThanOrEqual(
             mobileBottomSafety?.actionBarTop ?? 0,
         );
 
-        await cancelTrigger.click();
+        await page.goto(new URL(page.url()).pathname);
+        await page
+            .getByRole('button', { name: 'More dispatch actions' })
+            .click();
+        await page.getByRole('menuitem', { name: 'Cancel dispatch…' }).click();
         const cancelDialog = page.getByRole('dialog');
         await expect(cancelDialog).toBeVisible();
         await expect(
@@ -954,13 +959,10 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             await page.goto(
                 `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
             );
+            // The same address again only moves to the anchor, so start afresh.
+            await page.reload();
 
-            await expect(
-                page.getByRole('region', { name: 'Readiness checks' }),
-            ).toBeVisible();
-            await expect(
-                page.getByRole('region', { name: 'Assignment summary' }),
-            ).toBeAttached();
+            await expect(page.locator('#assignment-summary')).toBeAttached();
 
             const documentWidth = await page.evaluate(
                 () => document.documentElement.scrollWidth,
@@ -972,7 +974,16 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeVisible();
+                await page
+                    .getByRole('button', { name: /Show checklist/ })
+                    .click();
+                await expect(
+                    page.getByRole('region', { name: 'Readiness checks' }),
+                ).toBeVisible();
             } else {
+                await expect(
+                    page.getByRole('region', { name: 'Readiness checks' }),
+                ).toBeVisible();
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeHidden();
@@ -980,7 +991,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                     page
                         .getByRole('region', { name: 'Assignment summary' })
                         .getByRole('button', {
-                            name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                            name: /Save assignment|Activate dispatch/,
                         }),
                 ).toBeVisible();
             }

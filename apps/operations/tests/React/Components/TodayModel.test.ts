@@ -134,6 +134,7 @@ function input(overrides: Partial<Parameters<typeof buildManagerDoNow>[0]>) {
 describe('manager Do now', () => {
     it('ranks SOS, readiness, conflicts, hours, decisions, then anomalies (v3 M01 order)', () => {
         const overlapA = job(3, {
+            attention_causes: ['schedule_overlap'],
             personnel_assignments: [
                 {
                     user_id: 8,
@@ -146,6 +147,7 @@ describe('manager Do now', () => {
             ] as DispatchJobViewModel['asset_assignments'],
         });
         const overlapB = job(4, {
+            attention_causes: ['schedule_overlap'],
             personnel_assignments: [
                 {
                     user_id: 8,
@@ -192,12 +194,14 @@ describe('manager Do now', () => {
             'conflict',
             'hours',
             'fuel',
-            'ai',
             'anomaly',
         ]);
-        expect(items[1].title).toBe('No certified operator on DSP-2');
+        expect(items[1].title).toBe('DSP-2 needs crew');
         expect(items[1].when).toMatch(/^starts /);
-        expect(items[2].facts).toContain('Ben Cruz');
+        // One row per dispatch: its AI suggestion is said on the same row.
+        expect(items[1].facts).toMatch(/^AI suggestion waiting for review · /);
+        expect(items[2].title).toBe('Ben Cruz is booked twice');
+        expect(items[2].facts).toBe('DSP-3 and DSP-4 run at the same time.');
         expect(items[3].title).toBe('Operator past 9 h DOLE-OSHC warning');
         expect(items[3].facts).toBe('Ben Cruz · 9.2 h of 10 h · CRN-9');
         expect(items[3].action).toEqual({
@@ -208,7 +212,8 @@ describe('manager Do now', () => {
     });
 
     it('shows a schedule overlap once, not once per dispatch', () => {
-        const shared = {
+        const shared: Partial<DispatchJobViewModel> = {
+            attention_causes: ['schedule_overlap'],
             personnel_assignments: [
                 {
                     user_id: 8,
@@ -223,7 +228,10 @@ describe('manager Do now', () => {
         ).filter((item) => item.icon === 'conflict');
 
         expect(conflicts).toHaveLength(2);
-        expect(new Set(conflicts.map((item) => item.facts)).size).toBe(2);
+        expect(conflicts.map((item) => item.title)).toEqual([
+            'Ben Cruz is booked twice',
+            'Unit CRN-1 is booked twice',
+        ]);
     });
 
     it('leaves out AI suggestions the user cannot decide, or that are stale', () => {
@@ -308,9 +316,12 @@ describe('manager Do now', () => {
             now,
         );
 
-        expect(item.title).toBe('No equipment on DSP-5');
+        // Nobody set off: it never "started", and the title says so once.
+        expect(item.title).toMatch(
+            /^DSP-5 should have started yesterday \d{2}:\d{2} and has no equipment$/,
+        );
         expect(item.job?.id).toBe(5);
-        expect(item.when).toMatch(/^started yesterday /);
+        expect(item.when).toBeNull();
     });
 
     it('offers no section action the user cannot open', () => {
@@ -327,34 +338,329 @@ describe('manager Do now', () => {
     });
 });
 
-describe('crew who rejected an assignment', () => {
-    it('is a readiness item with a Reassign action', () => {
-        const [item] = buildManagerDoNow(
+const declined = {
+    assignment_id: 61,
+    user_id: 9,
+    name: 'Noel Castillo',
+    type: 'crane_operator',
+    type_label: 'Crane operator',
+    reason: 'Sick today',
+    responded_at: at(13, 12),
+} as const;
+
+const delay = {
+    id: 5,
+    context: { value: 'transit', label: 'In transit' },
+    reason: 'traffic',
+    reason_label: 'Heavy traffic',
+    estimated_minutes: 45,
+    notes: null,
+    reported_at: new Date(2026, 10, 13, 13, 10).toISOString(),
+} as const;
+
+describe('crew who declined a job', () => {
+    it('names the person, the job and its start, with the reason and a Replace crew action', () => {
+        const items = buildManagerDoNow(
             input({
                 todayJobs: [
                     job(6, {
-                        personnel_assignments: [
-                            {
-                                id: 61,
-                                user_id: 9,
-                                name: 'Cara Diaz',
-                                response_status: {
-                                    value: 'rejected',
-                                    label: 'Rejected',
-                                },
-                            },
-                        ] as unknown as DispatchJobViewModel['personnel_assignments'],
+                        personnel_assignments: [],
+                        declined_assignments: [declined],
+                        attention_causes: ['crew_declined', 'crew_missing'],
                     }),
                 ],
             }),
             now,
         );
 
-        expect(item).toMatchObject({
-            icon: 'readiness',
-            facts: 'Cara Diaz rejected the assignment on DSP-6.',
-            action: { kind: 'link', label: 'Reassign' },
+        // One item per job and cause: not "needs crew" as well.
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+            icon: 'declined',
+            title: 'Noel Castillo declined · DSP-6 starts 15:00',
+            facts: 'Sick today · Lift 6 · Pier 4',
+            action: { kind: 'link', label: 'Replace crew' },
         });
+        expect(items[0].action).toMatchObject({
+            href: expect.stringMatching(
+                /^\/operations\/dispatch-jobs\/6\?.*#replace-crew$/,
+            ),
+        });
+    });
+
+    it('opens the running job itself when the crew is replaced after activation', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(6, {
+                        status: { value: 'dispatched', label: 'Dispatched' },
+                        declined_assignments: [{ ...declined, reason: null }],
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(item.facts).toBe('Reason not recorded · Lift 6 · Pier 4');
+        expect(item.action).toMatchObject({
+            href: expect.stringMatching(/#replace-crew$/),
+        });
+    });
+
+    it('lists tomorrow too, after a job without crew that starts within the hour', () => {
+        const tomorrow = {
+            scheduled_start: at(14, 8),
+            scheduled_end: at(14, 12),
+        };
+        const items = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(9, {
+                        personnel_assignments: [],
+                        attention_causes: ['crew_missing'],
+                    }),
+                ],
+                tomorrowJobs: [
+                    job(8, {
+                        ...tomorrow,
+                        personnel_assignments: [],
+                        attention_causes: ['crew_missing'],
+                    }),
+                    job(7, {
+                        ...tomorrow,
+                        declined_assignments: [declined],
+                        attention_causes: ['crew_declined'],
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(items.map((item) => [item.title, item.when])).toEqual([
+            ['DSP-9 needs crew', 'starts 15:00'],
+            ['Noel Castillo declined · DSP-7 starts tomorrow 08:00', null],
+            ['DSP-8 needs crew', 'starts tomorrow 08:00'],
+        ]);
+    });
+});
+
+describe('the causes the server sends', () => {
+    const causes = (
+        attention_causes: DispatchJobViewModel['attention_causes'],
+        overrides: Partial<Parameters<typeof buildManagerDoNow>[0]> = {},
+    ) =>
+        buildManagerDoNow(
+            input({ todayJobs: [job(2, { attention_causes })], ...overrides }),
+            now,
+        );
+
+    it.each([
+        ['schedule_overlap', 'conflict', 'Booked twice at the same time'],
+        ['unit_problem', 'blocked', "Unit CRN-1 can't be dispatched"],
+        ['equipment_missing', 'readiness', 'DSP-2 needs more equipment'],
+        ['approval_pending', 'approval', 'Approval waiting'],
+        ['advice_conflict', 'ai', 'AI suggestion needs a check'],
+    ] as const)('lists %s once', (cause, icon, title) => {
+        expect(causes([cause])).toMatchObject([{ icon, title }]);
+    });
+
+    it('does not repeat AI advice that has its own item', () => {
+        expect(
+            causes(['advice_conflict'], { gptRecommendations: [ai] }).map(
+                (item) => item.title,
+            ),
+        ).toEqual(['AI suggestion waiting for review']);
+    });
+
+    it('names the dispatch on the item of its blocked unit', () => {
+        const items = causes(['unit_problem'], {
+            assets: [asset({ blocking_work_orders_count: 1 })],
+        });
+
+        expect(items).toHaveLength(1);
+        expect(items[0].title).toBe('CRN-1 blocked from dispatch');
+        expect(items[0].facts).toMatch(/^Booked on DSP-2 · /);
+    });
+
+    it('still names a second unit that cannot go out for another reason', () => {
+        const items = causes(['unit_problem'], {
+            todayJobs: [
+                job(2, {
+                    attention_causes: ['unit_problem'],
+                    asset_assignments: [
+                        { operational_asset_id: 5, code: 'CRN-1' },
+                        { operational_asset_id: 6, code: 'TRK-2' },
+                    ] as DispatchJobViewModel['asset_assignments'],
+                }),
+            ],
+            assets: [
+                asset({
+                    blocking_work_orders_count: 1,
+                    is_dispatchable: false,
+                }),
+                asset({ id: 6, code: 'TRK-2', is_dispatchable: false }),
+            ],
+        });
+
+        expect(items.map((item) => item.title)).toEqual(
+            expect.arrayContaining([
+                'CRN-1 blocked from dispatch',
+                "Unit CRN-1, TRK-2 can't be dispatched",
+            ]),
+        );
+    });
+
+    it('opens the coverage record of a project shift to replace its crew', () => {
+        const [item] = causes(['crew_declined'], {
+            todayJobs: [
+                job(2, {
+                    attention_causes: ['crew_declined'],
+                    project_coverage_url: '/?view=assign&project=9',
+                    declined_assignments: [
+                        { name: 'Noel Castillo', reason: 'Sick' },
+                    ] as DispatchJobViewModel['declined_assignments'],
+                }),
+            ],
+        });
+
+        expect(item.action).toMatchObject({ href: '/?view=assign&project=9' });
+    });
+});
+
+describe('a job running late', () => {
+    const running = {
+        status: { value: 'en_route', label: 'En route' },
+        latest_delay: delay,
+        attention_causes: ['delayed'],
+    } as unknown as Partial<DispatchJobViewModel>;
+
+    it('says why, for how long and since when', () => {
+        const [item] = buildManagerDoNow(
+            input({ todayJobs: [job(9, running)] }),
+            now,
+        );
+
+        expect(item).toMatchObject({
+            icon: 'delayed',
+            title: 'DSP-9 is delayed: Heavy traffic',
+            facts: 'about 45 min expected · reported 50 min ago · Pier 4',
+            action: { kind: 'link', label: 'Open dispatch' },
+        });
+    });
+
+    it('admits an unrecorded length and ignores a delay once the job has ended', () => {
+        const items = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(9, {
+                        ...running,
+                        latest_delay: { ...delay, estimated_minutes: null },
+                    }),
+                    job(10, {
+                        ...running,
+                        status: { value: 'completed', label: 'Completed' },
+                        attention_causes: [],
+                        personnel_assignments: [],
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(items).toHaveLength(1);
+        expect(items[0].facts).toMatch(/^length not recorded · /);
+    });
+
+    it('comes after a decline, and after a job about to start without crew', () => {
+        const items = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(2, {
+                        personnel_assignments: [],
+                        asset_assignments: [],
+                    }),
+                    job(9, {
+                        ...running,
+                        personnel_assignments: [],
+                        asset_assignments: [],
+                    }),
+                    job(6, {
+                        personnel_assignments: [],
+                        declined_assignments: [declined],
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(items.map((item) => item.icon)).toEqual([
+            'declined',
+            'readiness',
+            'delayed',
+        ]);
+    });
+});
+
+describe('what a job still needs', () => {
+    it('uses the words of the desk and the job page', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(1005, {
+                        resource_requirements: {
+                            personnel: { driver: 1, crane_operator: 1 },
+                            assets: { mobile_crane: 1 },
+                        },
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(item.title).toBe('DSP-1005 needs more crew');
+        expect(item.needs).toBe(
+            'Needs 1 driver and 1 crane operator · 1 saved',
+        );
+    });
+
+    it('trusts the server over the saved counts', () => {
+        expect(
+            buildManagerDoNow(
+                input({
+                    todayJobs: [
+                        job(3, {
+                            personnel_assignments: [],
+                            attention_causes: [],
+                        }),
+                    ],
+                }),
+                now,
+            ),
+        ).toEqual([]);
+    });
+});
+
+describe('a blocked unit', () => {
+    it('states a critical inspection defect once, without the record text', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                assets: [
+                    asset({
+                        blocking_work_orders_count: 1,
+                        lockout: {
+                            critical_defects_count: 1,
+                            lockout_reason:
+                                'Critical DVIR Defect Flagged (DVIR-000001):\n• [CRITICAL] Hydraulic hoses (Hydraulics): leaking',
+                        },
+                    } as unknown as Partial<AssetViewModel>),
+                ],
+            }),
+            now,
+        );
+
+        expect(item.facts).toBe(
+            'Critical defect: Hydraulic hoses (Hydraulics): leaking · 1 blocking work order open',
+        );
     });
 });
 
@@ -590,5 +896,34 @@ describe('nextFreeCranes', () => {
         ];
 
         expect(nextFreeCranes(units, [])).toBeNull();
+    });
+
+    it('names only units of the type the job asks for, matched as the picker does', () => {
+        const cranes = (
+            [
+                [1, 'CRN-1', 'crane'],
+                [2, 'MOB-1', 'mobile_crane'],
+                [3, 'TWR-1', 'tower_crane'],
+            ] as const
+        ).map(([id, code, kind]) =>
+            asset({ id, code, kind, is_dispatchable: true }),
+        );
+        const asking = (assets: Record<string, number>) =>
+            ({
+                resource_requirements: { personnel: {}, assets },
+            }) as unknown as DispatchJobViewModel;
+
+        expect(nextFreeCranes(cranes, [], asking({ mobile_crane: 1 }))).toBe(
+            'Next free crane: MOB-1 all day',
+        );
+        // The picker offers a mobile crane where a crane is asked, not the reverse.
+        expect(nextFreeCranes(cranes, [], asking({ crane: 1 }))).toBe(
+            'Next free crane: CRN-1 all day · MOB-1 all day',
+        );
+        expect(nextFreeCranes(cranes, [], asking({ truck: 1 }))).toBeNull();
+        // A job that names no type keeps the line as before.
+        expect(nextFreeCranes(cranes, [], asking({ mobile_crane: 0 }))).toBe(
+            'Next free crane: CRN-1 all day · MOB-1 all day',
+        );
     });
 });

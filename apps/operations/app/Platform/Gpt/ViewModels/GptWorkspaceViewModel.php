@@ -2,6 +2,7 @@
 
 namespace App\Platform\Gpt\ViewModels;
 
+use App\Modules\Assignment\Support\CredentialSummary;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
@@ -61,26 +62,29 @@ final class GptWorkspaceViewModel
         }
 
         $users = $userIds !== []
-            ? User::query()->whereIn('id', array_unique($userIds))->with('roles:id,name')->get()->keyBy('id')
+            ? User::query()->whereIn('id', array_unique($userIds))->with(['roles:id,name', 'personnelCredentials:id,user_id,kind,credential_type,status,issued_at,expires_at'])->get()->keyBy('id')
             : collect();
 
         $assets = $assetIds !== []
             ? OperationalAsset::query()->withTrashed()->whereIn('id', array_unique($assetIds))->get()->keyBy('id')
             : collect();
 
+        $dispatches = DispatchJob::query()
+            ->whereKey($recommendations->pluck('subject_id')->filter()->unique()->values()->all())
+            ->get(['id', 'status', 'scheduled_start'])
+            ->keyBy('id');
         // Suggestions for a live or finished dispatch are history and cannot be asked for again.
-        $openDispatchIds = DispatchJob::query()
-            ->whereKey($recommendations->where('purpose', 'dispatch_assignment')->pluck('subject_id')->unique()->values()->all())
-            ->get(['id', 'status'])
+        $openDispatchIds = $dispatches
             ->filter(static fn (DispatchJob $job): bool => $job->status->acceptsNewAssignments())
             ->modelKeys();
 
-        return $recommendations->map(static function (GptRecommendation $rec) use ($dispatchMorphClass, $users, $assets, $openDispatchIds): array {
+        return $recommendations->map(static function (GptRecommendation $rec) use ($dispatchMorphClass, $users, $assets, $dispatches, $openDispatchIds): array {
+            $startsAt = $dispatches->get((int) $rec->subject_id)->scheduled_start ?? now();
             $rawPersonnel = is_array($rec->recommendation['proposed_personnel'] ?? null)
                 ? $rec->recommendation['proposed_personnel']
                 : [];
 
-            $proposedPersonnel = array_values(array_filter(array_map(static function (mixed $person) use ($users): ?array {
+            $proposedPersonnel = array_values(array_filter(array_map(static function (mixed $person) use ($users, $startsAt): ?array {
                 $userId = is_array($person)
                     ? (int) ($person['user_id'] ?? 0)
                     : (is_numeric($person) ? (int) $person : 0);
@@ -113,6 +117,7 @@ final class GptWorkspaceViewModel
                     'name' => $name,
                     'role' => $role,
                     'assignment_type' => $assignmentType,
+                    'credential' => self::credential($user, $assignmentType, $startsAt),
                     'optional' => is_array($person) && ($person['optional'] ?? false) === true,
                 ];
             }, $rawPersonnel)));
@@ -174,7 +179,7 @@ final class GptWorkspaceViewModel
 
             $recData = $rec->recommendation ?? [];
             if ($rec->purpose === 'dispatch_blocker_resolution') {
-                $recData['options'] = array_map(static function (array $option) use ($users, $assets): array {
+                $recData['options'] = array_map(static function (array $option) use ($users, $assets, $startsAt): array {
                     $candidateId = (int) ($option['candidate_id'] ?? 0);
                     $candidate = ($option['resource_kind'] ?? null) === 'personnel'
                         ? $users->get($candidateId)
@@ -183,6 +188,7 @@ final class GptWorkspaceViewModel
                     return [
                         ...$option,
                         'candidate_name' => $candidate instanceof User || $candidate instanceof OperationalAsset ? $candidate->name : null,
+                        'candidate_credential' => self::credential($candidate, (string) ($option['assignment_type'] ?? ''), $startsAt),
                         'candidate_code' => $candidate instanceof OperationalAsset ? $candidate->code : null,
                     ];
                 }, $recData['options'] ?? []);
@@ -252,6 +258,18 @@ final class GptWorkspaceViewModel
                 'is_advisory' => true,
             ];
         })->values()->all();
+    }
+
+    /**
+     * The certificate that lets this person take the suggested role, or null when the role needs none.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function credential(mixed $user, string $assignmentType, CarbonInterface $startsAt): ?array
+    {
+        return $user instanceof User && CredentialSummary::kindFor($assignmentType) !== null
+            ? CredentialSummary::required($user->personnelCredentials, $assignmentType, $startsAt)
+            : null;
     }
 
     /** @return list<string> */

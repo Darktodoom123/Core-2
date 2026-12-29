@@ -61,7 +61,7 @@ export function JobSosMark({ jobId }: { jobId: number }) {
     return (
         <span className={MARK_CLASS}>
             <Siren className="size-3 shrink-0" aria-hidden="true" />
-            Open SOS
+            SOS active
         </span>
     );
 }
@@ -84,7 +84,7 @@ export function ActiveSosMark({
     return (
         <span className={cn(MARK_CLASS, className)}>
             <Siren className="size-3 shrink-0" aria-hidden="true" />
-            {throughJob ? 'Open SOS on this job' : 'Open SOS'}
+            {throughJob ? 'SOS active on this job' : 'SOS active'}
         </span>
     );
 }

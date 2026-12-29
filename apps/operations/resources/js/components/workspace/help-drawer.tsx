@@ -26,6 +26,26 @@ const PAGE_HELP: Partial<Record<WorkspaceSection | 'account', string>> = {
     account: 'Your profile, password, two-step sign-in and trusted devices.',
 };
 
+/** What happens to a dispatch, from draft to the field. */
+const DISPATCH_STEPS: ReadonlyArray<[string, string]> = [
+    [
+        'Save a draft',
+        'A draft can be saved incomplete. Nothing reaches the field yet.',
+    ],
+    [
+        'Assign crew and equipment',
+        'Licences, permits and double bookings are checked as you pick.',
+    ],
+    [
+        'Activate',
+        'Everything is checked again, then the crew is notified on their phones.',
+    ],
+    [
+        'Crew accepts',
+        'If someone declines, the job is marked Crew declined so you can replace them.',
+    ],
+];
+
 const FALLBACK_PAGE_HELP =
     'Use the sidebar or Ctrl K to open an authorized workspace screen. Ask a System Administrator if you need access to this page.';
 
@@ -86,13 +106,33 @@ export function HelpDrawer({
 
             <div className="flex-1 overflow-y-auto px-6 pt-5 pb-6">
                 {pageHelp && (
-                    <section className="mb-[53px]">
+                    <section className="mb-7">
                         <h3 className="text-xs font-bold text-ink-soft">
                             On this page
                         </h3>
                         <p className="mt-[9px] text-sm leading-[17px] text-ink">
                             {pageHelp}
                         </p>
+                    </section>
+                )}
+
+                {section === 'dispatch' && (
+                    <section className="mb-7">
+                        <h3 className="text-xs font-bold text-ink-soft">
+                            How dispatches progress
+                        </h3>
+                        <ol className="mt-[9px] list-decimal space-y-2.5 pl-5 text-sm leading-5 text-ink">
+                            {DISPATCH_STEPS.map(([title, detail]) => (
+                                <li key={title}>
+                                    <span className="font-semibold">
+                                        {title}
+                                    </span>
+                                    <span className="block text-ink-soft">
+                                        {detail}
+                                    </span>
+                                </li>
+                            ))}
+                        </ol>
                     </section>
                 )}
 

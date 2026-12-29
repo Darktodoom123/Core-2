@@ -10,9 +10,11 @@ import {
     HeartPulse,
     Hourglass,
     Siren,
+    Timer,
     TrendingUp,
     TriangleAlert,
     UserRoundCog,
+    UserX,
     UsersRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -38,6 +40,8 @@ export interface DoNowNavigate {
 
 export const ICONS: Record<DoNowIcon, LucideIcon> = {
     sos: Siren,
+    declined: UserX,
+    delayed: Timer,
     blocked: Ban,
     readiness: UsersRound,
     conflict: CalendarX2,

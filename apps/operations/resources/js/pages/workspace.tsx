@@ -29,7 +29,7 @@ export default function Workspace(props: WorkspacePageProps) {
         openNavigationItem,
         reconnectAndRefresh,
         unreadNotificationCount,
-        pendingApprovalCount,
+        dispatchNeedsActionCount,
         pendingFuelCount,
         pageParams,
         dispatchClassic,
@@ -73,7 +73,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 stale={showStaleNotice}
                 refreshing={refreshing}
                 updatedAt={refreshState.workspace.refreshed_at}
-                pendingApprovalCount={pendingApprovalCount}
+                pendingApprovalCount={dispatchNeedsActionCount}
                 pendingFuelCount={pendingFuelCount}
                 blockingAssetCount={props.badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={props.badges?.blocking_assets_by_scope}

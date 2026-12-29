@@ -375,8 +375,12 @@ test.describe('AI advice default-mode journeys & accessibility', () => {
             name: 'Assignment summary',
         });
         await expect(summary).toBeVisible();
-        await expect(summary.getByText(seeded.operator_name)).toBeVisible();
-        await expect(summary.getByText(seeded.crane_code)).toBeVisible();
+        await expect(
+            summary.getByText(seeded.operator_name, { exact: true }),
+        ).toBeVisible();
+        await expect(
+            summary.getByText(seeded.crane_code, { exact: true }),
+        ).toBeVisible();
 
         await summary.getByRole('button', { name: 'Save assignment' }).click();
 

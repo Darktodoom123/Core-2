@@ -59,17 +59,20 @@ describe('direct dispatch submission', () => {
     });
 
     it('posts scheduled times with the browser offset applied', () => {
-        const { result } = renderHook(() =>
-            useDirectDispatchForm({
-                initialData: {
-                    client: 'Offset Client',
-                    title: 'Late crane lift',
-                    site: 'Pasay City',
-                    scheduled_start: '2026-09-30T22:00',
-                    scheduled_end: '2026-09-30T23:30',
-                },
+        const { result } = renderHook(() => useDirectDispatchForm({}));
+        const { form: untouched } = result.current;
+
+        act(() =>
+            untouched.setData({
+                ...untouched.data,
+                client: 'Offset Client',
+                title: 'Late crane lift',
+                site: 'Pasay City',
+                scheduled_start: '2026-09-30T22:00',
+                scheduled_end: '2026-09-30T23:30',
             }),
         );
+
         const { form, submit } = result.current;
 
         act(() => {

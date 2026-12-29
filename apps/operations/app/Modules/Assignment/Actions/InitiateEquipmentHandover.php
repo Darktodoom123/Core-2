@@ -129,6 +129,7 @@ final class InitiateEquipmentHandover
                     $activeAssignment->assignment_type,
                     $job,
                     ignoreCurrentJobAssignment: true,
+                    withExpiryDate: false, // the phone reads this sentence
                 );
                 if (! $assessment['eligible']) {
                     return [

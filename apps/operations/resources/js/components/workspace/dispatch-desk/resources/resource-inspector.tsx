@@ -403,7 +403,7 @@ export function ResourceInspector({
                                                             {cred.label}
                                                         </span>
                                                     </p>
-                                                    <p className="mt-0.5 text-[11px] text-ink-soft">
+                                                    <p className="mt-0.5 text-xs text-ink-soft">
                                                         Expires{' '}
                                                         {formatExpiryDate(
                                                             cred.expires_at,
@@ -412,7 +412,7 @@ export function ResourceInspector({
                                                 </div>
                                                 <span
                                                     className={cn(
-                                                        'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                                        'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
                                                         credentialTone(
                                                             cred.validity_status,
                                                         ),

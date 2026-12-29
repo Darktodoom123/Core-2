@@ -1,5 +1,11 @@
 import { Link, router } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, Lock, UserCheck } from 'lucide-react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Clock,
+    Lock,
+    UserCheck,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { JobSosMark } from '@/components/sos/active-sos';
 import { DetailPanel, PriorityBadge } from '@/components/ui';
@@ -18,10 +24,20 @@ import type {
     WorkspaceCapabilities,
 } from '@/types/workspace';
 import {
+    assignUrl,
+    currentDelay,
+    lateReason,
+    declinedNames,
+    declinedReasons,
+    delayLength,
     deskNextStep,
+    lacksPlan,
     deskReadiness,
     dispatchDetailUrl,
     jobGroup,
+    missingTag,
+    replaceCrewUrl,
+    SHOWN_BY_SIDE,
 } from './dispatch-desk-helpers';
 
 function adviceHint(
@@ -131,6 +147,7 @@ function Fact({ label, children }: { label: string; children: string }) {
 export interface DispatchReviewPanelProps {
     job: DispatchJobViewModel | null;
     selectionUnavailable: boolean;
+    selectionLoading?: boolean;
     conflicts: DerivedConflict[];
     returnTo: string;
     recommendations: GptRecommendationViewModel[];
@@ -145,6 +162,7 @@ export interface DispatchReviewPanelProps {
 export function DispatchReviewPanel({
     job,
     selectionUnavailable,
+    selectionLoading = false,
     conflicts,
     returnTo,
     recommendations,
@@ -176,9 +194,15 @@ export function DispatchReviewPanel({
                 emptyTitle={
                     selectionUnavailable
                         ? 'Selected dispatch is outside these results'
-                        : 'Select a dispatch'
+                        : selectionLoading
+                          ? 'Opening the dispatch…'
+                          : 'Select a dispatch'
                 }
-                emptyMessage="Clear a filter or change page to see it again."
+                emptyMessage={
+                    selectionLoading
+                        ? 'Its details appear here in a moment.'
+                        : 'Clear a filter, or change the date or page, to see it again.'
+                }
                 closeLabel="Close dispatch details"
                 onClose={onClose}
                 className="lg:w-full"
@@ -251,32 +275,58 @@ export function DispatchReviewPanel({
                           label: 'AI assist',
                           className: 'bg-pill-neutral text-ink-soft',
                       };
-    const missingPeopleOrKit =
-        job.personnel_assignments.length === 0 ||
-        job.asset_assignments.length === 0;
-    const assignHref = `${pageHref}#assignment-summary`;
+    const missingPeopleOrKit = missingTag(job) !== null;
+    const declined = declinedNames(job);
+    const delay = currentDelay(job);
+    // Leaves out what this panel already states: the readiness lines of a job
+    // being prepared, or the declined facts of a running one.
+    const otherIssues = conflicts.filter((conflict) =>
+        group === 'preparation'
+            ? !SHOWN_BY_SIDE.includes(conflict.type)
+            : conflict.type !== 'response',
+    );
+    const assignHref = assignUrl(job, returnTo);
+    const late = lateReason(job);
     const lifecycle = lifecycleLine(job.status.value);
 
     // v3 M02 action bar: one gold action, Activate locked with its reason, More.
-    const primaryAction =
-        group === 'preparation' && missingPeopleOrKit
-            ? {
-                  label: 'Assign crew & equipment',
-                  icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
-                  onClick: () => router.visit(assignHref),
-              }
-            : group === 'preparation' && ready
-              ? {
-                    label: 'Activate',
-                    onClick: () => router.visit(`${pageHref}#activate`),
-                }
-              : {
-                    label: 'Open dispatch',
-                    variant: terminal
-                        ? ('secondary' as const)
-                        : ('primary' as const),
-                    onClick: () => router.visit(href),
-                };
+    const primaryAction = (() => {
+        if (declined !== null) {
+            return {
+                label: 'Replace crew',
+                icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
+                onClick: () => router.visit(replaceCrewUrl(job, returnTo)),
+            };
+        }
+
+        if (missingPeopleOrKit) {
+            return {
+                label: 'Assign crew & equipment',
+                icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
+                onClick: () => router.visit(assignHref),
+            };
+        }
+
+        if (lacksPlan(job)) {
+            return {
+                label: 'Add the resource plan',
+                onClick: () => router.visit(assignHref),
+            };
+        }
+
+        if (group === 'preparation' && ready) {
+            return {
+                label: 'Activate',
+                onClick: () => router.visit(`${pageHref}#activate`),
+            };
+        }
+
+        return {
+            label: 'Open dispatch',
+            variant: terminal ? ('secondary' as const) : ('primary' as const),
+            onClick: () => router.visit(href),
+        };
+    })();
     const secondaryActions =
         group === 'preparation' && !ready
             ? [
@@ -285,15 +335,20 @@ export function DispatchReviewPanel({
                       label: 'Activate',
                       icon: <Lock className="h-4 w-4" aria-hidden="true" />,
                       locked: true,
-                      lockedReason: missingPeopleOrKit
-                          ? 'Activate locked until crew + crane are saved'
-                          : 'Activate locked until every check is cleared',
+                      lockedReason:
+                          declined !== null
+                              ? 'Activate locked until the declined crew is replaced'
+                              : missingPeopleOrKit
+                                ? 'Activate locked until crew and equipment are saved'
+                                : lacksPlan(job)
+                                  ? 'Activate locked until the resource plan is recorded'
+                                  : 'Activate locked until every check is cleared',
                       onClick: () => undefined,
                   },
               ]
             : [];
     const moreActions =
-        group === 'preparation'
+        primaryAction.label !== 'Open dispatch'
             ? [
                   {
                       id: 'open',
@@ -322,27 +377,29 @@ export function DispatchReviewPanel({
                             label={job.priority.label}
                         />
                     )}
-                    {job.latest_delay && (
+                    {delay !== null && (
                         <Link
                             href={`/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: returnTo })}#reported-delays`}
-                            aria-label={`View reported delay for ${job.reference}: ${job.latest_delay.reason_label}${job.latest_delay.estimated_minutes ? `, estimated impact ${job.latest_delay.estimated_minutes} minutes` : ''}`}
                             className="inline-flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning-strong hover:bg-warning-soft/80 focus-visible:ring-2 focus-visible:ring-warning-strong focus-visible:outline-none"
                         >
                             <AlertTriangle
                                 className="size-3"
                                 aria-hidden="true"
                             />
-                            Delay: {job.latest_delay.reason_label}
-                            {job.latest_delay.estimated_minutes
-                                ? ` +${job.latest_delay.estimated_minutes}m`
-                                : ''}
+                            Delayed: {delay.reason_label}, {delayLength(delay)}
                         </Link>
+                    )}
+                    {late !== null && (
+                        <span className="inline-flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning-strong">
+                            <Clock className="size-3" aria-hidden="true" />
+                            Late: {late}
+                        </span>
                     )}
                 </>
             }
             title={job.title}
             subtitle={[
-                job.site.split(',')[0],
+                job.site,
                 formatWorkWindow(job.scheduled_start, job.scheduled_end),
             ]
                 .filter(Boolean)
@@ -435,6 +492,11 @@ export function DispatchReviewPanel({
                                     : 'None recorded'}
                             </Fact>
                         )}
+                        {group === 'execution' && declined !== null && (
+                            <Fact label="Declined">
+                                {`${declined} · ${declinedReasons(job)}`}
+                            </Fact>
+                        )}
                         {group === 'execution' && (
                             <Fact label="Equipment">
                                 {job.asset_assignments.length > 0
@@ -454,7 +516,7 @@ export function DispatchReviewPanel({
                         )}
                         {job.status.value === 'cancelled' && (
                             <Fact label="Cancelled">
-                                {`${formatWorkWindow(job.cancelled_at ?? null, null)}${job.cancellation_reason ? `. ${job.cancellation_reason}` : ''}`}
+                                {`${formatWorkWindow(job.cancelled_at ?? null, null)}${job.cancellation_reason ? ` · ${job.cancellation_reason}` : ''}`}
                             </Fact>
                         )}
                         {!terminal && (
@@ -463,18 +525,19 @@ export function DispatchReviewPanel({
                     </dl>
                 )}
 
-                {conflicts.length > 0 && (
+                {otherIssues.length > 0 && (
                     <details className="rounded-lg border border-line text-sm">
                         <summary className="cursor-pointer px-3 py-2 font-medium text-ink">
-                            {`Recorded issues (${conflicts.length})`}
+                            {`Problems to fix (${otherIssues.length})`}
                         </summary>
                         <ul className="space-y-2 border-t border-line px-3 py-2">
-                            {conflicts.map((conflict) => (
+                            {otherIssues.map((conflict) => (
                                 <li key={conflict.id}>
                                     <span className="font-medium text-ink">
-                                        {conflict.title}.
-                                    </span>{' '}
-                                    <span className="text-ink-soft">
+                                        {conflict.title}
+                                    </span>
+                                    <span className="block text-ink-soft">
+                                        {conflict.description}{' '}
                                         {conflict.actionRequired}
                                     </span>
                                 </li>

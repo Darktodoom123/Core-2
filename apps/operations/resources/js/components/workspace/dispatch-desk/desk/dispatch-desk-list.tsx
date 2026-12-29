@@ -30,14 +30,12 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
         search,
         setMobileReview,
         conflicts,
-        assignmentCount,
         attentionCount,
         allDates,
         stageCounts,
         viewJobs,
         upcomingJobs,
         panelOpen,
-        changeDesk,
         selectJob,
         switchView,
         resetFilters,
@@ -75,45 +73,24 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                 filters={filters}
                                 attentionCount={attentionCount}
                                 allDates={allDates}
-                                assignmentCount={assignmentCount}
                                 completeSearch={Boolean(search.page)}
                                 refreshing={refreshing || search.pending}
-                                onQuery={(value) =>
-                                    changeDesk(() => setQuery(value))
-                                }
-                                onSource={(value) =>
-                                    changeDesk(() => setSource(value))
-                                }
-                                onAttention={(value) =>
-                                    changeDesk(() => setAttentionOnly(value))
-                                }
-                                onDelayed={(value) =>
-                                    changeDesk(() => setDelayedOnly(value))
-                                }
+                                onQuery={(value) => setQuery(value)}
+                                onSource={(value) => setSource(value)}
+                                onAttention={(value) => setAttentionOnly(value)}
+                                onDelayed={(value) => setDelayedOnly(value)}
                                 onNeedsAssignment={(value) =>
-                                    changeDesk(() =>
-                                        setNeedsAssignmentOnly(value),
-                                    )
+                                    setNeedsAssignmentOnly(value)
                                 }
                                 onReset={resetFilters}
-                                onDate={(value) =>
-                                    changeDesk(() => setDate(value))
-                                }
-                                onMode={(value) =>
-                                    changeDesk(() => setMode(value))
-                                }
-                                onPeriod={(value) =>
-                                    changeDesk(() => setPeriod(value))
-                                }
+                                onDate={(value) => setDate(value)}
+                                onMode={(value) => setMode(value)}
+                                onPeriod={(value) => setPeriod(value)}
                                 stageCounts={stageCounts}
                                 stage={state.stage}
-                                onStage={(value) =>
-                                    changeDesk(() => setStage(value))
-                                }
+                                onStage={(value) => setStage(value)}
                                 outcome={state.outcome}
-                                onOutcome={(value) =>
-                                    changeDesk(() => setOutcome(value))
-                                }
+                                onOutcome={(value) => setOutcome(value)}
                                 recordCount={
                                     search.page?.total ?? viewJobs.length
                                 }
@@ -125,7 +102,10 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                 dateKey={
                                     isSchedule && !allDates ? state.date : null
                                 }
-                                refreshing={refreshing}
+                                refreshing={
+                                    refreshing ||
+                                    (!search.page && search.pending)
+                                }
                                 returnTo={returnTo}
                                 onSelectJob={selectJob}
                                 variant={
@@ -151,13 +131,11 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                           )
                                         : null;
 
-                                    changeDesk(() => {
-                                        if (startDateKey) {
-                                            setDate(startDateKey);
-                                        }
+                                    if (startDateKey) {
+                                        setDate(startDateKey);
+                                    }
 
-                                        selectJob(job.id);
-                                    });
+                                    selectJob(job.id);
                                 }}
                                 empty={
                                     <DeskEmptyState
@@ -166,12 +144,11 @@ export function DispatchDeskList({ desk }: { desk: DispatchDeskViewState }) {
                                         isToday={state.date === today}
                                         incomingCount={incomingCount}
                                         onClearFilters={resetFilters}
+                                        onRetry={search.retry}
                                         onIncoming={() =>
                                             switchView('incoming')
                                         }
-                                        onToday={() =>
-                                            changeDesk(() => setDate(today))
-                                        }
+                                        onToday={() => setDate(today)}
                                         onSchedule={() =>
                                             switchView('schedule')
                                         }

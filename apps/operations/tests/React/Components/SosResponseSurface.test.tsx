@@ -632,6 +632,20 @@ describe('SOS response queue tabs & closed incident history', () => {
         ).not.toBeInTheDocument();
     });
 });
+describe('SOS history tab while loading', () => {
+    it('shows no number until the past incidents have arrived', () => {
+        const { rerender } = render(
+            <SosResponseQueue incidents={[]} historyLoading />,
+        );
+        const tab = () => screen.getByRole('tab', { name: /History/ });
+
+        expect(tab()).not.toHaveTextContent('0');
+
+        rerender(<SosResponseQueue incidents={[]} history={[]} />);
+        expect(tab()).toHaveTextContent('0');
+    });
+});
+
 describe('SOS location and contacts wording', () => {
     it('names the reported position in the strip, and says so when it only knows the job site', () => {
         const strip = (incident: SosIncidentViewModel) =>

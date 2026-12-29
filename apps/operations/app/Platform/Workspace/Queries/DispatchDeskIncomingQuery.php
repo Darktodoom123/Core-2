@@ -111,17 +111,33 @@ final class DispatchDeskIncomingQuery
     /** @return array{total: int, by_source: array{service: int, rental: int}} */
     public function counts(User $user): array
     {
-        $counts = [];
-        foreach ($this->sourceQueries($user) as $source => $query) {
-            $counts[$source] = (int) DB::query()->fromSub($query, 'incoming_source')->count();
+        $counts = ['service' => 0, 'rental' => 0];
+        $sources = $this->sourceQueries($user);
+        if ($sources !== []) {
+            $bySource = DB::query()->fromSub($this->union($sources), 'incoming_sources')
+                ->selectRaw('source_type, COUNT(*) as aggregate')
+                ->groupBy('source_type')
+                ->pluck('aggregate', 'source_type');
+            $counts = [
+                'service' => (int) ($bySource['service'] ?? 0),
+                'rental' => (int) ($bySource['rental'] ?? 0),
+            ];
         }
-
-        $counts += ['service' => 0, 'rental' => 0];
 
         return [
             'total' => array_sum($counts),
             'by_source' => $counts,
         ];
+    }
+
+    /**
+     * The same total as counts(), as one query to combine with others; null when the user has no incoming work.
+     */
+    public function totalQuery(User $user): ?Builder
+    {
+        $sources = $this->sourceQueries($user);
+
+        return $sources === [] ? null : DB::query()->fromSub($this->union($sources), 'incoming_sources');
     }
 
     /**

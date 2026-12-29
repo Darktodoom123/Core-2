@@ -4,6 +4,7 @@ import {
     dispatchDetailHref,
     formatClockTime,
     jobInterval,
+    localDayBounds,
     partitionTodayJobs,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import type { TodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
@@ -13,6 +14,14 @@ import {
     statusTones,
     toneDotClasses,
 } from '@/components/workspace/canonical-status-badge';
+import {
+    declinedNames,
+    isMissing,
+    currentDelay,
+    lateReason,
+    notSentTag,
+} from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import { dayHint } from './today-model';
@@ -71,23 +80,18 @@ export function TodayAgenda({
 }: {
     today: TodayDispatches;
     /** Tomorrow's dispatches, for the footer line; null when not loaded. */
-    tomorrow: DispatchJobViewModel[] | null;
+    tomorrow: TodayDispatches | null;
     now: number;
     sosJobIds: ReadonlySet<number>;
     overlapJobIds: ReadonlySet<number>;
     canOpenDispatch: boolean;
-    onOpenSchedule: () => void;
+    /** Opens the schedule, on the given day when there is one. */
+    onOpenSchedule: (dateKey?: string) => void;
 }) {
     const { rows, nowIndex } = agendaRows(today.jobs, now);
     const visible = rows.slice(0, AGENDA_LIMIT);
     const nowLabel = formatClockTime(new Date(now));
-    const nextTomorrow = tomorrow
-        ? ([...tomorrow].sort(
-              (left, right) =>
-                  (jobInterval(left)?.start.getTime() ?? 0) -
-                  (jobInterval(right)?.start.getTime() ?? 0),
-          )[0] ?? null)
-        : null;
+    const hidden = rows.length - visible.length;
 
     return (
         <section
@@ -100,11 +104,14 @@ export function TodayAgenda({
                     className="text-[15px] leading-[18px] font-bold text-ink"
                 >
                     Today&apos;s dispatches
+                    {today.status === 'ready' &&
+                        rows.length > 0 &&
+                        ` · ${today.truncated ? 'more than ' : ''}${rows.length}`}
                 </h2>
                 {canOpenDispatch && (
                     <button
                         type="button"
-                        onClick={onOpenSchedule}
+                        onClick={() => onOpenSchedule()}
                         className="inline-flex min-h-7 items-center rounded-xs text-[13px] font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                     >
                         Schedule →
@@ -142,7 +149,7 @@ export function TodayAgenda({
                 >
                     <span
                         aria-hidden="true"
-                        className="absolute top-0.5 bottom-[30px] left-[82px] w-0.5 bg-[#e4e8ee]"
+                        className="absolute top-0.5 bottom-[30px] left-[72px] w-0.5 bg-divider"
                     />
                     {visible.map((row, index) => (
                         <Fragment key={row.job.id}>
@@ -159,18 +166,76 @@ export function TodayAgenda({
                 </ol>
             )}
 
-            <p className="truncate px-5 pt-2.5 pb-[15px] text-xs text-muted">
-                {nextTomorrow
-                    ? `Tomorrow · ${nextTomorrow.reference} (${nextTomorrow.status.label}${
-                          nextTomorrow.personnel_assignments.length === 0
-                              ? ', needs crew'
-                              : ''
-                      })`
-                    : rows.length > visible.length
-                      ? `+${rows.length - visible.length} more on the schedule`
-                      : ' '}
-            </p>
+            {today.status === 'ready' && today.error && (
+                <div className="flex items-center justify-between gap-3 px-5 pb-2">
+                    <p className="text-xs text-warning-strong" role="status">
+                        The last check failed, so this list may be out of date.
+                    </p>
+                    <Button size="sm" variant="secondary" onClick={today.retry}>
+                        Retry
+                    </Button>
+                </div>
+            )}
+
+            <div className="flex min-h-[46px] flex-col justify-center px-5 pt-1 pb-2 text-xs text-muted">
+                {hidden > 0 && <p>+{hidden} more today on the schedule</p>}
+                {tomorrow && (
+                    <TomorrowLine
+                        tomorrow={tomorrow}
+                        now={now}
+                        onOpen={canOpenDispatch ? onOpenSchedule : null}
+                    />
+                )}
+            </div>
         </section>
+    );
+}
+
+/** "Tomorrow: 9 dispatches, 7 need crew or equipment", and who declined. */
+function TomorrowLine({
+    tomorrow,
+    now,
+    onOpen,
+}: {
+    tomorrow: TodayDispatches;
+    now: number;
+    onOpen: ((dateKey: string) => void) | null;
+}) {
+    const nextDay = localDayBounds(now).end;
+    // The server also sends drafts without a date; those are not tomorrow's.
+    const jobs = partitionTodayJobs(tomorrow.jobs, nextDay.getTime()).dated;
+    const open = jobs.filter(
+        (job) => isMissing(job, 'personnel') || isMissing(job, 'assets'),
+    ).length;
+    const declined = jobs.filter((job) => declinedNames(job) !== null);
+    const count = `${tomorrow.truncated ? 'more than ' : ''}${jobs.length} ${
+        jobs.length === 1 ? 'dispatch' : 'dispatches'
+    }`;
+    const openCount =
+        open > 0
+            ? `, ${tomorrow.truncated ? 'at least ' : ''}${open} ${open === 1 ? 'needs' : 'need'} crew or equipment`
+            : '';
+    const text = `Tomorrow: ${jobs.length === 0 ? 'no dispatches' : count + openCount}`;
+
+    return (
+        <>
+            {onOpen && jobs.length > 0 ? (
+                <button
+                    type="button"
+                    onClick={() => onOpen(localDateKey(nextDay))}
+                    className="inline-flex min-h-7 items-center self-start rounded-xs text-left font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
+                >
+                    {text}
+                </button>
+            ) : (
+                <p>{text}</p>
+            )}
+            {declined.map((job) => (
+                <p key={job.id} className="text-danger">
+                    {declinedNames(job)} declined {job.reference}
+                </p>
+            ))}
+        </>
     );
 }
 
@@ -200,6 +265,9 @@ function AgendaItem({
     overlap: boolean;
 }) {
     const { job } = row;
+    const late = lateReason(job, now);
+    const isDelayed = currentDelay(job) !== null;
+    const unsent = notSentTag(job);
     const tone = sos
         ? 'danger'
         : overlap
@@ -207,12 +275,12 @@ function AgendaItem({
           : (statusTones[job.status.value] ?? 'neutral');
 
     return (
-        <li className="h-[58px]">
+        <li className="min-h-[58px] pb-2">
             <Link
                 href={dispatchDetailHref(job.id)}
-                className="grid grid-cols-[58px_24px_minmax(0,1fr)_auto] rounded-md focus-visible:outline-2 focus-visible:outline-focus-ring"
+                className="grid grid-cols-[48px_24px_minmax(0,1fr)_auto] rounded-md focus-visible:outline-2 focus-visible:outline-focus-ring"
             >
-                <span className="pt-0.5 text-[13px] leading-4 font-semibold text-ink-soft tabular-nums">
+                <span className="pt-0.5 text-[13px] leading-4 font-semibold whitespace-nowrap text-ink-soft tabular-nums">
                     <span className="sr-only">{dayHint(row.start, now)}</span>
                     {formatClockTime(row.start)}
                 </span>
@@ -227,11 +295,16 @@ function AgendaItem({
                     <span className="block text-[13px] leading-4 font-bold text-ink">
                         {job.reference}
                     </span>
-                    <span className="mt-[3px] block truncate text-xs leading-[15px] text-muted">
+                    <span className="mt-[3px] block text-xs leading-[15px] break-words text-muted">
                         {rowSubtitle(job)}
                     </span>
+                    {late !== null && (
+                        <span className="mt-0.5 block text-xs leading-[15px] font-semibold text-warning">
+                            {late}
+                        </span>
+                    )}
                 </span>
-                <span className="flex flex-wrap items-center justify-end gap-1.5 self-start pt-1">
+                <span className="flex flex-col items-end gap-1 self-start pt-1">
                     {sos ? (
                         <span className="inline-flex h-[22px] items-center gap-[5px] rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
                             <span className="h-1.5 w-1.5 rounded-full bg-danger" />
@@ -240,6 +313,15 @@ function AgendaItem({
                     ) : (
                         <>
                             <CanonicalStatusBadge status={job.status} />
+                            {isDelayed && (
+                                <ReadinessChip tone="danger" label="Delayed" />
+                            )}
+                            {late !== null && (
+                                <ReadinessChip tone="warning" label="Late" />
+                            )}
+                            {unsent !== null && (
+                                <ReadinessChip tone="warning" label={unsent} />
+                            )}
                             {overlap && (
                                 <ReadinessChip tone="warning" label="Overlap" />
                             )}

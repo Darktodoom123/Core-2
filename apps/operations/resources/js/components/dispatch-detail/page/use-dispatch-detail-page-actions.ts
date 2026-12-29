@@ -1,14 +1,16 @@
 import { router } from '@inertiajs/react';
 import type React from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
     firstErrorMessage,
     getSafeReturnTo,
 } from '@/components/dispatch-detail/dispatch-detail-helpers';
 import {
     deriveNextAction,
+    deriveOverviewAction,
     deriveReadiness,
 } from '@/components/dispatch-detail/next-action';
+import { newCommandId } from '@/lib/command-id';
 import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
 import { isResourceCoverageReturn } from './dispatch-detail-page-helpers';
 import type { DispatchDetailPageInputs } from './dispatch-detail-page-inputs';
@@ -52,6 +54,8 @@ export function useDispatchDetailPageActions({
     setRescheduleEnd,
     rescheduleReason,
     setRescheduleReason,
+    rescheduleVersion,
+    setRescheduleVersion,
     setRescheduleError,
     setRescheduleFieldErrors,
     reschedulePending,
@@ -80,12 +84,31 @@ export function useDispatchDetailPageActions({
         job.source.id,
     );
     const openReschedule = () => {
-        setRescheduleStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
-        setRescheduleEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
-        setRescheduleReason('');
+        // Empty unless an SOS took the open form away: then it is still here.
+        if (rescheduleStart + rescheduleEnd + rescheduleReason === '') {
+            setRescheduleStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
+            setRescheduleEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
+        }
+
+        setRescheduleVersion(job.version);
         setRescheduleError(null);
         setRescheduleFieldErrors({});
         setRescheduleOpen(true);
+    };
+    const loadLatestSchedule = () => {
+        setRescheduleStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
+        setRescheduleEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
+        setRescheduleVersion(job.version);
+        setRescheduleError(null);
+        setRescheduleFieldErrors({});
+    };
+    const closeReschedule = () => {
+        setRescheduleOpen(false);
+        setRescheduleStart('');
+        setRescheduleEnd('');
+        setRescheduleReason('');
+        setRescheduleError(null);
+        setRescheduleFieldErrors({});
     };
     const submitReschedule = (event: React.FormEvent) => {
         event.preventDefault();
@@ -95,7 +118,7 @@ export function useDispatchDetailPageActions({
         }
 
         if (rescheduleStart.trim() === '' || rescheduleEnd.trim() === '') {
-            setRescheduleError('Pick both a new start and end time.');
+            setRescheduleError('Pick both a start and end time.');
 
             return;
         }
@@ -109,16 +132,11 @@ export function useDispatchDetailPageActions({
                 scheduled_start: localDateTimeToIso(rescheduleStart),
                 scheduled_end: localDateTimeToIso(rescheduleEnd),
                 reason: rescheduleReason.trim() || null,
-                version: job.version,
+                version: rescheduleVersion,
             },
             {
                 preserveScroll: true,
-                onSuccess: () => {
-                    setRescheduleOpen(false);
-                    setRescheduleReason('');
-                    setRescheduleError(null);
-                    setRescheduleFieldErrors({});
-                },
+                onSuccess: closeReschedule,
                 onError: (postErrors) => {
                     const mapped = postErrors as Record<string, string>;
                     setRescheduleFieldErrors(mapped);
@@ -139,7 +157,10 @@ export function useDispatchDetailPageActions({
             },
         );
     };
+    // One id per opened form: sending it twice still makes one dispatch.
+    const anotherCommandId = useRef<string | null>(null);
     const openCreateAnotherDispatch = () => {
+        anotherCommandId.current = newCommandId();
         setAnotherStart(toLocalDateTimeInput(job.scheduled_start ?? ''));
         setAnotherEnd(toLocalDateTimeInput(job.scheduled_end ?? ''));
         setAnotherError(null);
@@ -165,6 +186,7 @@ export function useDispatchDetailPageActions({
         router.post(
             '/operations/dispatch-jobs',
             {
+                command_id: anotherCommandId.current ?? newCommandId(),
                 service_request_id: job.source.id,
                 scheduled_start: localDateTimeToIso(anotherStart),
                 scheduled_end: localDateTimeToIso(anotherEnd),
@@ -419,7 +441,8 @@ export function useDispatchDetailPageActions({
         errors.condition,
         errors.reassignment,
         errors.approval,
-        errors.version,
+        // A refused assignment save says so beside its Save button instead.
+        form.errors.version ? undefined : errors.version,
         errors.safety,
         errors.project_plan,
         errors.gpt,
@@ -468,7 +491,15 @@ export function useDispatchDetailPageActions({
         personnel: selectedPersonnelCandidates.map(
             (candidate) => candidate.name,
         ),
+        people: selectedPersonnelCandidates.map((candidate) => ({
+            name: candidate.name,
+            type: candidate.assignment_type,
+        })),
         assets: selectedAssetCandidates.map((candidate) => candidate.code),
+        units: selectedAssetCandidates.map((candidate) => ({
+            code: candidate.code,
+            type: candidate.assignment_type,
+        })),
     };
     const readiness = deriveReadiness({ job, activation, picked });
     const nextAction = deriveNextAction({
@@ -495,11 +526,27 @@ export function useDispatchDetailPageActions({
         !project_context &&
         (job.source === null || ['manual', 'direct'].includes(job.source.type));
     const canAssignHere = capabilities.assign_resources && !projectCoverageOnly;
+    const canEditRequirements =
+        showRequirements && Boolean(capabilities.update_requirements);
+    const canReschedule = Boolean(capabilities.reschedule) && !isTerminal;
+    const canCancelDispatch = capabilities.cancel && !isTerminal;
+    const overviewAction = deriveOverviewAction({
+        job,
+        activation,
+        capabilities,
+        can: {
+            assign: canAssignHere,
+            requirements: canEditRequirements,
+            schedule: canReschedule,
+        },
+    });
 
     return {
         canCancelRental,
         canCreateAnotherDispatch,
         openReschedule,
+        loadLatestSchedule,
+        closeReschedule,
         submitReschedule,
         openCreateAnotherDispatch,
         submitCreateAnotherDispatch,
@@ -541,6 +588,10 @@ export function useDispatchDetailPageActions({
         reloadCandidates,
         showRequirements,
         canAssignHere,
+        canEditRequirements,
+        canReschedule,
+        canCancelDispatch,
+        overviewAction,
     };
 }
 

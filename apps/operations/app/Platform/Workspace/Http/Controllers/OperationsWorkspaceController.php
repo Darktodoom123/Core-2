@@ -3,6 +3,8 @@
 namespace App\Platform\Workspace\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Assignment\Data\OperatorRosterFilters;
+use App\Modules\Assignment\Queries\OperatorRosterQuery;
 use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Platform\Identity\Enums\PermissionName;
@@ -19,6 +21,7 @@ use App\Platform\Workspace\Support\WorkspaceAssetData;
 use App\Platform\Workspace\Support\WorkspaceRecordData;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,7 +41,7 @@ final class OperationsWorkspaceController extends Controller
         'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'assets_pagination', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday', 'crewStanding'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'dispatch_desk_counts', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
-        'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
+        'assign' => ['operators', 'jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
         'assets' => ['assets', 'assets_total', 'assets_pagination', 'selectedAsset', 'locations'],
         'tracking' => ['assets', 'assets_total', 'assets_pagination', 'selectedAsset', 'locations'],
         'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'fuel_config', 'assets', 'assets_total', 'reportExports'],
@@ -54,7 +57,7 @@ final class OperationsWorkspaceController extends Controller
         'sos' => ['sosHistory', 'sosEmergencyContacts'],
     ];
 
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
         $canCreateDispatch = $user->can(PermissionName::DispatchCreate->value);
@@ -62,6 +65,10 @@ final class OperationsWorkspaceController extends Controller
         $canViewAllAssignments = $user->can(PermissionName::AssignmentsViewAll->value);
         $refreshedAt = now();
         $navigation = OperationsWorkspaceViewModel::navigation($user);
+        $hoursUrl = $this->hoursReportUrl($request, $navigation);
+        if ($hoursUrl !== null) {
+            return redirect($hoursUrl);
+        }
         $requestedProps = $this->requestedPartialProps($request);
 
         $activeSosCache = null;
@@ -339,6 +346,10 @@ final class OperationsWorkspaceController extends Controller
             })(),
             'assign' => (function () use ($user, $canViewAllAssignments, $wants): array {
                 $data = [];
+
+                if ($wants('operators')) {
+                    $data['operators'] = $this->operatorRoster($user);
+                }
 
                 if ($wants('assets')) {
                     [$assets, $assetsTotal] = $this->assetData->fetchAssetsWithTotal($user);
@@ -658,6 +669,7 @@ final class OperationsWorkspaceController extends Controller
             'fuel_config' => OperationsWorkspaceViewModel::fuelConfig(),
             'locations' => OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user)),
             'approvals' => OperationsWorkspaceViewModel::approvals($this->recordData->fetchApprovals($user), $user),
+            'operators' => $this->operatorRoster($user),
             'dispatchResourceUsers' => OperationsWorkspaceViewModel::dispatchResourceUsers($this->recordData->fetchDispatchResourceUsers($user)),
             'users' => OperationsWorkspaceViewModel::users($this->recordData->fetchUsers($user)),
             'gptRecommendations' => OperationsWorkspaceViewModel::gptRecommendations($this->recordData->fetchGptRecommendations($user)),
@@ -732,6 +744,37 @@ final class OperationsWorkspaceController extends Controller
         }
 
         return $navigation[0]['id'] ?? null;
+    }
+
+    /**
+     * The first load of the Assign roster; null when the viewer may not see it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function operatorRoster(User $user): ?array
+    {
+        return OperatorRosterQuery::canView($user)
+            ? app(OperatorRosterQuery::class)->page(OperatorRosterFilters::fromAddress(request()))
+            : null;
+    }
+
+    /**
+     * The hours log left Assign for Reports; old links follow it with their filters.
+     *
+     * @param  list<array{id: string, key: string, label: string, group: string|null, params: array<string, string>}>  $navigation
+     */
+    private function hoursReportUrl(Request $request, array $navigation): ?string
+    {
+        if ($request->query('assign_tab') !== 'hours' || ! collect($navigation)->contains('id', 'reports')) {
+            return null;
+        }
+
+        $filters = array_filter(
+            $request->only(['operator_id', 'flag', 'days', 'search']),
+            static fn (mixed $value): bool => is_string($value) && $value !== '',
+        );
+
+        return '/?'.http_build_query(['view' => 'reports', 'report' => 'hours', ...$filters], '', '&', PHP_QUERY_RFC3986);
     }
 
     private function canViewApprovalsSection(User $user): bool

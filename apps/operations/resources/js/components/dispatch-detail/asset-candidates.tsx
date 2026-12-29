@@ -1,7 +1,6 @@
-import type { CancelToken } from '@inertiajs/core';
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { Search } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -15,7 +14,26 @@ import {
     EmptyCategories,
     RowTag,
 } from './candidate-list';
+import { CandidateSearchFailed } from './candidate-search-failed';
+import { ASSET_KINDS } from './crew-need';
+import type { AssetKind } from './crew-need';
 import { ConflictDetails } from './dispatch-detail-helpers';
+import type { ReviewCandidates } from './use-assignment-draft';
+import {
+    CANDIDATE_SEARCH_MAX,
+    candidateFilterKey,
+    useCandidateSearch,
+} from './use-candidate-search';
+import type { CandidateFilters } from './use-candidate-search';
+
+const KIND_LABELS: Record<AssetKind, string> = {
+    truck: 'Trucks',
+    vehicle: 'Vehicles',
+    crane: 'Cranes',
+    mobile_crane: 'Mobile cranes',
+    tower_crane: 'Tower cranes',
+    equipment: 'Equipment',
+};
 
 export function AssetCandidates({
     candidates,
@@ -25,6 +43,9 @@ export function AssetCandidates({
     onToggle,
     assetCatalogAccess,
     page,
+    onFreshList,
+    kindOrder = ASSET_KINDS,
+    initialKind = null,
 }: {
     candidates: AssetCandidateViewModel[];
     onCandidatesSeen: (candidates: AssetCandidateViewModel[]) => void;
@@ -36,36 +57,27 @@ export function AssetCandidates({
         equipment: boolean;
     };
     page?: CandidatePageViewModel<AssetCandidateViewModel>;
+    /** Set after choices came back: asks for a fresh list once and hands it over. */
+    onFreshList?: ReviewCandidates<AssetCandidateViewModel>;
+    /** The kinds the job still needs come first. */
+    kindOrder?: readonly AssetKind[];
+    /** The one kind the job still needs; the list opens filtered to it. */
+    initialKind?: AssetKind | null;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [showEligibleOnly, setShowEligibleOnly] = useState(false);
     const [typeFilter, setTypeFilter] = useState<
         'all' | AssetCandidateViewModel['assignment_type']
-    >('all');
+    >(initialKind ?? 'all');
     const [currentPage, setCurrentPage] = useState(1);
     const initialLoad = useRef(true);
-    const candidateVisit = useRef<{
-        id: number;
-        cancel: CancelToken['cancel'];
-    } | null>(null);
-    const candidateVisitSequence = useRef(0);
+    const { loading, failed, answeredKey, load, cancel } =
+        useCandidateSearch('assets');
 
-    const cancelCandidateVisit = React.useCallback(() => {
-        candidateVisit.current?.cancel();
-        candidateVisit.current = null;
-    }, []);
-
-    const groups: Array<{
-        type: AssetCandidateViewModel['assignment_type'];
-        label: string;
-    }> = [
-        { type: 'truck', label: 'Trucks' },
-        { type: 'vehicle', label: 'Vehicles' },
-        { type: 'crane', label: 'Cranes' },
-        { type: 'mobile_crane', label: 'Mobile cranes' },
-        { type: 'tower_crane', label: 'Tower cranes' },
-        { type: 'equipment', label: 'Equipment' },
-    ];
+    const groups = kindOrder.map((type) => ({
+        type,
+        label: KIND_LABELS[type],
+    }));
 
     useEffect(() => {
         onCandidatesSeen(candidates);
@@ -73,54 +85,52 @@ export function AssetCandidates({
 
     const eligibleCount = candidates.filter((c) => c.eligible).length;
 
+    const filters = useMemo<CandidateFilters>(
+        () => ({
+            type: typeFilter,
+            search: searchQuery,
+            page: currentPage,
+            eligibleOnly: showEligibleOnly,
+        }),
+        [currentPage, searchQuery, showEligibleOnly, typeFilter],
+    );
+    const search = useCallback(() => load(filters), [filters, load]);
+    const needsFreshList = useRef(onFreshList !== undefined);
+
+    useEffect(() => {
+        if (
+            !onFreshList ||
+            !needsFreshList.current ||
+            answeredKey !== candidateFilterKey(filters)
+        ) {
+            return;
+        }
+
+        needsFreshList.current = false;
+        const isWholeList =
+            !filters.search.trim() &&
+            !filters.eligibleOnly &&
+            page?.pagination.last_page === 1;
+        onFreshList(candidates, isWholeList ? filters.type : null);
+    }, [answeredKey, candidates, filters, onFreshList, page]);
+
     useEffect(() => {
         if (initialLoad.current) {
             initialLoad.current = false;
 
-            return;
+            // The page on hand holds every kind.
+            if (typeFilter === 'all' && !needsFreshList.current) {
+                return;
+            }
         }
 
-        const timeout = window.setTimeout(() => {
-            cancelCandidateVisit();
-            const visitId = ++candidateVisitSequence.current;
-
-            router.reload({
-                only: ['asset_candidates'],
-                data: {
-                    resource: 'assets',
-                    type: typeFilter === 'all' ? undefined : typeFilter,
-                    search: searchQuery.trim() || undefined,
-                    page: currentPage,
-                    per_page: 25,
-                    eligible_only: showEligibleOnly,
-                },
-                preserveUrl: true,
-                preserveErrors: true,
-                onCancelToken: (cancelToken) => {
-                    candidateVisit.current = {
-                        id: visitId,
-                        cancel: cancelToken.cancel,
-                    };
-                },
-                onFinish: () => {
-                    if (candidateVisit.current?.id === visitId) {
-                        candidateVisit.current = null;
-                    }
-                },
-            });
-        }, 275);
+        const timeout = window.setTimeout(search, 275);
 
         return () => {
             window.clearTimeout(timeout);
-            cancelCandidateVisit();
+            cancel();
         };
-    }, [
-        cancelCandidateVisit,
-        currentPage,
-        searchQuery,
-        showEligibleOnly,
-        typeFilter,
-    ]);
+    }, [cancel, search, typeFilter]);
 
     const visibleGroups = groups.filter(
         (group) =>
@@ -181,6 +191,7 @@ export function AssetCandidates({
                     />
                     <input
                         type="text"
+                        maxLength={CANDIDATE_SEARCH_MAX}
                         placeholder="Search by code or name"
                         value={searchQuery}
                         onChange={(e) => {
@@ -207,6 +218,7 @@ export function AssetCandidates({
                     <option value="truck">Trucks</option>
                     <option value="vehicle">Vehicles</option>
                     <option value="crane">Cranes</option>
+                    <option value="mobile_crane">Mobile cranes</option>
                     <option value="tower_crane">Tower cranes</option>
                     <option value="equipment">Equipment</option>
                 </select>
@@ -214,7 +226,10 @@ export function AssetCandidates({
                     <input
                         type="checkbox"
                         checked={showEligibleOnly}
-                        onChange={(e) => setShowEligibleOnly(e.target.checked)}
+                        onChange={(e) => {
+                            setCurrentPage(1);
+                            setShowEligibleOnly(e.target.checked);
+                        }}
                         className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
@@ -224,6 +239,13 @@ export function AssetCandidates({
                 </label>
             </div>
 
+            {failed && (
+                <CandidateSearchFailed
+                    onRetry={search}
+                    retrying={loading}
+                    className="border-b border-line px-4 py-2"
+                />
+            )}
             <div className="divide-y divide-line">
                 {visibleGroups
                     .filter((group) => !emptyGroups.includes(group))
@@ -266,7 +288,10 @@ export function AssetCandidates({
                         );
                     })}
             </div>
-            <EmptyCategories labels={emptyGroups.map((group) => group.label)} />
+            <EmptyCategories
+                labels={emptyGroups.map((group) => group.label)}
+                filtered={searchQuery.trim() !== '' || showEligibleOnly}
+            />
             {page?.error && (
                 <p
                     className="mx-4 my-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
@@ -275,13 +300,12 @@ export function AssetCandidates({
                     {page.error}
                 </p>
             )}
-            {page && (
+            {page && !failed && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-ink-soft">
                     <p aria-live="polite">
-                        Showing {page.pagination.from ?? 0}–
-                        {page.pagination.to ?? 0} of {page.pagination.total}{' '}
-                        assets · checked{' '}
-                        {clockTime(new Date(page.evaluated_at))}
+                        {loading
+                            ? 'Searching…'
+                            : `Showing ${page.pagination.from ?? 0}–${page.pagination.to ?? 0} of ${page.pagination.total} assets · checked ${clockTime(new Date(page.evaluated_at))}`}
                     </p>
                     {page.pagination.last_page > 1 && (
                         <div className="flex gap-2">
@@ -359,7 +383,7 @@ export function AssetCandidate({
                       : 'eligible'
             }
             className={cn(
-                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
+                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch max-sm:flex-wrap',
                 selected
                     ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                     : 'hover:bg-surface-subtle/60',
@@ -431,7 +455,7 @@ export function AssetCandidate({
                     )}
                 </div>
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5 max-sm:w-full max-sm:flex-row max-sm:flex-wrap max-sm:pl-7.5">
                 <ActiveSosMark assetId={candidate.id} />
                 <CandidateStateChip
                     eligible={candidate.eligible}

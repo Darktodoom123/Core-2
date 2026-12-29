@@ -2,13 +2,21 @@
 
 namespace App\Platform\Identity\ViewModels;
 
+use App\Modules\Assignment\Queries\OperatorCommitments;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CredentialSummary;
+use App\Modules\Assignment\Support\OperatorDayState;
 use App\Modules\HoursOfService\Support\OperatorHosSummaryBuilder;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
+/**
+ * @phpstan-import-type JobNow from OperatorDayState
+ * @phpstan-import-type Readiness from OperatorDayState
+ */
 final class IdentityWorkspaceViewModel
 {
     /**
@@ -74,54 +82,76 @@ final class IdentityWorkspaceViewModel
      */
     public static function dispatchResourceUsers(Collection $users): array
     {
-        $now = Carbon::now();
-        $hosSummariesByUser = OperatorHosSummaryBuilder::forUsers($users, $now);
+        $eligibility = app(DispatchResourceEligibility::class);
+        $jobsNow = app(OperatorCommitments::class)->now(array_values($users->map(static fn (User $user): int => (int) $user->getKey())->all()));
+        $readiness = [];
+        foreach ($users as $user) {
+            $id = (int) $user->getKey();
+            $readiness[$id] = OperatorDayState::readiness($eligibility->standing($user), $jobsNow[$id] ?? null);
+        }
+
+        return self::rosterRows($users, $readiness, $jobsNow, Carbon::now());
+    }
+
+    /**
+     * The same fields for people whose readiness on `$at` is already known.
+     *
+     * @param  Collection<int, User>  $users
+     * @param  array<int, Readiness>  $readiness
+     * @param  array<int, JobNow>  $jobsNow
+     * @return list<array<string, mixed>>
+     */
+    public static function rosterRows(Collection $users, array $readiness, array $jobsNow, CarbonInterface $at): array
+    {
+        $hosSummariesByUser = OperatorHosSummaryBuilder::forUsers($users);
         $eligibility = app(DispatchResourceEligibility::class);
 
-        return $users->map(static function (User $user) use ($eligibility, $hosSummariesByUser, $now): array {
+        return array_values($users->map(static function (User $user) use ($eligibility, $hosSummariesByUser, $readiness, $jobsNow, $at): array {
+            $id = (int) $user->getKey();
             $profile = $user->relationLoaded('personnelProfile') ? $user->personnelProfile : null;
             $credentials = $user->relationLoaded('personnelCredentials') ? $user->personnelCredentials : collect();
-            $hosSummary = $hosSummariesByUser[(int) $user->getKey()] ?? null;
-
-            // Non-PII qualification summaries only: never expose credential_number,
-            // issuing_authority, notes, attachments, email, phone, or employee_number.
-            $credentialSummaries = $credentials
-                ->filter(static fn (PersonnelCredential $cred): bool => ! in_array($cred->validityStatus($now), ['superseded', 'revoked'], true))
-                ->map(static function (PersonnelCredential $cred) use ($now): array {
-                    $label = trim((string) ($cred->credential_type ?? ''));
-                    if ($label === '') {
-                        $label = match ((string) $cred->kind) {
-                            'driver_license' => 'Driver license',
-                            'operator_certification' => 'Operator certification',
-                            default => ucfirst(str_replace('_', ' ', (string) $cred->kind)),
-                        };
-                    }
-
-                    return [
-                        'kind' => (string) $cred->kind,
-                        'label' => $label,
-                        'validity_status' => $cred->validityStatus($now),
-                        'expires_at' => $cred->expires_at?->toDateString(),
-                        'verified' => $cred->verified_at !== null,
-                    ];
-                })
-                ->values()
-                ->all();
 
             return [
-                'id' => (int) $user->getKey(),
+                'id' => $id,
                 'name' => $user->name,
                 'is_active' => (bool) $user->is_active,
                 'suspended_at' => $user->suspended_at?->toIso8601String(),
                 'role' => $user->operationalRole()?->value,
                 'role_label' => $user->operationalRole()?->label(),
                 'availability_status' => $profile?->availability_status,
+                'availability' => OperatorDayState::availability($eligibility->recordedAvailability($user), $jobsNow[$id] ?? null),
+                'on_job_now' => $jobsNow[$id] ?? null,
                 'has_credentials' => $credentials->isNotEmpty(),
-                'credential_summaries' => $credentialSummaries,
-                'hos_summary' => $hosSummary,
-                'readiness' => $eligibility->standing($user),
+                'credential_summaries' => self::credentialSummaries($credentials, $at),
+                'hos_summary' => $hosSummariesByUser[$id] ?? null,
+                'readiness' => $readiness[$id],
             ];
-        })->values()->all();
+        })->all());
+    }
+
+    /**
+     * Non-PII qualification summaries only: never expose credential_number,
+     * issuing_authority, notes, attachments, email, phone, or employee_number.
+     *
+     * @param  Collection<int, PersonnelCredential>  $credentials
+     * @return list<array<string, mixed>>
+     */
+    private static function credentialSummaries(Collection $credentials, CarbonInterface $at): array
+    {
+        return array_values($credentials
+            ->filter(static fn (PersonnelCredential $credential): bool => ! in_array($credential->validityStatus($at), ['superseded', 'revoked'], true))
+            ->map(static function (PersonnelCredential $credential) use ($at): array {
+                $summary = CredentialSummary::of($credential, $at);
+
+                return [
+                    'kind' => (string) $credential->kind,
+                    'label' => $summary['name'] ?? $summary['kind_label'],
+                    'validity_status' => $credential->validityStatus($at),
+                    'verified' => $credential->verified_at !== null,
+                    ...$summary,
+                ];
+            })
+            ->all());
     }
 
     /**

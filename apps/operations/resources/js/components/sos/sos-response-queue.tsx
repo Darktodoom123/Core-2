@@ -8,7 +8,7 @@ import {
     ShieldCheck,
     Siren,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Button, StatusBadge } from '@/components/ui';
 import {
     ContextBand,
@@ -22,6 +22,7 @@ import type {
     SosEscalationContactSummary,
     SosIncidentViewModel,
 } from '@/types/workspace';
+import { useSosNow } from './sos-clock';
 import {
     formatSosAge,
     formatSosReference,
@@ -95,13 +96,7 @@ export function SosResponseQueue({
     const [historyViewMode, setHistoryViewMode] =
         useState<SosHistoryViewMode>('list');
 
-    const [now, setNow] = useState(() => Date.now());
-
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 15_000);
-
-        return () => clearInterval(timer);
-    }, []);
+    const now = useSosNow({ serverNow: incidents[0]?.server_now });
 
     const effectiveActiveId =
         selectedActiveId &&
@@ -195,7 +190,10 @@ export function SosResponseQueue({
                                 {
                                     value: 'history',
                                     label: 'History',
-                                    count: history.length,
+                                    // Not known yet is not none.
+                                    count: historyLoading
+                                        ? undefined
+                                        : history.length,
                                 },
                             ]}
                         />

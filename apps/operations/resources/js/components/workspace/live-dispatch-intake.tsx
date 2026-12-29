@@ -34,6 +34,8 @@ export function LiveDispatchIntake({
     onClose,
     onBackToQueue,
     onDirtyChange,
+    waitingCount,
+    onShowWaiting,
 }: {
     clients: ClientViewModel[];
     serviceRequests: ServiceRequestViewModel[];
@@ -47,6 +49,9 @@ export function LiveDispatchIntake({
     onClose?: () => void;
     onBackToQueue?: () => void;
     onDirtyChange?: (isDirty: boolean) => void;
+    /** Core 1 requests waiting in Incoming, named on the booking form. */
+    waitingCount?: number;
+    onShowWaiting?: () => void;
 }) {
     const canCreateManual = capabilities.create_dispatch;
     const canReviewService = capabilities.convert_service_request;
@@ -250,6 +255,8 @@ export function LiveDispatchIntake({
                 <div className="min-w-0">
                     <DirectDispatchView
                         clients={clients}
+                        waitingCount={waitingCount}
+                        onShowWaiting={onShowWaiting}
                         onBack={() => {
                             onDirtyChange?.(false);
 
@@ -271,16 +278,17 @@ export function LiveDispatchIntake({
                         onDirtyChange={onDirtyChange}
                         onExitFocus={(reason) => {
                             window.requestAnimationFrame(() => {
-                                document
-                                    .getElementById(
-                                        reason === 'back' &&
-                                            (onBackToQueue !== undefined ||
-                                                incomingItems.length > 0 ||
-                                                showQueueWhenEmpty)
-                                            ? 'create-direct-dispatch-trigger'
-                                            : 'new-dispatch-trigger',
+                                // The booking form can also be opened from
+                                // the header, which has no trigger below it.
+                                (
+                                    (reason === 'back' &&
+                                        document.getElementById(
+                                            'create-direct-dispatch-trigger',
+                                        )) ||
+                                    document.getElementById(
+                                        'new-dispatch-trigger',
                                     )
-                                    ?.focus();
+                                )?.focus();
                             });
                         }}
                     />

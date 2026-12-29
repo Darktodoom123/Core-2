@@ -368,8 +368,14 @@ describe('dispatch desk derived behavior', () => {
     });
 
     it('does not surface terminal assignments as live conflicts and maps both overlap jobs', () => {
-        const first = job(1);
-        const second = job(2);
+        const first: DispatchJobViewModel = {
+            ...job(1),
+            attention_causes: ['schedule_overlap'],
+        };
+        const second: DispatchJobViewModel = {
+            ...job(2),
+            attention_causes: ['schedule_overlap'],
+        };
         const completed = job(3, 'completed');
         first.personnel_assignments = [
             {
@@ -389,7 +395,6 @@ describe('dispatch desk derived behavior', () => {
             jobs: [first, second, completed],
             assets: [],
             approvals: [],
-            gptRecommendations: [],
         });
 
         expect(
@@ -431,10 +436,11 @@ describe('dispatch desk derived behavior', () => {
             jobs: [first],
             assets: [],
             approvals: [nonJobApproval],
-            gptRecommendations: [],
         });
 
-        expect(approvalConflicts[0]?.jobId).toBeUndefined();
+        expect(
+            approvalConflicts.find((item) => item.type === 'approval'),
+        ).toMatchObject({ jobId: undefined });
     });
 
     it('prioritizes a pending approval over draft preparation work', () => {
@@ -464,7 +470,7 @@ describe('DispatchDesk', () => {
     it('links a server-received field delay to the authorized job detail record', () => {
         window.history.replaceState({}, '', '/?dispatch_view=schedule');
         const delayedJob: DispatchJobViewModel = {
-            ...job(17),
+            ...job(17, 'en_route'),
             latest_delay: {
                 id: 81,
                 context: { value: 'transit', label: 'Driving / Transit' },
@@ -492,7 +498,7 @@ describe('DispatchDesk', () => {
         );
 
         const delayLinks = screen.getAllByRole('link', {
-            name: 'View reported delay for DSP-17: Traffic Congestion, estimated impact 45 minutes',
+            name: 'Delayed: Traffic Congestion, about 45 min expected. Open the delay on DSP-17',
         });
         expect(delayLinks.length).toBeGreaterThan(0);
         delayLinks.forEach((link) => {
@@ -506,7 +512,7 @@ describe('DispatchDesk', () => {
         ).toBeNull();
     });
 
-    it('does not silently replace a selected job outside the result page', () => {
+    it('does not silently replace a selected job outside the result page', async () => {
         window.history.replaceState({}, '', '/?view=dispatch&dispatch_job=999');
         render(
             <DispatchDesk
@@ -519,8 +525,11 @@ describe('DispatchDesk', () => {
                 refreshing={false}
             />,
         );
+        expect(screen.getByText('Opening the dispatch…')).toBeInTheDocument();
         expect(
-            screen.getByText('Selected dispatch is outside these results'),
+            await screen.findByText(
+                'Selected dispatch is outside these results',
+            ),
         ).toBeInTheDocument();
     });
 
@@ -570,7 +579,7 @@ describe('DispatchDesk', () => {
         });
         expect(activate).toHaveAttribute('aria-disabled', 'true');
         expect(panel).toHaveTextContent(
-            'Activate locked until crew + crane are saved',
+            'Activate locked until crew and equipment are saved',
         );
 
         fireEvent.click(
@@ -849,8 +858,15 @@ describe('DispatchDesk', () => {
                 .getAllByRole('columnheader')
                 .map((header) => header.textContent),
         ).toEqual(['Status', 'Dispatch', 'When']);
-        expect(within(list).getAllByText('09:00–11:00')).toHaveLength(2);
-        expect(within(list).getAllByText('Needs crew')).toHaveLength(2);
+        // The When column and, for a phone, the same time under the title.
+        expect(
+            within(list)
+                .getAllByText('09:00–11:00')
+                .filter((cell) => cell.tagName === 'TD'),
+        ).toHaveLength(2);
+        expect(
+            within(list).getAllByText('Needs crew and equipment'),
+        ).toHaveLength(2);
         expect(within(list).getAllByText(/^draft$/i)).toHaveLength(1);
 
         fireEvent.click(screen.getByRole('button', { name: /DSP-8/ }));
@@ -860,7 +876,9 @@ describe('DispatchDesk', () => {
         const checks = within(panel).getByRole('region', {
             name: 'Ready to activate?',
         });
-        expect(within(checks).getAllByRole('listitem')).toHaveLength(2);
+        // Crew, equipment, and that the server has not checked this row yet.
+        expect(within(checks).getAllByRole('listitem')).toHaveLength(3);
+        expect(within(checks).getByText('Not checked yet')).toBeInTheDocument();
         expect(within(checks).getByText('Crew')).toBeInTheDocument();
         expect(within(checks).getByText('Equipment')).toBeInTheDocument();
         expect(
@@ -892,7 +910,68 @@ describe('DispatchDesk', () => {
         expect(window.location.search).not.toContain('dispatch_job');
     });
 
-    it('explains filtered-out results and clears the filters', () => {
+    it.each(['List', 'Day', 'Week', 'Month'])(
+        'closes an open job card on a phone when %s is chosen',
+        (display) => {
+            window.history.replaceState({}, '', '/?dispatch_job=7');
+            vi.stubGlobal(
+                'matchMedia',
+                vi.fn(() => ({
+                    matches: false,
+                    addEventListener: vi.fn(),
+                    removeEventListener: vi.fn(),
+                })),
+            );
+            render(
+                <DispatchDesk
+                    jobs={[job(7)]}
+                    clients={[]}
+                    serviceRequests={[]}
+                    rentalHandoffs={[]}
+                    capabilities={capabilities()}
+                    canCreate={false}
+                    refreshing={false}
+                />,
+            );
+
+            const switcher = screen.getByRole('group', {
+                name: 'Schedule display',
+            });
+            fireEvent.click(
+                within(switcher).getByRole('button', { name: display }),
+            );
+
+            expect(
+                screen.queryByRole('button', { name: 'Back to results' }),
+            ).not.toBeInTheDocument();
+            expect(window.location.search).not.toContain('dispatch_job');
+            expect(
+                within(switcher).getByRole('button', { name: display }),
+            ).toHaveAttribute('aria-pressed', 'true');
+            vi.unstubAllGlobals();
+        },
+    );
+
+    it('keeps the docked card on a wide screen when the display changes', () => {
+        window.history.replaceState({}, '', '/?dispatch_job=7');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Week' }));
+
+        expect(window.location.search).toContain('dispatch_job=7');
+    });
+
+    it('explains filtered-out results and clears the filters', async () => {
         window.history.replaceState(
             {},
             '',
@@ -911,8 +990,12 @@ describe('DispatchDesk', () => {
             />,
         );
 
+        // Nothing is said about matches before the search has an answer.
         expect(
-            screen.getByText('No dispatches match these filters'),
+            screen.queryByText('No dispatches match these filters'),
+        ).not.toBeInTheDocument();
+        expect(
+            await screen.findByText('No dispatches match these filters'),
         ).toBeInTheDocument();
         expect(screen.queryByText(/Nothing scheduled/)).not.toBeInTheDocument();
         fireEvent.click(
@@ -927,7 +1010,7 @@ describe('DispatchDesk', () => {
         ).toBeInTheDocument();
     });
 
-    it('offers incoming work and today when the selected day is empty', () => {
+    it('offers incoming work and today when the selected day is empty', async () => {
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
         const key = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
@@ -951,7 +1034,7 @@ describe('DispatchDesk', () => {
 
         const list = screen.getByRole('region', { name: 'Dispatch list' });
         expect(
-            within(list).getByText(/^Nothing scheduled for Tomorrow, /),
+            await within(list).findByText(/^Nothing scheduled for Tomorrow, /),
         ).toBeInTheDocument();
         fireEvent.click(
             within(list).getByRole('button', { name: 'Go to today' }),
@@ -963,9 +1046,9 @@ describe('DispatchDesk', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
         fireEvent.click(
-            within(
+            await within(
                 screen.getByRole('region', { name: 'Dispatch list' }),
-            ).getByRole('button', { name: 'Review incoming work (2)' }),
+            ).findByRole('button', { name: 'Review incoming work (2)' }),
         );
         expect(window.location.search).toContain('dispatch_view=incoming');
     });
@@ -1138,7 +1221,7 @@ describe('DispatchDesk', () => {
         expect(rows[5]).not.toHaveTextContent('Ready');
     });
 
-    it('wires In progress Delayed only to dispatch_delayed=1 and shows All history on History tab', () => {
+    it('wires In progress Late or delayed to dispatch_delayed=1 and shows All history on History tab', () => {
         window.history.replaceState(
             {},
             '',
@@ -1162,7 +1245,9 @@ describe('DispatchDesk', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /Delayed only/i }));
+        fireEvent.click(
+            screen.getByRole('button', { name: /Late or delayed/i }),
+        );
         expect(window.location.search).toContain('dispatch_delayed=1');
         expect(window.location.search).not.toContain('dispatch_attention=1');
 

@@ -44,6 +44,15 @@ export type CanonicalStatusValue =
     | ApprovalStatusValue
     | ReportExportStatusValue;
 
+export interface DispatchNeedsActionBadge {
+    total: number;
+    incoming: number;
+    declined: number;
+    delayed: number;
+    ready_to_send?: number;
+    plan_missing?: number;
+}
+
 export interface StatusViewModel<TValue extends string> {
     value: TValue;
     label: string;
@@ -329,6 +338,8 @@ export interface WorkspacePageProps {
     dispatch_desk_counts?: {
         in_progress: number;
         needs_attention: number;
+        /** Every date: drafts and scheduled work without crew or equipment. */
+        needs_assignment?: number;
     };
     assets?: AssetViewModel[];
     assets_total?: number;
@@ -368,6 +379,8 @@ export interface WorkspacePageProps {
     badges?: {
         jobs: number;
         pending_approvals: number;
+        /** Work waiting on the Dispatch page; `total` counts each job once. */
+        dispatch_needs_action?: DispatchNeedsActionBadge;
         unread_notifications: number;
         blocking_assets: number;
         blocking_assets_by_scope?: Record<string, number>;

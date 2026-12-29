@@ -18,6 +18,7 @@ export function useDispatchDetailPage({
     navigation = [],
     badges,
     timeline = [],
+    assignment_activity = [],
 }: DispatchDetailPageProps) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
@@ -38,6 +39,7 @@ export function useDispatchDetailPage({
         navigation,
         badges,
         timeline,
+        assignment_activity,
     };
     const dispatchDetailPageState = useDispatchDetailPageState(props);
     const dispatchDetailPageActions = useDispatchDetailPageActions({

@@ -8,6 +8,7 @@ use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Support\DispatchAssignmentActivity;
 use App\Modules\Rental\Models\RentalHandoverEvidence;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Audit\Models\AuditEvent;
@@ -23,6 +24,8 @@ use Illuminate\Support\Facades\Gate;
 
 final class DispatchExecutionViewModel
 {
+    private const int ACTIVITY_LIMIT = 50;
+
     /** @var list<DispatchStatus> */
     private const ACTIVE_STATUSES = [
         DispatchStatus::Dispatched,
@@ -79,7 +82,7 @@ final class DispatchExecutionViewModel
             'delays' => $delays,
             'handoff_evidence' => $rentalData['handoff_evidence'],
             'rental_control' => $rentalData['rental_control'],
-            'activity' => self::activity($milestones, $record, $location, $delays),
+            'activity' => self::activity($milestones, $record, $location, $delays, app(DispatchAssignmentActivity::class)->for($job, $user)),
         ];
     }
 
@@ -278,12 +281,13 @@ final class DispatchExecutionViewModel
      * @param  array<string, mixed>|null  $record
      * @param  array<string, mixed>|null  $location
      * @param  list<array<string, mixed>>  $delays
+     * @param  list<array<string, mixed>>  $assignments
      * @return list<array<string, mixed>>
      */
-    private static function activity(array $milestones, ?array $record, ?array $location, array $delays = []): array
+    private static function activity(array $milestones, ?array $record, ?array $location, array $delays, array $assignments): array
     {
         /** @var list<array<string, mixed>> $activity */
-        $activity = [];
+        $activity = $assignments;
 
         foreach ($milestones as $milestone) {
             $activity[] = [
@@ -327,7 +331,7 @@ final class DispatchExecutionViewModel
 
         return array_values(collect($activity)
             ->sortByDesc(static fn (array $item): string => (string) ($item['recorded_at'] ?? ''))
-            ->take(20)
+            ->take(self::ACTIVITY_LIMIT)
             ->values()
             ->all());
     }

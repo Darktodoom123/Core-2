@@ -4,12 +4,8 @@ import type {
     WorkspaceSection,
 } from '@/types/workspace';
 import type { HandledTodayTarget } from './today-model.helpers';
-export {
-    dayHint,
-    assetScope,
-    requirementsSentence,
-    nextFreeCranes,
-} from './today-model.helpers';
+export { dayHint, assetScope } from './today-model.helpers';
+export { nextFreeCranes } from './today-model.cranes';
 export type {
     DoNowTone,
     DoNowIcon,

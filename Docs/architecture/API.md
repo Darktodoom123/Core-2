@@ -102,7 +102,10 @@ The operations routes implement the **5 core operational modules** and **2 inbou
 | --- | --- | --- | --- |
 | GET | `/operations/dispatch-jobs` | Dispatch view policy | Scoped, 25/page |
 | POST | `/operations/dispatch-jobs` | `dispatch.create` | Reference/schedule plus direct details or `service_request_id`; linked fields are derived from the request |
-| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data |
+| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data. Optional `personnel` (one user ID) and `assignment_type` return `personnel_prefill` `{person, notice}` with `assignments.view_all`; nothing is assigned |
+| GET | `/operations/dispatch-resources/operators` | `assignments.view_all` | Operator roster, 25/page: `search` (≤80), `state` (`all`, `ready`, `check`, `unavailable`, `blocked`), `date` (`Y-m-d`, Manila), `page`; returns `{data, meta, counts}`; invalid values are `422` |
+| GET | `/operations/dispatch-resources/operators/{user}/open-jobs` | `assignments.create` + `assignments.view_all` | Jobs short of crew for one Operator, at most 20: `{data, total}`; `404` when the user is not an Operator |
+| GET | `/operations/hos-shifts` | Any of `dispatch.view_all`, `fleet.view_all`, `equipment.view_all`, `assignments.create` | Duty log; `operator_id`, `flag`, `search`, `days` or `from`/`to`; `meta.operator` is `{id, name}` for the filtered Operator, else `null`; a list or non-number `operator_id`/`days` is `422` |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/site-coordinates` | `dispatch.update` | `site_latitude`, `site_longitude`; updates job site geocoordinates |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/crane-slots` | `dispatch.update` | `planned_crane_slots` JSON array for crane pad positioning |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/assets/{assetAssignment}/site-coordinates` | `dispatch.update` | Asset-specific `site_latitude`, `site_longitude` positioning |

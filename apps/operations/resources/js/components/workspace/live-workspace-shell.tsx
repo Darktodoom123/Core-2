@@ -1,24 +1,27 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Menu, RefreshCw } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ActiveSosContext } from '@/components/sos/active-sos';
 import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
-import { Button } from '@/components/ui';
 import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
+import { dispatchNeedParts } from '@/components/workspace/dispatch-needs';
 import { HelpDrawer } from '@/components/workspace/help-drawer';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
+import { WorkspaceHeaderAction } from '@/components/workspace/workspace-header-action';
+import type { WorkspacePrimaryAction } from '@/components/workspace/workspace-header-action';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
+import { followSkipLink } from '@/lib/skip-link';
 import { cn } from '@/lib/utils';
 import { activeNavigationItem, navKey } from '@/lib/workspace-navigation';
 import type {
     NotificationViewModel,
     SosIncidentViewModel,
     WorkspaceNavigationItem,
+    WorkspacePageProps,
     WorkspaceSection,
 } from '@/types/workspace';
 
@@ -34,16 +37,6 @@ const SECTION_TITLES: Partial<Record<WorkspaceSection, string>> = {
     approvals: 'Approvals',
     reports: 'Reports',
 };
-
-export interface WorkspacePrimaryAction {
-    id?: string;
-    label: string;
-    icon?: LucideIcon;
-    variant?: 'primary' | 'secondary';
-    ariaExpanded?: boolean;
-    ariaControls?: string;
-    onClick: () => void;
-}
 
 /** "13:50" in local time, for the header's data freshness. */
 function freshnessTime(value: string | null | undefined): string | null {
@@ -172,12 +165,35 @@ export function LiveWorkspaceShell({
         section,
         urlSearch(page.url ?? ''),
     );
+    const canCreateDispatch =
+        Boolean(page.props.auth?.permissions?.includes('dispatch.create')) &&
+        navigation.some((item) => item.id === 'dispatch');
+    /** The booking form, from any screen (Ctrl+K). */
+    const openNewDispatch = () => {
+        setCommandPaletteOpen(false);
+        const event = new CustomEvent('core2:dispatch-create-direct', {
+            cancelable: true,
+        });
+
+        // An open desk switches to the form itself and keeps its state.
+        if (section === 'dispatch' && !window.dispatchEvent(event)) {
+            return;
+        }
+
+        router.visit(
+            '/?view=dispatch&dispatch_view=incoming&dispatch_intake=1&dispatch_intake_mode=manual',
+        );
+    };
     const title =
         titleOverride ??
         activeItem?.label ??
         (section ? SECTION_TITLES[section] : undefined) ??
         'Workspace';
     const updated = freshnessTime(updatedAt);
+
+    const dispatchNeeds = (
+        page.props.badges as WorkspacePageProps['badges'] | undefined
+    )?.dispatch_needs_action;
 
     const badges = useMemo(() => {
         const result: Record<string, NavigationBadge | undefined> = {};
@@ -195,7 +211,11 @@ export function LiveWorkspaceShell({
             } else if (key === 'dispatch') {
                 result[key] = {
                     count: pendingApprovalCount,
-                    label: 'approvals waiting',
+                    label:
+                        pendingApprovalCount === 1 ? 'needs you' : 'need you',
+                    detail:
+                        dispatchNeedParts(dispatchNeeds).join(', ') ||
+                        undefined,
                     tone: 'neutral',
                 };
             } else if (item.id === 'assets') {
@@ -218,6 +238,7 @@ export function LiveWorkspaceShell({
         navigation,
         pendingFuelCount,
         pendingApprovalCount,
+        dispatchNeeds,
         blockingAssetCount,
         blockingAssetsByScope,
     ]);
@@ -275,10 +296,6 @@ export function LiveWorkspaceShell({
         closeMobileNavigation,
     );
 
-    const PrimaryIcon = primaryAction?.icon;
-    const primaryActionVariant =
-        primaryAction?.variant ?? (detailOpen ? 'secondary' : 'primary');
-
     const stripHeight = sosStripHeight(sosIncidents);
     const shellStyle = {
         '--sos-strip-h': stripHeight,
@@ -326,6 +343,7 @@ export function LiveWorkspaceShell({
                     {sosIncidents.length > 0 && (
                         <a
                             href="#sos-alert-strip"
+                            onClick={followSkipLink}
                             className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                         >
                             Go to active SOS
@@ -334,6 +352,7 @@ export function LiveWorkspaceShell({
 
                     <a
                         href="#workspace-content"
+                        onClick={followSkipLink}
                         className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                     >
                         Skip to workspace
@@ -381,7 +400,7 @@ export function LiveWorkspaceShell({
                     >
                         <header
                             data-open-canvas-header="true"
-                            className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
+                            className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-(--z-header) flex min-h-16 flex-wrap items-center gap-2 border-b border-line/80 bg-canvas px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:flex-nowrap min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
                         >
                             <button
                                 type="button"
@@ -405,7 +424,14 @@ export function LiveWorkspaceShell({
                                     <span aria-hidden="true">←</span>
                                 </Link>
                             )}
-                            <div className="relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0">
+                            {/* On a phone the subtitle takes its own full row under
+                                the title and the buttons, so it is never cut. */}
+                            <div
+                                className={cn(
+                                    'relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0',
+                                    !breadcrumb && 'max-[839px]:contents',
+                                )}
+                            >
                                 {breadcrumb &&
                                     (typeof breadcrumb === 'string' ? (
                                         <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
@@ -499,12 +525,17 @@ export function LiveWorkspaceShell({
                                             </ol>
                                         </nav>
                                     ))}
-                                <div className="flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
-                                    <h1 className="text-xl leading-tight font-bold text-ink sm:text-[28px] sm:leading-[34px]">
+                                <div
+                                    className={cn(
+                                        'flex flex-wrap items-baseline gap-x-[26px] gap-y-1',
+                                        !breadcrumb && 'max-[839px]:contents',
+                                    )}
+                                >
+                                    <h1 className="min-w-0 text-xl leading-tight font-bold text-ink max-[839px]:flex-1 sm:text-[28px] sm:leading-[34px]">
                                         {title}
                                     </h1>
                                     {subtitle && (
-                                        <p className="truncate text-sm text-ink-soft">
+                                        <p className="text-sm text-ink-soft max-[839px]:order-last max-[839px]:basis-full max-[839px]:pb-2">
                                             {subtitle}
                                         </p>
                                     )}
@@ -513,10 +544,12 @@ export function LiveWorkspaceShell({
                                 {(stale || refreshing) && updated !== null && (
                                     <p
                                         className={cn(
-                                            'mt-0.5 flex items-center gap-1 truncate text-xs',
+                                            // Out of the page flow, so nothing moves
+                                            // when a refresh starts or ends.
+                                            'flex items-center gap-1 text-xs whitespace-nowrap min-[840px]:absolute min-[840px]:top-full min-[840px]:left-0',
                                             stale
-                                                ? 'font-medium text-warning-strong'
-                                                : 'text-ink-soft',
+                                                ? 'font-medium text-warning-strong max-[839px]:order-last max-[839px]:basis-full'
+                                                : 'text-ink-soft max-[839px]:sr-only',
                                         )}
                                     >
                                         <time dateTime={updatedAt ?? undefined}>
@@ -555,32 +588,14 @@ export function LiveWorkspaceShell({
                                 )}
                             </div>
 
-                            <div className="ml-auto flex shrink-0 items-center gap-3">
+                            <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
                                 {headerExtras}
                                 {primaryAction && (
-                                    <Button
-                                        id={primaryAction.id}
-                                        variant={primaryActionVariant}
-                                        size="lg"
-                                        onClick={primaryAction.onClick}
-                                        aria-expanded={
-                                            primaryAction.ariaExpanded
-                                        }
-                                        aria-controls={
-                                            primaryAction.ariaControls
-                                        }
-                                        className="gap-2 px-4"
-                                    >
-                                        {PrimaryIcon && (
-                                            <PrimaryIcon
-                                                className="h-4 w-4"
-                                                aria-hidden="true"
-                                            />
-                                        )}
-                                        <span className="sr-only sm:not-sr-only">
-                                            {primaryAction.label}
-                                        </span>
-                                    </Button>
+                                    <WorkspaceHeaderAction
+                                        action={primaryAction}
+                                        isQuiet={detailOpen}
+                                        isBesideBackLink={Boolean(back)}
+                                    />
                                 )}
                                 <div className="flex items-center gap-2">
                                     <button
@@ -638,6 +653,9 @@ export function LiveWorkspaceShell({
                         onClose={() => setCommandPaletteOpen(false)}
                         navigation={navigation}
                         canViewTracking={allowTracking}
+                        onNewDispatch={
+                            canCreateDispatch ? openNewDispatch : undefined
+                        }
                         onNavigate={(item) => {
                             setCommandPaletteOpen(false);
                             onNavigate(item);

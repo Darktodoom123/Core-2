@@ -1,11 +1,13 @@
 import {
+    AlertTriangle,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
     Info,
     ShieldCheck,
 } from 'lucide-react';
-import React from 'react';
+import React, { useContext } from 'react';
+import { ActiveSosContext, ActiveSosMark } from '@/components/sos/active-sos';
 import { Button, Skeleton } from '@/components/ui';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -14,14 +16,16 @@ import type {
     CandidatePageViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-import {
-    credentialSummary,
-    EligibilityBadge,
-    ResourceIcon,
-} from './dispatch-detail-helpers';
+import { CandidateDay } from './candidate-day';
+import { CandidateStateChip } from './candidate-list';
+import { hourLimitLabel, pickedDangers } from './crew-caution';
+import { DeclinedThisJobNote, declineSentence } from './declined-crew';
+import { credentialSummary, ResourceIcon } from './dispatch-detail-helpers';
 import {
     candidateLabel,
     getInitials,
+    isCredentialExpiringSoon,
+    personnelHasCaution,
     titleCase,
 } from './resource-picker.helpers';
 import type { Candidate, ReassignmentTarget } from './resource-picker.helpers';
@@ -120,7 +124,8 @@ function CandidateRowShell({
     return (
         <li
             className={cn(
-                'p-3 transition-colors sm:p-3.5',
+                // Holds the row's hidden text and radio, so focusing them never scrolls the dialog.
+                'relative p-3 transition-colors sm:p-3.5',
                 selected &&
                     'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]',
                 !eligible && 'bg-danger-soft/20',
@@ -196,17 +201,72 @@ function ChoiceControl({
     );
 }
 
+/** The same states, in the same words, as the assign list. */
 function CandidateStatus({
-    eligible,
+    candidate,
     assigned,
 }: {
-    eligible: boolean;
+    candidate: Candidate;
     assigned: boolean;
 }) {
-    return assigned ? (
-        <span className="text-xs font-semibold text-ink-soft">Assigned</span>
-    ) : (
-        <EligibilityBadge eligible={eligible} />
+    if (assigned) {
+        return (
+            <span className="text-xs font-semibold text-ink-soft">
+                Assigned
+            </span>
+        );
+    }
+
+    if ('code' in candidate) {
+        const notReady = (candidate.activation_constraints?.length ?? 0) > 0;
+
+        return (
+            <CandidateStateChip
+                eligible={candidate.eligible}
+                warning={notReady}
+                warningNote="Can't be dispatched yet"
+            />
+        );
+    }
+
+    const caution = personnelHasCaution(candidate);
+
+    return (
+        <CandidateStateChip
+            eligible={candidate.eligible}
+            warning={caution}
+            warningNote={caution ? 'Caution' : undefined}
+            hourLimit={hourLimitLabel(candidate)}
+        />
+    );
+}
+
+/** The server's cautions about someone who can still be chosen. */
+function CandidateWarnings({
+    candidate,
+}: {
+    candidate: PersonnelCandidateViewModel;
+}) {
+    if (!candidate.eligible || !candidate.warnings?.length) {
+        return null;
+    }
+
+    return (
+        <ul className="mt-1 space-y-0.5">
+            {candidate.warnings.map(({ code, severity, message }) => (
+                <li
+                    key={code}
+                    className={cn(
+                        'text-xs leading-5 font-medium break-words',
+                        severity === 'danger'
+                            ? 'text-danger-strong'
+                            : 'text-warning-strong',
+                    )}
+                >
+                    {message}
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -232,6 +292,7 @@ export function PersonnelPickerRow({
     const chosen = replacement ? replacementSelected : selected;
     const alreadyAssigned = assigned || candidate.already_assigned;
     const disabled = !selectable || alreadyAssigned || !candidate.eligible;
+    const cautions = pickedDangers([candidate], useContext(ActiveSosContext));
 
     return (
         <CandidateRowShell
@@ -265,17 +326,30 @@ export function PersonnelPickerRow({
                                 {candidate.name}
                             </p>
                             <p className="mt-0.5 text-xs break-words text-ink-soft">
-                                {candidate.assignment_label} ·{' '}
-                                {candidate.availability.label}
+                                {candidate.assignment_label}
+                                {!candidate.on_job_now &&
+                                    ` · ${candidate.availability.label}`}
                             </p>
                         </div>
-                        <div className="shrink-0 pt-0.5">
+                        <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                            <ActiveSosMark workerId={candidate.id} />
                             <CandidateStatus
-                                eligible={candidate.eligible}
+                                candidate={candidate}
                                 assigned={alreadyAssigned}
                             />
                         </div>
                     </div>
+                    <CandidateWarnings candidate={candidate} />
+                    {candidate.eligible &&
+                        isCredentialExpiringSoon(candidate) && (
+                            <p className="mt-1 text-xs leading-5 font-medium break-words text-warning-strong">
+                                {credentialSummary(candidate)} · Expiring soon
+                            </p>
+                        )}
+                    <CandidateDay candidate={candidate} />
+                    <DeclinedThisJobNote
+                        declined={candidate.declined_this_job}
+                    />
                     {candidate.reasons[0] && (
                         <p className="mt-1 text-xs leading-5 font-medium break-words text-danger">
                             {candidate.reasons[0]}
@@ -284,6 +358,18 @@ export function PersonnelPickerRow({
                     <CandidateDetails>
                         <p>Account: {candidate.account_status.label}</p>
                         <p>{credentialSummary(candidate)}</p>
+                        {cautions.map((line) => (
+                            <p
+                                key={line}
+                                className="flex items-start gap-1.5 font-medium text-danger-strong"
+                            >
+                                <AlertTriangle
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                {line}
+                            </p>
+                        ))}
                         {candidate.reasons.length > 0 ? (
                             <ul className="space-y-1 text-danger">
                                 {candidate.reasons.map((reason) => (
@@ -291,7 +377,14 @@ export function PersonnelPickerRow({
                                 ))}
                             </ul>
                         ) : candidate.schedule_conflicts.length === 0 ? (
-                            <p className="flex items-start gap-1.5 font-medium text-success-strong">
+                            <p
+                                className={cn(
+                                    'flex items-start gap-1.5 font-medium',
+                                    // Green would read as all clear beside a caution.
+                                    cautions.length === 0 &&
+                                        'text-success-strong',
+                                )}
+                            >
                                 <ShieldCheck
                                     className="mt-0.5 h-3.5 w-3.5 shrink-0"
                                     aria-hidden="true"
@@ -332,6 +425,7 @@ export function AssetPickerRow({
     const chosen = replacement ? replacementSelected : selected;
     const alreadyAssigned = assigned || candidate.already_assigned;
     const disabled = !selectable || alreadyAssigned || !candidate.eligible;
+    const constraints = candidate.activation_constraints ?? [];
     const blockingReason =
         candidate.reasons[0] ??
         (candidate.blocking_maintenance_count > 0
@@ -365,8 +459,10 @@ export function AssetPickerRow({
                                 {candidate.code} · {candidate.name}
                             </p>
                             <p className="mt-0.5 text-xs break-words text-ink-soft">
-                                {candidate.assignment_label} ·{' '}
-                                {candidate.readiness.label}
+                                {candidate.assignment_label}
+                                {/* "Available" beside "can't go out yet" contradicts itself. */}
+                                {constraints.length === 0 &&
+                                    ` · ${candidate.readiness.label}`}
                             </p>
                             {(candidate.subtype || candidate.capacity) && (
                                 <p className="mt-0.5 text-xs break-words text-ink-soft">
@@ -380,13 +476,22 @@ export function AssetPickerRow({
                                 </p>
                             )}
                         </div>
-                        <div className="shrink-0 pt-0.5">
+                        <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                            <ActiveSosMark assetId={candidate.id} />
                             <CandidateStatus
-                                eligible={candidate.eligible}
+                                candidate={candidate}
                                 assigned={alreadyAssigned}
                             />
                         </div>
                     </div>
+                    {constraints.map((constraint) => (
+                        <p
+                            key={constraint}
+                            className="mt-1 text-xs leading-5 font-medium break-words text-warning-strong"
+                        >
+                            Before activation: {constraint}
+                        </p>
+                    ))}
                     {blockingReason && (
                         <p className="mt-1 text-xs leading-5 font-medium break-words text-danger">
                             {blockingReason}
@@ -475,11 +580,14 @@ function ScheduleConflicts({
 }
 
 export function ReviewAside({
+    notice,
     target,
     replacementCandidate,
     reason,
     onReasonChange,
 }: {
+    /** What the crew is told, and when. */
+    notice: string;
     target?: ReassignmentTarget;
     replacementCandidate: Candidate | null;
     reason: string;
@@ -487,6 +595,7 @@ export function ReviewAside({
 }) {
     const content = (
         <ReplacementReview
+            notice={notice}
             target={target}
             candidate={replacementCandidate}
             reason={reason}
@@ -517,11 +626,13 @@ export function ReviewAside({
 }
 
 function ReplacementReview({
+    notice,
     target,
     candidate,
     reason,
     onReasonChange,
 }: {
+    notice: string;
     target?: ReassignmentTarget;
     candidate: Candidate | null;
     reason: string;
@@ -530,8 +641,10 @@ function ReplacementReview({
     return (
         <div className="mt-4 space-y-4">
             <div>
-                <p className="text-[11px] font-semibold tracking-[0.12em] text-ink-soft uppercase">
-                    Current assignment
+                <p className="text-xs font-semibold text-ink-soft">
+                    {target?.declined
+                        ? 'Declined this job'
+                        : 'Current assignment'}
                 </p>
                 <p className="mt-1 text-sm font-semibold break-words text-ink">
                     {target?.name ?? 'Current resource'}
@@ -539,13 +652,21 @@ function ReplacementReview({
                 <p className="mt-0.5 text-xs text-ink-soft">
                     {titleCase(humanize(target?.type ?? 'resource'))}
                 </p>
+                {target?.declined && (
+                    <p className="mt-1 text-xs leading-5 break-words text-warning-strong">
+                        {declineSentence({
+                            name: target.name,
+                            ...target.declined,
+                        })}
+                    </p>
+                )}
             </div>
             <div className="flex items-center gap-2 border-t border-line pt-3 text-xs font-medium text-ink-soft">
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />
                 <span>will be replaced by</span>
             </div>
             <div className="border-t border-line pt-3">
-                <p className="text-[11px] font-semibold tracking-[0.12em] text-ink-soft uppercase">
+                <p className="text-xs font-semibold text-ink-soft">
                     Chosen replacement
                 </p>
                 {candidate ? (
@@ -557,8 +678,14 @@ function ReplacementReview({
                             <span className="text-xs text-ink-soft">
                                 {candidate.assignment_label}
                             </span>
-                            <EligibilityBadge eligible={candidate.eligible} />
+                            <CandidateStatus
+                                candidate={candidate}
+                                assigned={false}
+                            />
                         </div>
+                        {'warnings' in candidate && (
+                            <CandidateWarnings candidate={candidate} />
+                        )}
                     </div>
                 ) : (
                     <p className="mt-1 text-xs text-ink-soft">
@@ -592,14 +719,12 @@ function ReplacementReview({
                     className="mt-0.5 h-4 w-4 shrink-0 text-info"
                     aria-hidden="true"
                 />
-                <span>
-                    Crew will be notified of the change immediately on the field
-                    app (no extra approval step).
-                </span>
+                <span>{notice}</span>
             </div>
             <p className="border-t border-line pt-3 text-xs leading-5 text-ink-soft">
-                The current assignment stays in place until you confirm the
-                replacement.
+                {target?.declined
+                    ? 'Their assignment is already closed. The replacement is added when you confirm.'
+                    : 'The current assignment stays in place until you confirm the replacement.'}
             </p>
         </div>
     );

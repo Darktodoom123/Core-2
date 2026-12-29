@@ -1,10 +1,14 @@
 import { Link } from '@inertiajs/react';
 import { Check, TriangleAlert, Truck } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
-import { formatWorkWindow } from '@/lib/formatters';
-import type { DispatchDetailPageProps } from '@/types/workspace';
+import { formatWorkWindow, humanize } from '@/lib/formatters';
+import type {
+    DispatchCrewCaution,
+    DispatchDetailPageProps,
+} from '@/types/workspace';
+import { CrewCautions, dangerCautions } from './crew-caution';
 
 type Job = DispatchDetailPageProps['job'];
 
@@ -12,28 +16,37 @@ type Job = DispatchDetailPageProps['job'];
 export function ActivateConfirmDialog({
     open,
     job,
+    cautions = [],
     processing,
     onClose,
     onConfirm,
 }: {
     open: boolean;
     job: Job;
+    /** What to know about the saved crew first; none of it blocks. */
+    cautions?: DispatchCrewCaution[];
     processing: boolean;
     onClose: () => void;
     onConfirm: () => void;
 }) {
-    const crew = job.personnel_assignments
-        .map((person) => `${person.name} (Operator)`)
-        .join(', ');
-    const equipment = job.asset_assignments
-        .map((asset) => `${asset.code} (${asset.name})`)
-        .join(', ');
-    const window = [
-        formatWorkWindow(job.scheduled_start, job.scheduled_end),
-        job.site,
-    ]
-        .filter(Boolean)
-        .join(' · ');
+    const confirmLabel =
+        dangerCautions(cautions).length > 0 ? 'Activate anyway' : 'Activate';
+    const facts = [
+        ['Time', formatWorkWindow(job.scheduled_start, job.scheduled_end)],
+        ['Site', job.site],
+        [
+            'Crew',
+            job.personnel_assignments
+                .map(({ name, type }) => `${name} (${humanize(type)})`)
+                .join(', ') || 'None assigned',
+        ],
+        [
+            'Equipment',
+            job.asset_assignments
+                .map(({ code, name }) => (name ? `${code} (${name})` : code))
+                .join(', ') || 'None assigned',
+        ],
+    ] as const;
 
     return (
         <Modal
@@ -65,22 +78,26 @@ export function ActivateConfirmDialog({
                         onClick={onConfirm}
                     >
                         <Check className="h-4 w-4" aria-hidden="true" />
-                        {processing ? 'Activating…' : 'Activate'}
+                        {processing ? 'Activating…' : confirmLabel}
                     </Button>
                 </>
             }
         >
-            <h3 className="text-xs font-bold text-muted">
-                Dispatch summary · Rechecked on server
-            </h3>
-            <ul className="mt-[7px] space-y-[7px] text-sm text-ink">
-                <li>→ Crew: {crew || 'None assigned'}</li>
-                <li>→ Equipment: {equipment || 'None assigned'}</li>
-                <li>→ Window: {window}</li>
-                <li>
-                    → Crew will be notified on the field app and can accept.
-                </li>
-            </ul>
+            <CrewCautions cautions={cautions} className="mb-4" />
+            <p className="text-sm text-ink">
+                This goes to the crew&apos;s field app, where they can accept
+                it. Every check runs again first.
+            </p>
+            <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+                {facts.map(([label, value]) => (
+                    <Fragment key={label}>
+                        <dt className="text-ink-soft">{label}</dt>
+                        <dd className="font-medium break-words text-ink">
+                            {value}
+                        </dd>
+                    </Fragment>
+                ))}
+            </dl>
         </Modal>
     );
 }

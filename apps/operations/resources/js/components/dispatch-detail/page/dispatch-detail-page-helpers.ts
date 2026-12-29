@@ -4,10 +4,12 @@ export const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
 
 export const ASSIGN_HASHES = [
     '#assignment-summary',
+    '#replace-crew',
     '#crew-candidates',
     '#equipment-candidates',
     '#dispatch-context',
     '#dispatch-details',
+    '#resource-plan',
 ];
 
 export function extractHash(url: string): string {
@@ -20,19 +22,17 @@ export function extractHash(url: string): string {
     return typeof window !== 'undefined' ? window.location.hash : '';
 }
 
-/** Shown on the v3 M14 overview when nothing better is known about the lock. */
-export const ACTIVATE_LOCK_REASON =
-    'Activate is locked until crew and crane are saved';
-
 const TIMELINE_DAY = new Intl.DateTimeFormat('en-GB', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
+    timeZone: 'Asia/Manila',
 });
 const TIMELINE_TIME = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
+    timeZone: 'Asia/Manila',
 });
 
 export function timelineWhen(value: string | null): string {

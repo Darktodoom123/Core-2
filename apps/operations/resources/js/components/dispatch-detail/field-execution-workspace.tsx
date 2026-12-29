@@ -1,26 +1,62 @@
 import { router } from '@inertiajs/react';
-import { AlertTriangle, CalendarDays, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
-import { Button, DataPair, Panel } from '@/components/ui';
-import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { formatDateTime } from '@/lib/formatters';
+import { RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button, Panel } from '@/components/ui';
+import { WeatherSafetyTelemetry } from '@/components/weather/weather-safety-telemetry';
+import { formatWhen } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { ActivityLog } from './activity-log';
 import { CompletionRecordPanel } from './completion-record-panel';
+import { CrewCautions } from './crew-caution';
 import { CurrentAssignments } from './current-assignments';
+import { DeclinedCrewNotice } from './declined-crew';
 import {
-    ExecutionActivity,
-    ExecutionContext,
+    executionNextStep,
+    isRunning,
+    isSilentlyLate,
+} from './execution-next-step';
+import {
     RecordedProgress,
     ReportedDelays,
     SiteEvidence,
 } from './field-execution-workspace.parts';
 import { HandoffEvidencePanel } from './handoff-evidence-panel';
+import { MoreMenu } from './more-menu';
+import type { MoreMenuItem } from './more-menu';
+import { ReassignmentModal } from './reassignment-modal';
 import { RentalCommercialControlBox } from './rental-commercial-control-box';
+
+/** Opens the replacement dialog for an unreplaced decline on a running job. */
+const REPLACE_CREW_HASH = '#replace-crew';
+
+function SectionLink({
+    href,
+    children,
+    className,
+}: {
+    href: string;
+    children: ReactNode;
+    className?: string;
+}) {
+    return (
+        <a
+            href={href}
+            className={cn(
+                'inline-flex min-h-7 items-center rounded px-1.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
+                className,
+            )}
+        >
+            {children}
+        </a>
+    );
+}
 
 export function FieldExecutionWorkspace({
     job,
@@ -31,6 +67,10 @@ export function FieldExecutionWorkspace({
     personnelPage,
     assetPage,
     advicePrefill,
+    cautions,
+    moreItems = [],
+    onSetPin,
+    initialHash = '',
 }: {
     job: DispatchDetailPageProps['job'];
     execution: NonNullable<DispatchDetailPageProps['execution']>;
@@ -40,11 +80,64 @@ export function FieldExecutionWorkspace({
     personnelPage?: CandidatePageViewModel<PersonnelCandidateViewModel>;
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
+    /** About crew who have not accepted yet; sent until each of them does. */
+    cautions?: DispatchDetailPageProps['activation']['warnings'];
+    /** The page's secondary actions, such as "Cancel dispatch…". */
+    moreItems?: MoreMenuItem[];
+    /** Opens the site pin dialog; left out when this user cannot set it. */
+    onSetPin?: () => void;
+    /** `#replace-crew` opens the replacement dialog for the first decline. */
+    initialHash?: string;
 }) {
     const [refreshing, setRefreshing] = useState(false);
     const [refreshError, setRefreshError] = useState(false);
-    const assignmentCount =
-        job.personnel_assignments.length + job.asset_assignments.length;
+    const [reassignId, setReassignId] = useState<number | null>(null);
+    const declined = job.declined_assignments ?? [];
+    const canReplace = capabilities.reassign_resources && declined.length > 0;
+    const [replaceId, setReplaceId] = useState<number | null>(() =>
+        initialHash === REPLACE_CREW_HASH && canReplace
+            ? declined[0].assignment_id
+            : null,
+    );
+    const firstDeclinedId = canReplace ? declined[0].assignment_id : null;
+    const replacing = declined.find(
+        (person) => person.assignment_id === replaceId,
+    );
+    const running = isRunning(execution.status.value);
+    const canReassignLate =
+        capabilities.reassign_resources && isSilentlyLate(job, execution);
+    const reassigning = job.personnel_assignments.find(
+        (person) => person.id === reassignId,
+    );
+    const delays = execution.delays ?? [];
+    const pin = execution.site.planned_coordinates;
+    const hasHandover = Boolean(
+        execution.handoff_evidence || execution.rental_control,
+    );
+
+    useEffect(() => {
+        const openFromHash = () => {
+            if (window.location.hash === REPLACE_CREW_HASH) {
+                setReplaceId(firstDeclinedId);
+            }
+        };
+
+        window.addEventListener('hashchange', openFromHash);
+
+        return () => window.removeEventListener('hashchange', openFromHash);
+    }, [firstDeclinedId]);
+
+    const closeReplacement = () => {
+        setReplaceId(null);
+
+        if (window.location.hash === REPLACE_CREW_HASH) {
+            window.history.replaceState(
+                window.history.state,
+                '',
+                window.location.pathname + window.location.search,
+            );
+        }
+    };
 
     const refresh = () => {
         setRefreshing(true);
@@ -53,6 +146,7 @@ export function FieldExecutionWorkspace({
             only: [
                 'job',
                 'execution',
+                'activation',
                 'capabilities',
                 'progression',
                 'personnel_candidates',
@@ -64,77 +158,113 @@ export function FieldExecutionWorkspace({
     };
 
     return (
-        <div className="space-y-5">
-            <nav
-                aria-label="Execution view sections"
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-3 text-sm"
-            >
-                <a
-                    href="#field-execution"
-                    className="rounded px-1.5 py-0.5 font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        <div className="space-y-4">
+            <CrewCautions cautions={cautions} />
+            {declined.length > 0 && (
+                <DeclinedCrewNotice
+                    declined={declined}
+                    primary
+                    onReplace={
+                        canReplace
+                            ? (person) => setReplaceId(person.assignment_id)
+                            : undefined
+                    }
+                />
+            )}
+            {replacing && (
+                <ReassignmentModal
+                    job={job}
+                    target={{
+                        kind: 'personnel',
+                        id: replacing.assignment_id,
+                        name: replacing.name,
+                        type: replacing.type,
+                        declined: {
+                            reason: replacing.reason,
+                            responded_at: replacing.responded_at,
+                        },
+                    }}
+                    personnelCandidates={personnelCandidates}
+                    assetCandidates={assetCandidates}
+                    personnelPage={personnelPage}
+                    assetPage={assetPage}
+                    onClose={closeReplacement}
+                />
+            )}
+
+            {reassigning && (
+                <ReassignmentModal
+                    job={job}
+                    target={{
+                        kind: 'personnel',
+                        id: reassigning.id,
+                        name: reassigning.name,
+                        type: reassigning.type,
+                    }}
+                    personnelCandidates={personnelCandidates}
+                    assetCandidates={assetCandidates}
+                    personnelPage={personnelPage}
+                    assetPage={assetPage}
+                    onClose={() => setReassignId(null)}
+                />
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <nav
+                    aria-label="Execution view sections"
+                    className="flex flex-wrap items-center gap-x-3 text-sm"
                 >
-                    Execution
-                </a>
-                {(execution.handoff_evidence ||
-                    execution.rental_control ||
-                    job.source?.type === 'rental_reservation') && (
-                    <a
-                        href="#handoff-evidence"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
-                        Evidence
-                    </a>
-                )}
-                {execution.completion_record && (
-                    <a
-                        href="#completion-record"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
-                        Completion record
-                    </a>
-                )}
-                {execution.delays && execution.delays.length > 0 && (
-                    <a
-                        href="#reported-delays"
-                        className="rounded px-1.5 py-0.5 font-medium text-warning-strong underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
-                        Delays ({execution.delays.length})
-                    </a>
-                )}
-                {execution.activity.length > 0 && (
-                    <a
-                        href="#execution-activity"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
-                        Activity
-                    </a>
-                )}
-                {(assignmentCount > 0 || capabilities.reassign_resources) && (
-                    <a
-                        href="#assignment-summary"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
+                    <SectionLink href="#field-execution">Next step</SectionLink>
+                    {delays.length > 0 && (
+                        <SectionLink
+                            href="#reported-delays"
+                            className="font-medium text-warning-strong hover:text-warning-strong"
+                        >
+                            Delays ({delays.length})
+                        </SectionLink>
+                    )}
+                    <SectionLink href="#assignment-summary">
                         Resources
-                    </a>
-                )}
-                <Button
-                    type="button"
-                    variant="quiet"
-                    size="sm"
-                    className="ml-auto"
-                    onClick={refresh}
-                    disabled={refreshing}
-                    aria-busy={refreshing}
-                >
-                    <RefreshCw
-                        className={
-                            refreshing ? 'size-3.5 animate-spin' : 'size-3.5'
-                        }
-                        aria-hidden="true"
-                    />
-                    {refreshing ? 'Refreshing…' : 'Refresh record'}
-                </Button>
-            </nav>
+                    </SectionLink>
+                    <SectionLink href="#site-evidence">Site</SectionLink>
+                    {execution.completion_record && (
+                        <SectionLink href="#completion-record">
+                            Completion record
+                        </SectionLink>
+                    )}
+                    {hasHandover && (
+                        <SectionLink href="#handoff-evidence">
+                            Evidence
+                        </SectionLink>
+                    )}
+                </nav>
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    <span className="text-xs text-ink-soft">
+                        {execution.updated_at
+                            ? `Record updated ${formatWhen(execution.updated_at)}`
+                            : 'Update time not recorded'}
+                    </span>
+                    <Button
+                        type="button"
+                        variant="quiet"
+                        size="sm"
+                        onClick={refresh}
+                        disabled={refreshing}
+                        aria-busy={refreshing}
+                    >
+                        <RefreshCw
+                            className={cn(
+                                'size-3.5',
+                                refreshing &&
+                                    'animate-spin motion-reduce:animate-none',
+                            )}
+                            aria-hidden="true"
+                        />
+                        {refreshing ? 'Refreshing…' : 'Refresh record'}
+                    </Button>
+                    <MoreMenu items={moreItems} />
+                </div>
+            </div>
 
             {refreshError && (
                 <div
@@ -156,171 +286,41 @@ export function FieldExecutionWorkspace({
                 </div>
             )}
 
-            <div
+            <Panel
                 id="field-execution"
-                className="grid scroll-mt-24 gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(19rem,0.85fr)]"
+                className="scroll-mt-24 px-4 py-3.5 sm:px-5"
             >
-                <div className="min-w-0 space-y-5">
-                    <Panel className="overflow-hidden">
-                        <div className="border-b border-line px-4 py-4 sm:px-5">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <h2 className="text-xl font-semibold text-ink">
-                                        Execution overview
-                                    </h2>
-                                    <p className="mt-1 text-sm text-ink-soft">
-                                        Recorded dispatch state and field
-                                        evidence for {job.client}.
-                                    </p>
-                                </div>
-                                <CanonicalStatusBadge
-                                    status={execution.status}
-                                />
-                            </div>
-                        </div>
-                        <dl className="grid gap-0 divide-y divide-line px-4 sm:grid-cols-2 sm:divide-x sm:divide-y-0 sm:px-5">
-                            <DataPair
-                                label="Schedule"
-                                value={
-                                    <span className="inline-flex items-start gap-2">
-                                        <CalendarDays
-                                            className="mt-0.5 size-4 shrink-0 text-ink-soft"
-                                            aria-hidden="true"
-                                        />
-                                        <span>
-                                            {formatDateTime(
-                                                job.scheduled_start,
-                                            )}{' '}
-                                            –{' '}
-                                            {formatDateTime(job.scheduled_end)}
-                                        </span>
-                                    </span>
-                                }
-                            />
-                            <DataPair
-                                label="Job record updated"
-                                value={formatDateTime(execution.updated_at)}
-                            />
-                            {['completed', 'cancelled'].includes(
-                                job.status.value,
-                            ) && (
-                                <DataPair
-                                    label={
-                                        job.status.value === 'completed'
-                                            ? 'Completed at'
-                                            : 'Cancelled at'
-                                    }
-                                    value={
-                                        job.status.value === 'completed'
-                                            ? formatDateTime(
-                                                  job.completed_at ?? null,
-                                                  'Finish time not recorded',
-                                              )
-                                            : formatDateTime(
-                                                  job.cancelled_at ?? null,
-                                                  'Cancellation time not recorded',
-                                              )
-                                    }
-                                />
-                            )}
-                            {job.status.value === 'cancelled' && (
-                                <DataPair
-                                    label="Cancellation reason"
-                                    value={
-                                        job.cancellation_reason ||
-                                        'Reason not recorded'
-                                    }
-                                />
-                            )}
-                        </dl>
-                    </Panel>
-
-                    {execution.handoff_evidence ? (
-                        <HandoffEvidencePanel
-                            evidence={execution.handoff_evidence}
-                            rentalControl={execution.rental_control ?? null}
-                        />
-                    ) : execution.rental_control ||
-                      job.source?.type === 'rental_reservation' ? (
-                        <Panel
-                            id="handoff-evidence"
-                            className="scroll-mt-24 overflow-hidden border-line"
-                        >
-                            <div className="border-b border-line bg-surface-subtle/40 px-4 py-3 sm:px-5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h2 className="font-semibold text-ink">
-                                        Field Delivery &amp; Handover Evidence
-                                    </h2>
-                                    <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs text-ink-soft">
-                                        Awaiting field submission
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="space-y-4 p-4 text-xs text-ink-soft sm:p-5">
-                                <div>
-                                    <p>
-                                        Physical handover and customer sign-off
-                                        evidence has not yet been submitted by
-                                        the assigned operator.
-                                    </p>
-                                    <p className="mt-1">
-                                        Evidence stored on an offline field
-                                        device will synchronize and appear here
-                                        automatically once connectivity is
-                                        restored.
-                                    </p>
-                                </div>
-                                {execution.rental_control && (
-                                    <RentalCommercialControlBox
-                                        control={execution.rental_control}
-                                        evidence={null}
-                                    />
-                                )}
-                            </div>
-                        </Panel>
-                    ) : null}
-
-                    {execution.issues.length > 0 && (
-                        <Panel className="overflow-hidden">
-                            <div className="border-b border-line px-4 py-3 sm:px-5">
-                                <div className="flex items-center gap-2">
-                                    <AlertTriangle
-                                        className="size-4 text-warning-strong"
-                                        aria-hidden="true"
-                                    />
-                                    <h2 className="font-semibold">
-                                        Execution issues
-                                    </h2>
-                                </div>
-                                <p className="mt-0.5 text-xs text-ink-soft">
-                                    Recorded follow-up items associated with
-                                    field evidence.
-                                </p>
-                            </div>
-                            <ul className="divide-y divide-line">
-                                {execution.issues.map((issue, index) => (
-                                    <li
-                                        key={`${issue.kind}-${index}`}
-                                        className="px-4 py-3 sm:px-5"
-                                    >
-                                        <p className="text-sm font-semibold text-ink">
-                                            {issue.title}
-                                        </p>
-                                        <p className="mt-1 text-sm leading-6 text-ink-soft">
-                                            {issue.detail}
-                                        </p>
-                                    </li>
-                                ))}
-                            </ul>
-                        </Panel>
+                <h2 className="text-xs font-semibold text-ink-soft">
+                    {running ? 'What happens next' : 'Outcome'}
+                </h2>
+                <p className="mt-1 text-base leading-6 font-semibold break-words text-ink">
+                    {executionNextStep(
+                        job,
+                        execution,
+                        capabilities.reassign_resources,
                     )}
+                </p>
+                {canReassignLate && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        {job.personnel_assignments.map((person) => (
+                            <Button
+                                key={person.id}
+                                type="button"
+                                variant="secondary"
+                                size="md"
+                                onClick={() => setReassignId(person.id)}
+                            >
+                                Reassign {person.name}
+                            </Button>
+                        ))}
+                    </div>
+                )}
+            </Panel>
+            <ReportedDelays delays={delays} running={running} />
 
-                    <RecordedProgress execution={execution} />
-                </div>
-
-                <aside className="min-w-0 space-y-5 lg:row-span-2">
-                    <ExecutionContext job={job} />
-                    <div id="assignment-summary">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+                <div className="min-w-0 space-y-4">
+                    <div id="assignment-summary" className="scroll-mt-24">
                         <CurrentAssignments
                             job={job}
                             capabilities={capabilities}
@@ -331,19 +331,60 @@ export function FieldExecutionWorkspace({
                             advicePrefill={advicePrefill}
                         />
                     </div>
-                </aside>
-
-                <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
-                    <CompletionRecordPanel
-                        record={execution.completion_record}
-                        finished={execution.status.value === 'completed'}
-                        canViewReports={capabilities.view_reports ?? true}
+                    <RecordedProgress job={job} execution={execution} />
+                </div>
+                <div className="min-w-0 space-y-4">
+                    <SiteEvidence
+                        execution={execution}
+                        onSetPin={running ? onSetPin : undefined}
                     />
-                    <ReportedDelays delays={execution.delays} />
-                    <SiteEvidence execution={execution} />
-                    <ExecutionActivity activity={execution.activity} />
+                    {running && pin && (
+                        <WeatherSafetyTelemetry
+                            variant="site"
+                            latitude={pin.latitude}
+                            longitude={pin.longitude}
+                        />
+                    )}
                 </div>
             </div>
+
+            <CompletionRecordPanel
+                record={execution.completion_record}
+                finished={execution.status.value === 'completed'}
+                canViewReports={capabilities.view_reports ?? true}
+            />
+            {execution.handoff_evidence ? (
+                <HandoffEvidencePanel
+                    evidence={execution.handoff_evidence}
+                    rentalControl={execution.rental_control ?? null}
+                />
+            ) : execution.rental_control ? (
+                <Panel
+                    id="handoff-evidence"
+                    className="scroll-mt-24 overflow-hidden"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+                        <h2 className="font-semibold text-ink">
+                            Handover and customer sign-off
+                        </h2>
+                        <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs text-ink-soft">
+                            Awaiting field submission
+                        </span>
+                    </div>
+                    <div className="space-y-4 p-4 text-sm text-ink-soft sm:p-5">
+                        <p>
+                            The operator has not sent the handover and sign-off
+                            yet. If their phone is offline, it is sent when the
+                            connection returns.
+                        </p>
+                        <RentalCommercialControlBox
+                            control={execution.rental_control}
+                            evidence={null}
+                        />
+                    </div>
+                </Panel>
+            ) : null}
+            <ActivityLog activity={execution.activity} />
         </div>
     );
 }

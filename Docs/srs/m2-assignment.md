@@ -1,6 +1,6 @@
 # Module 2 — Assign Driver/Operator and Equipment
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-29.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignment/`,
 `app/Modules/HoursOfService/`, `app/Shared/Assets/` (availability).
@@ -12,7 +12,89 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   using validated assignment types, through one staged picker (Employees and
   Assets) with server search, pagination and eligibility evidence.
 - **FR-ASG-002** · Implemented — The picker and the server show, for each
-  candidate, why they are or are not eligible.
+  candidate, why they are or are not eligible. A person who declined this
+  dispatch is marked with their latest reason and listed after people who did
+  not; they stay selectable. A person who today declined another dispatch,
+  offered for a dispatch that runs today, carries the caution "Declined DSP-…
+  today: reason" and is listed the same way. It is shown only to someone who
+  sees all assignments, about dispatches they can see. People are searched by
+  name; the count belongs to
+  the list on screen, and a search that failed is said instead of showing the
+  earlier list as its result. The role the dispatch still needs, from its
+  requirements or from the person who declined, is listed first. Each person's
+  row carries their hours today with the day those hours belong to; the
+  warning ([BR-HOS-002](#25-hours-of-service-hos)) is given only when the
+  dispatch starts today (Asia/Manila), should already have started, or starts
+  within 8 hours (the shift open now still counts), because today's hours say
+  nothing about a later day. A person on a job right now is
+  shown as "On a job now" with that job; they stay selectable for later work.
+  Someone who already reached the 10-hour cap on the day of the dispatch stays
+  selectable, is listed after everyone else who can be assigned, and is marked
+  as a danger ("Over 10 h today", "12.2 of 10 h today: the phone will not let
+  them start work."). When the hours so far plus the planned length of the
+  dispatch pass 10 h, the person also stays selectable and is marked as a danger
+  ("Would pass 10 h today", "9.6 h so far today; this 3 h job would take them to
+  about 12.6 h. The limit is 10 h."). On a dispatch that is `working` only the
+  planned time still left counts. Nothing is added when the hours are not known:
+  no open shift, no full schedule, no planned time left, or a dispatch longer
+  than 24 hours. These people, and people with an unresolved SOS (only for a
+  user with `sos.view`), are listed after everyone without a danger, also with
+  "Eligible only", and before those already over the cap. Each row also names the person's other open dispatches on
+  the Asia/Manila day or days of this one: at most five, with the full count.
+- **FR-ASG-003** · Implemented — While choosing a time, a user who may create
+  dispatches or see all assignments can read how many people (by role) and
+  units (by kind) are free in that window
+  (`GET /operations/dispatch-availability`, at most 31 days). The numbers come
+  from the same checks as the picker (BR-ASG-001, BR-ASG-003), name nobody,
+  and reserve nothing. When a dispatch is moved, its own crew and units count
+  as free. `not_ready` counts, per kind of unit, those of the free ones the
+  picker marks as not ready to be dispatched yet; `free` still includes them.
+- **FR-ASG-004** · Implemented — For the saved crew of a dispatch that is not
+  activated yet, the server sends cautions with the activation check: hours
+  today at or over the warning ([BR-HOS-002](#25-hours-of-service-hos)), a
+  dispatch that would take them past the cap (FR-ASG-002, same words), and an
+  unresolved SOS of that person (only to a user with `sos.view`). Hours count
+  only when the dispatch starts today (Asia/Manila), should already have
+  started, or starts within 8 hours. A user without `assignments.view_all` gets only their own. Cautions
+  inform; they never block and add no rule. After activation the cautions stay
+  for each person who has not accepted yet, also for a replacement on a running
+  dispatch. A danger (over the 10-hour limit or past it with this dispatch, an
+  unresolved SOS) comes first: in the readiness list, beside the activate
+  button, in the confirmation ("Activate anyway") and on the sent dispatch, and
+  never together with "Nothing blocks activation". `SavedCrewCautions`
+- **FR-ASG-005** · Implemented — Ticked people and units that are not saved
+  are kept in the browser's memory, per user and dispatch, when an SOS takes
+  the screen, and are ticked again on return. Those the fresh list shows as no
+  longer assignable are taken out and named. They are forgotten after saving,
+  clearing or a confirmed leave. The server checks everything again on save.
+- **FR-ASG-006** · Implemented — The Operator roster is served 25 at a time
+  with search (name or certificate), a readiness filter and a chosen day
+  (Asia/Manila, today by default)
+  (`GET /operations/dispatch-resources/operators`, and the `operators` prop of
+  Assign). Readiness (BR-ASG-007) is judged for that day. Each person carries
+  every open assignment touching that day, with `has_overlap` when two of them
+  are at the same time. A job without a full schedule is listed on every day.
+  The counts per state follow the search, not the state filter. Requires
+  `assignments.view_all`. `OperatorRosterQuery`
+- **FR-ASG-007** · Implemented — **Assign to a job** from the roster: the
+  server lists the jobs still short of crew that are not activated yet, those
+  this person can take first, then soonest, at most 20, with what each needs
+  and the first reason when the person does not fit
+  (`GET /operations/dispatch-resources/operators/{user}/open-jobs`). Choosing
+  one opens the dispatch with that person ticked in the picker after a new
+  server check, or with a plain reason why not. Nobody is assigned until the
+  manager saves. Requires `assignments.create` and `assignments.view_all`.
+  `OpenJobsForOperator`, `PersonnelPrefill`
+- **FR-ASG-008** · Implemented — The typed plan is a minimum
+  ([FR-DSP-011](m1-dispatch.md)), so more crew or units than it asks for may be
+  assigned. It is never silent: before saving, "This job asks for 1 crane
+  operator; 2 are chosen. Untick one, or save to send both." stands with Save;
+  once saved and until activation, "2 crane operators are assigned; the job asks
+  for 1" is a caution in readiness, beside the activate button and in the
+  confirmation. Roles and kinds count exactly, as in
+  [BR-DSP-030](m1-dispatch.md). A dispatch without a typed plan gets none. When
+  a save was refused because someone else changed the dispatch, refreshing it
+  names who and what is already saved. `ExtraResourceCautions`
 - **BR-ASG-001** · Implemented — A person is assignable only when all hold at
   the scheduled start: the account is active and not suspended; availability
   is not `unavailable` or `on_leave`; the role fits the assignment type; the
@@ -26,11 +108,24 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   `driver` → `driver_license`; `crane_operator`, `operator`, `lead`,
   `foreman`, `field_foreman` → `operator_certification`. Other types need
   none.
+- **BR-ASG-008** · Implemented — A certificate is described the same way in
+  the picker, the saved crew, the roster and AI suggestions: its recorded
+  name, its kind, its status and its expiry date (`CredentialSummary`). Dates
+  are compared with the stored date of the scheduled start (BR-ASG-001). A
+  certificate that was valid then and has expired since does not block a
+  dispatch that is late; the row cautions "TESDA NC II expired 27 Dec 2026.".
+  No rule matches a certificate to a class of crane: the name is shown for the
+  manager to judge.
 - **BR-ASG-003** · Implemented — An asset is assignable only when its status is
   `available` or `ready_for_service`, it has no unreleased dispatch-blocking
   maintenance, its required permits are valid through the dispatch window,
   and it has no overlapping active use by a dispatch, rental or coverage
   reservation. Asset rows are locked in ascending ID order before the check.
+  The reason names what holds the unit ("CRN-203 is still out on DSP-…; it can
+  be assigned when that job is finished.", "Out on rental now: …", "Out of
+  service: under maintenance"), not the stored status. This holds for a later
+  dispatch too, unlike for a person on a job now (FR-ASG-002).
+  `AssetCurrentUse`
 - **BR-ASG-004** · Implemented — An Available asset still awaiting its first
   workshop inspection may be selected for planning; the missing inspection is
   shown as an activation blocker ([BR-DSP-030](m1-dispatch.md)).
@@ -39,14 +134,15 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   activation ([BR-AST-008](m3-fleet.md)).
 - **BR-ASG-007** · Implemented — The Operator roster on Assign lists Operators
   only and takes each one's readiness and reason from the same service as the
-  picker (`DispatchResourceEligibility::standing`), judged for today (Manila)
-  without a job: `ready` (assignable and recorded `available`), `check`
+  picker (`DispatchResourceEligibility::standing`), judged for the chosen day
+  (Manila, today by default) without a job: `ready` (assignable and recorded `available`), `check`
   (assignable, but availability is not recorded or is `assigned`; never shown
   as ready), `unavailable` (`unavailable`, `on_leave`) and `blocked` (account
   inactive or suspended, or no valid driver licence and no valid operator
   certification). A ready person who is on an `en_route`, `arrived` or
   `working` job right now is listed under "Check availability first" as "On a
-  job now". Today names the `blocked` and `unavailable` people with the same
+  job now", and so is a ready person booked on two jobs at the same time on that
+  day. Neither changes who is `blocked` or `unavailable`. Today names the `blocked` and `unavailable` people with the same
   reasons (`crewStanding`). Hours of Service do not change readiness: they are shown as
   a warning, as in the picker ([BR-HOS-002](#25-hours-of-service-hos)).
 - **BR-ASG-006** · Implemented — "Own" always means the authenticated user is
@@ -62,6 +158,13 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   reassign it.
 - **BR-ASG-021** · Implemented — Accepting changes the crew member's
   assignment only, never the job status.
+- **BR-ASG-022** · Implemented — A decline stays visible on an open dispatch,
+  with the person, role, reason and time, until someone is assigned to the
+  same role on it at or after the response. One person fills one gap, the
+  oldest first: two declines need two replacements, and a replacement who
+  declines leaves one gap. It is shown apart from the crew
+  and never counts as crew. A user limited to their own assignments sees only
+  their own decline.
 
 ## 2.3 Ending and reassigning
 
@@ -69,7 +172,8 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   keeps the historical row.
 - **BR-ASG-031** · Implemented — Reassignment requires the dispatch version
   and a scheduled window. Replacements pass the same checks as initial
-  assignment (BR-ASG-001, BR-ASG-003).
+  assignment (BR-ASG-001, BR-ASG-003). Replacing someone who declined needs
+  no assignment to end, before or after activation.
 - **BR-ASG-032** · Implemented — Reassignment applies directly, before and
   after activation, for a user who holds `assignments.override`. Both roles
   that can reassign (Operations Manager and System Administrator) hold it, so
@@ -159,8 +263,10 @@ Code: `app/Modules/HoursOfService/`.
   ([BR-HOS-002](#25-hours-of-service-hos)) and certification. The duty still
   running is included in its own column and in the counted time, so the parts
   add up. The list is
-  filtered by operator name, period and flag (reached 9h, hit 10h cap, not
-  certified, open). The Operations Manager is notified when a shift locks at
+  filtered by operator name, one operator (`operator_id`, whose name is
+  returned with the list), period and flag (reached 9h, hit 10h cap, not
+  certified, open). The former Hours tab of Assign (`?assign_tab=hours`)
+  redirects here with its filters. The Operations Manager is notified when a shift locks at
   the cap (`safety.hos_cap_reached`).
 - **FR-HOS-004** · Deferred — outside capstone scope. Night Shift Differential
   (+10% for 22:00–06:00). _Reason:_ pay differentials are payroll, which
@@ -168,7 +274,9 @@ Code: `app/Modules/HoursOfService/`.
 - **FR-HOS-005** · Deferred — outside capstone scope. Export of certified
   field hours to Workforce Management timesheets ([IF-WFM-002](interfaces.md)).
   _Reason:_ Workforce Management is not connected and its timesheet contract is
-  undecided (open issue C2).
+  undecided (open issue C2). The `duty_hours` export
+  ([FR-EXP-001](shared-services.md)) is a plain office log, not this certified
+  export.
 - **FR-HOS-006** · Implemented — **View hours** on the web: from an hours
   warning on Today, an Operations Manager opens that Operator's current
   shift read-only (`HosSummaryModal` backed by

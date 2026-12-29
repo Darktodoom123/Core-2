@@ -5,6 +5,7 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Audit\ViewModels\AuditWorkspaceViewModel;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -60,7 +61,7 @@ it('provides strictly self-scoped handledToday for today without granting audit.
     expect($manager->can(PermissionName::AuditView->value))->toBeFalse();
     $this->actingAs($manager)->getJson('/operations/audit-events')->assertForbidden();
 
-    $todayStart = now()->startOfDay();
+    $todayStart = now('Asia/Manila')->startOfDay()->utc();
 
     // 14 events by the signed-in manager today (should return newest 12 only).
     foreach (range(1, 14) as $index) {
@@ -125,6 +126,16 @@ it('provides strictly self-scoped handledToday for today without granting audit.
                 }
             })
         );
+});
+
+it('counts handledToday by the Manila day, not the UTC day', function (): void {
+    $manager = createUserWithRole(RoleName::OperationsManager, 'Early Manager');
+    // 07:00 in Manila is still the previous day in UTC.
+    $this->travelTo(Carbon::parse('2026-12-29 07:00:00', 'Asia/Manila'));
+    recordAuditRow($manager, 'dispatch.activated', Carbon::parse('2026-12-28 20:00:00', 'Asia/Manila')->utc(), subjectId: '1');
+    $own = recordAuditRow($manager, 'dispatch.created', Carbon::parse('2026-12-29 00:30:00', 'Asia/Manila')->utc(), subjectId: '2');
+
+    expect(array_column(AuditWorkspaceViewModel::handledToday($manager), 'id'))->toBe([$own->id]);
 });
 
 it('leaves sign-in and session events out of handledToday', function (): void {

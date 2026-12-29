@@ -84,6 +84,16 @@ export interface PersonnelCandidateWarningViewModel {
     message: string;
 }
 
+/** Another open job of this person on the Manila day(s) of the job being staffed. */
+export interface CandidateDayJobViewModel {
+    job_id: number;
+    reference: string;
+    /** Null together with `ends_at` when the job has no full schedule yet. */
+    starts_at: string | null;
+    ends_at: string | null;
+    status: StatusViewModel<string>;
+}
+
 export interface PersonnelCandidateViewModel {
     id: number;
     name: string;
@@ -92,12 +102,20 @@ export interface PersonnelCandidateViewModel {
     eligible: boolean;
     reasons: string[];
     availability: StatusViewModel<
-        'available' | 'assigned' | 'unavailable' | 'on_leave' | 'not_recorded'
+        | 'available'
+        | 'assigned'
+        | 'on_job_now'
+        | 'unavailable'
+        | 'on_leave'
+        | 'not_recorded'
     >;
     account_status: StatusViewModel<'active' | 'inactive' | 'suspended'>;
     credential: {
         kind: 'driver_license' | 'operator_certification' | null;
         label: string;
+        /** The certificate itself, e.g. "TESDA NC II"; null when not recorded. */
+        name?: string | null;
+        kind_label?: string;
         status:
             | 'valid'
             | 'missing'
@@ -108,10 +126,26 @@ export interface PersonnelCandidateViewModel {
         expires_at: string | null;
         expires_soon?: boolean;
     };
+    on_job_now?: {
+        id: number;
+        reference: string;
+        title: string;
+        status: StatusViewModel<string>;
+    } | null;
+    /** At most five; `jobs_that_day_total` counts them all. */
+    jobs_that_day?: CandidateDayJobViewModel[];
+    jobs_that_day_total?: number;
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    /** False when the job is on another day than the hours in `hos_summary`. */
+    hos_applies_to_job?: boolean;
     warnings?: PersonnelCandidateWarningViewModel[];
     schedule_conflicts: AssignmentScheduleConflictViewModel[];
     already_assigned: boolean;
+    /** This person's latest decline of this job; informs only, they stay selectable. */
+    declined_this_job?: {
+        reason: string | null;
+        responded_at: string | null;
+    } | null;
 }
 
 export interface AssetCandidateViewModel {

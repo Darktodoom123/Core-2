@@ -234,7 +234,7 @@ describe('DispatchDetail Track 2 fixes', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('hides Return to resource coverage link when project_context.return_url is null and renders Reschedule modal button', () => {
+    it('hides Return to resource coverage link when project_context.return_url is null and offers a date change in the More menu', () => {
         const base = makeDetailProps({
             project_context: {
                 name: 'Pier 4 Expansion',
@@ -252,8 +252,11 @@ describe('DispatchDetail Track 2 fixes', () => {
         expect(
             screen.queryByRole('link', { name: 'Return to resource coverage' }),
         ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'More dispatch actions' }),
+        );
         expect(
-            screen.getByRole('button', { name: 'Reschedule' }),
+            screen.getByRole('menuitem', { name: 'Change date and time' }),
         ).toBeInTheDocument();
     });
 

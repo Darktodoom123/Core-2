@@ -1,7 +1,15 @@
 import { router } from '@inertiajs/react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type {
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
@@ -113,6 +121,7 @@ function renderIncoming(
 
 describe('IncomingWork', () => {
     beforeEach(() => {
+        discardDrafts('');
         vi.stubGlobal(
             'fetch',
             vi.fn(
@@ -157,7 +166,7 @@ describe('IncomingWork', () => {
         renderIncoming();
 
         const queue = await screen.findByRole('table', {
-            name: 'Incoming work queue',
+            name: 'Requests to schedule',
         });
         const rows = within(queue).getAllByRole('button');
 
@@ -203,6 +212,177 @@ describe('IncomingWork', () => {
                 name: 'Tower 3 precast facade panel lift',
             }),
         ).toBeInTheDocument();
+    });
+
+    it('shows what is free in the chosen window before a draft is created', async () => {
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+            String(input).includes('/operations/dispatch-availability')
+                ? new Response(
+                      JSON.stringify({
+                          data: {
+                              starts_at: '',
+                              ends_at: '',
+                              personnel: {
+                                  driver: { free: 2, total: 6 },
+                                  crane_operator: { free: 4, total: 9 },
+                              },
+                              assets: {
+                                  mobile_crane: {
+                                      label: 'Mobile Crane',
+                                      free: 3,
+                                      total: 5,
+                                  },
+                              },
+                          },
+                      }),
+                      { status: 200 },
+                  )
+                : new Response(JSON.stringify(queuePage), { status: 200 }),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        renderIncoming();
+        fireEvent.click(await screen.findByText('JO-2026-0201'));
+        const asked = () =>
+            fetchMock.mock.calls.filter(([input]) =>
+                String(input).includes('/operations/dispatch-availability'),
+            );
+        expect(asked()).toHaveLength(0);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create dispatch' }),
+        );
+
+        const hint = screen.getByRole('region', { name: 'Availability' });
+        await waitFor(() =>
+            expect(hint).toHaveTextContent(
+                'Free then: 3 of 5 mobile cranes · 4 of 9 crane operators · 2 of 6 drivers',
+            ),
+        );
+        expect(asked()).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: 'Create draft dispatch' }),
+        ).toBeEnabled();
+    });
+
+    it('keeps changed times when the screen is left, and can start over', async () => {
+        const KEPT = 'Your unfinished booking is still here.';
+        const first = renderIncoming();
+        fireEvent.click(await screen.findByText('JO-2026-0201'));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create dispatch' }),
+        );
+        const startOf = () => screen.getByLabelText(/Schedule start/);
+        const original = startOf().textContent;
+        fireEvent.click(startOf());
+        fireEvent.click(screen.getByRole('button', { name: '17:00' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+        expect(startOf()).toHaveTextContent(/, 17:00/);
+        expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+        first.unmount();
+
+        const second = renderIncoming();
+        expect(await screen.findByText(KEPT)).toBeInTheDocument();
+        expect(startOf()).toHaveTextContent(/, 17:00/);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+        expect(startOf()).toHaveTextContent(original ?? '');
+        expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+        second.unmount();
+
+        renderIncoming();
+        await screen.findByText('JO-2026-0201');
+        expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('heading', { name: 'Confirm draft dispatch' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('stacks client and date under the order on a narrow screen', async () => {
+        renderIncoming();
+        const order = (await screen.findByText('JO-2026-0201')).closest(
+            'button',
+        ) as HTMLElement;
+
+        const stacked = within(order).getByText(
+            /Megaworld Tower Builders Inc\. · Thu 1 Oct/,
+        );
+        expect(stacked).toHaveClass('@xl:hidden');
+
+        for (const name of ['Priority', 'Client', 'Requested']) {
+            expect(screen.getByRole('columnheader', { name })).toHaveClass(
+                'hidden',
+                '@xl:table-cell',
+            );
+        }
+    });
+
+    it('leaves the one New dispatch button to the header when nothing waits', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(
+                async () =>
+                    new Response(
+                        JSON.stringify({
+                            ...queuePage,
+                            items: [],
+                            service_requests: [],
+                            rental_handoffs: [],
+                            total: 0,
+                        }),
+                        { status: 200 },
+                    ),
+            ),
+        );
+        renderIncoming();
+
+        expect(
+            await screen.findByText('No incoming orders from Core 1'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /dispatch$/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('creates a rental dispatch in one step and only once', async () => {
+        const postSpy = vi
+            .spyOn(router, 'post')
+            .mockImplementation(() => undefined as never);
+        renderIncoming();
+        fireEvent.click(await screen.findByText('RN-2026-0031'));
+
+        // The caution is beside the action, not behind a second step.
+        expect(
+            screen.getByText(/Core 2 does not check whether an order repeats/i),
+        ).toBeInTheDocument();
+
+        const create = screen.getByRole('button', { name: 'Create dispatch' });
+        act(() => {
+            create.click();
+            create.click();
+        });
+
+        expect(postSpy).toHaveBeenCalledTimes(1);
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/rental-reservations/21/dispatch',
+            { open_schedule: true, schedule_date: '2026-10-02' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+
+        const options = postSpy.mock.calls[0][2]!;
+        act(() => {
+            options.onError?.({
+                status: 'This rental was already dispatched.',
+            });
+            options.onFinish?.({} as never);
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'This rental was already dispatched.',
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create dispatch' }),
+        );
+        expect(postSpy).toHaveBeenCalledTimes(2);
+        postSpy.mockRestore();
     });
 
     it('shows a rental unit from our fleet with the operator it needs', async () => {

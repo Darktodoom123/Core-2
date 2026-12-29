@@ -7,8 +7,10 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Support\KeysetPage;
+use App\Shared\Support\LikePattern;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -22,7 +24,20 @@ final class ShiftHistoryQuery
 {
     public const FLAGS = ['all', 'near_limit', 'cap_reached', 'uncertified', 'open'];
 
+    public const RELATIONS = ['user:id,name', 'operationalAsset:id,code,name', 'dispatchJob:id,reference', 'activeDutyLog'];
+
     private const MAX_SEARCH_LENGTH = 100;
+
+    /** Same office audience as the current-shift view. */
+    public static function canView(User $viewer): bool
+    {
+        return $viewer->canAny([
+            PermissionName::DispatchViewAll->value,
+            PermissionName::FleetViewAll->value,
+            PermissionName::EquipmentViewAll->value,
+            PermissionName::AssignmentsCreate->value,
+        ]);
+    }
 
     /** @return array{data: list<array<string, mixed>>, meta: array<string, mixed>} */
     public function handle(Request $request): array
@@ -33,18 +48,17 @@ final class ShiftHistoryQuery
         $search = $request->query('search', '');
         abort_unless(is_string($search) && mb_strlen($search) <= self::MAX_SEARCH_LENGTH, 422);
 
+        $operatorId = $this->number($request, 'operator_id');
+        $days = $this->number($request, 'days');
+
         $query = OperatorShift::query()
-            ->with(['user:id,name', 'operationalAsset:id,code,name', 'dispatchJob:id,reference', 'activeDutyLog'])
-            ->when($request->filled('operator_id'), fn (Builder $q) => $q->where('user_id', $request->integer('operator_id')))
+            ->with(self::RELATIONS)
+            ->when($operatorId !== null, fn (Builder $q) => $q->where('user_id', $operatorId))
             ->when(trim($search) !== '', function (Builder $q) use ($search): void {
-                // Bound parameter; a stray % or _ only widens matches.
-                $term = '%'.mb_strtolower(trim($search)).'%';
-                $q->whereHas('user', fn (Builder $user) => $user->whereRaw('LOWER(name) LIKE ?', [$term]));
+                $q->whereHas('user', fn (Builder $user) => $user->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [LikePattern::contains($search)]));
             })
-            ->when($request->filled('days'), function (Builder $q) use ($request): void {
-                $days = min(max($request->integer('days'), 1), 365);
-                $q->where('started_at', '>=', now()->subDays($days)->startOfDay());
-            });
+            ->when($days !== null, fn (Builder $q) => $q
+                ->where('started_at', '>=', now()->subDays(min(max((int) $days, 1), 365))->startOfDay()));
 
         $now = CarbonImmutable::now();
         $this->applyFlag($query, $flag, $now);
@@ -56,6 +70,7 @@ final class ShiftHistoryQuery
             fn (OperatorShift $shift): array => $this->serialize($shift, $now),
         );
 
+        $page['meta']['operator'] = $this->operator($operatorId);
         $viewer = $request->user();
         $page['meta']['thresholds'] = [
             'warning_minutes' => DoleOperatingLimit::WARNING_MINUTES,
@@ -69,13 +84,37 @@ final class ShiftHistoryQuery
         return $page;
     }
 
+    /** A whole number from the address, or null when it is absent. */
+    private function number(Request $request, string $name): ?int
+    {
+        $value = $request->query($name);
+        if ($value === null || $value === '') {
+            return null;
+        }
+        abort_unless(is_string($value) && preg_match('/^-?\d{1,18}$/', $value) === 1, 422);
+
+        return (int) $value;
+    }
+
+    /**
+     * Whose hours these are, also when the list is empty.
+     *
+     * @return array{id: int, name: string}|null
+     */
+    private function operator(?int $id): ?array
+    {
+        $operator = $id === null ? null : User::query()->role(RoleName::CraneOperator->value)->find($id, ['id', 'name']);
+
+        return $operator === null ? null : ['id' => (int) $operator->id, 'name' => $operator->name];
+    }
+
     /**
      * Match stored totals and, for open shifts, live running operating/driving
      * time using driver-portable SQL so filter results match serialized flags.
      *
      * @param  Builder<OperatorShift>  $query
      */
-    private function applyFlag(Builder $query, string $flag, CarbonImmutable $now): void
+    public function applyFlag(Builder $query, string $flag, CarbonImmutable $now): void
     {
         $counted = '(operator_shifts.operating_minutes + operator_shifts.driving_minutes)';
         $openValues = array_map(static fn (ShiftStatus $s): string => $s->value, ShiftStatus::openValues());

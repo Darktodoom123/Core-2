@@ -1,4 +1,4 @@
-import { Inbox, Plus, RefreshCw, Search } from 'lucide-react';
+import { Inbox, RefreshCw, Search } from 'lucide-react';
 import { Button, PriorityBadge } from '@/components/ui';
 import { CHIP } from '@/components/workspace/dispatch-desk/desk-toolbar';
 import { cn } from '@/lib/utils';
@@ -23,11 +23,14 @@ const GROUPS: Array<{
     { value: 'routine', label: 'Routine', dot: 'bg-neutral-fg' },
 ];
 
+/** On a narrow screen each order is one stacked cell instead of four columns. */
+const WIDE_CELL = 'hidden @xl:table-cell';
+
 const COLUMNS: Array<[string, string]> = [
-    ['Priority', 'w-[150px] pl-4'],
-    ['Core 1 ref & job', 'w-[286px]'],
-    ['Client', 'w-[174px]'],
-    ['Requested', ''],
+    ['Priority', cn(WIDE_CELL, 'w-[128px] pl-4')],
+    ['Core 1 ref & job', 'pl-4 @xl:pl-0'],
+    ['Client', cn(WIDE_CELL, 'w-[26%]')],
+    ['Requested', cn(WIDE_CELL, 'w-[112px]')],
 ];
 
 export const TYPE_LABEL: Record<IncomingWorkItem['mode'], string> = {
@@ -51,7 +54,6 @@ export function IncomingWorkTable({
     error,
     onRetry,
     total,
-    onCreateDirect,
 }: {
     rows: IncomingRow[];
     counts: Record<IncomingFilter, number>;
@@ -67,10 +69,9 @@ export function IncomingWorkTable({
     error: string | null;
     onRetry: () => void;
     total: number;
-    onCreateDirect?: () => void;
 }) {
     return (
-        <div className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface">
+        <div className="elevation-1 @container flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface">
             <div
                 role="group"
                 aria-label="Filter incoming work"
@@ -144,14 +145,10 @@ export function IncomingWorkTable({
             )}
 
             {rows.length === 0 ? (
-                <EmptyQueue
-                    pending={pending}
-                    nothingWaiting={total === 0}
-                    onCreateDirect={onCreateDirect}
-                />
+                <EmptyQueue pending={pending} nothingWaiting={total === 0} />
             ) : (
                 <table className="w-full table-fixed border-collapse">
-                    <caption className="sr-only">Incoming work queue</caption>
+                    <caption className="sr-only">Requests to schedule</caption>
                     <thead>
                         <tr className="h-9 border-b border-line text-left text-xs font-bold text-ink-soft">
                             {COLUMNS.map(([label, width]) => (
@@ -227,13 +224,13 @@ function QueueRow({
                     : 'hover:bg-surface-subtle',
             )}
         >
-            <td className="pl-4">
+            <td className={cn(WIDE_CELL, 'pl-4')}>
                 <PriorityBadge
                     priority={row.priority}
                     label={row.priorityLabel}
                 />
             </td>
-            <td className="pr-4">
+            <td className="py-2.5 pr-4 pl-4 @xl:py-0 @xl:pl-0">
                 <button
                     type="button"
                     aria-current={selected ? 'true' : undefined}
@@ -253,15 +250,26 @@ function QueueRow({
                         {(item.dispatch_jobs_count ?? 0) > 0 &&
                             ` · ${item.dispatch_jobs_count} dispatched`}
                     </span>
-                    <span className="mt-[3px] block truncate text-sm font-semibold text-ink">
+                    <span className="mt-[3px] block text-sm font-semibold text-ink @xl:truncate">
                         {row.title}
+                    </span>
+                    <span className="mt-[3px] block text-[13px] text-ink-soft @xl:hidden">
+                        {item.client} · {row.requested}
                     </span>
                 </button>
             </td>
-            <td className="truncate pr-4 text-[13px] text-ink-soft">
+            <td
+                className={cn(
+                    WIDE_CELL,
+                    'truncate pr-4 text-[13px] text-ink-soft',
+                )}
+                title={item.client}
+            >
                 {item.client}
             </td>
-            <td className="pr-4 text-[13px] text-ink-soft">{row.requested}</td>
+            <td className={cn(WIDE_CELL, 'pr-4 text-[13px] text-ink-soft')}>
+                {row.requested}
+            </td>
         </tr>
     );
 }
@@ -270,11 +278,9 @@ function QueueRow({
 function EmptyQueue({
     pending,
     nothingWaiting,
-    onCreateDirect,
 }: {
     pending: boolean;
     nothingWaiting: boolean;
-    onCreateDirect?: () => void;
 }) {
     if (pending) {
         return (
@@ -300,20 +306,9 @@ function EmptyQueue({
             </p>
             <p className="mt-2.5 max-w-[420px] text-sm leading-[22px] text-ink-soft">
                 {nothingWaiting
-                    ? 'New job orders and delivery rentals from Core 1 will appear here. For work that did not come through Core 1, create a direct dispatch.'
+                    ? 'New job orders and delivery rentals from Core 1 will appear here. For work that did not come through Core 1, use New dispatch.'
                     : 'Clear the search or the type filter to see every order.'}
             </p>
-            {nothingWaiting && onCreateDirect && (
-                <Button
-                    variant="secondary"
-                    size="md"
-                    className="mt-6"
-                    onClick={onCreateDirect}
-                >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    New direct dispatch
-                </Button>
-            )}
         </div>
     );
 }

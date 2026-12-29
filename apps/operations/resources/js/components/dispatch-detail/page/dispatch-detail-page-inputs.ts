@@ -17,4 +17,8 @@ export interface DispatchDetailPageInputs {
     navigation: Exclude<DispatchDetailPageProps['navigation'], undefined>;
     badges: DispatchDetailPageProps['badges'];
     timeline: Exclude<DispatchDetailPageProps['timeline'], undefined>;
+    assignment_activity: Exclude<
+        DispatchDetailPageProps['assignment_activity'],
+        undefined
+    >;
 }

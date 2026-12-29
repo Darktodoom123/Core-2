@@ -1,16 +1,22 @@
-import { X } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSosJobIds } from '@/components/sos/active-sos';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
+import { currentDelay, lateReason, notSentTag } from './dispatch-attention';
+import {
+    declinedNames,
+    jobRunsOn,
+    missingTag,
+    sortByStart,
+} from './dispatch-desk-helpers';
+import { MonthDayList } from './month-day-list';
+import type { MonthTone as Tone } from './month-day-list';
 
-const DAY_MS = 86_400_000;
 const CHIPS_PER_DAY = 3;
-
-type Tone = 'draft' | 'info' | 'danger' | 'success' | 'neutral';
 
 /** v3 T02 chips: full tint and border, never a coloured side edge. */
 const CHIP: Record<Tone, string> = {
@@ -21,14 +27,6 @@ const CHIP: Record<Tone, string> = {
     neutral: 'border-neutral-fg/25 bg-pill-neutral text-neutral-fg',
 };
 
-const DOT: Record<Tone, string> = {
-    draft: 'bg-warning',
-    info: 'bg-info',
-    danger: 'bg-danger',
-    success: 'bg-success',
-    neutral: 'bg-neutral-fg',
-};
-
 function toneOf(job: DispatchJobViewModel, isUrgent: boolean): Tone {
     const value = job.status.value;
 
@@ -36,7 +34,12 @@ function toneOf(job: DispatchJobViewModel, isUrgent: boolean): Tone {
         return 'danger';
     }
 
-    if (value === 'draft' || value === 'pending_approval') {
+    // 'draft' is the warning tint.
+    if (
+        value === 'draft' ||
+        value === 'pending_approval' ||
+        lateReason(job) !== null
+    ) {
         return 'draft';
     }
 
@@ -47,19 +50,33 @@ function toneOf(job: DispatchJobViewModel, isUrgent: boolean): Tone {
     return value === 'completed' || value === 'cancelled' ? 'neutral' : 'info';
 }
 
-function needsCrew(job: DispatchJobViewModel): boolean {
-    return (
-        job.personnel_assignments.length === 0 ||
-        job.asset_assignments.length === 0
-    );
+/** What to say beside a job's status, most pressing first. */
+function flagsOf(
+    job: DispatchJobViewModel,
+    hasOpenSos: boolean,
+    isOverlapping: boolean,
+): string[] {
+    const late = lateReason(job);
+
+    return [
+        hasOpenSos ? 'SOS active' : null,
+        declinedNames(job) !== null ? 'Crew declined' : null,
+        currentDelay(job) !== null ? 'Delayed' : null,
+        late !== null ? `Late: ${late}` : null,
+        isOverlapping ? 'Overlap' : null,
+        missingTag(job),
+        notSentTag(job),
+    ].filter((flag): flag is string => flag !== null);
 }
 
 /**
  * v3 T02 month calendar: Mon–Sun weeks, up to three chips a day, "+N more"
- * opens the day's list. Selecting a chip opens the docked panel.
+ * opens the day's list. A job is on every day it runs, so a day's count equals
+ * the list for that day. Selecting a chip opens the docked panel.
  */
 export function MonthBoard({
     jobs,
+    matchingJobIds = null,
     conflicts,
     date,
     selectedJobId,
@@ -68,6 +85,8 @@ export function MonthBoard({
     onSelectJob,
 }: {
     jobs: DispatchJobViewModel[];
+    /** What the filters leave; null when nothing is filtered out. */
+    matchingJobIds?: ReadonlySet<number> | null;
     /** Accepted so Week and Month share one prop shape; the month does not group by unit. */
     assets?: unknown;
     conflicts: DerivedConflict[];
@@ -78,18 +97,24 @@ export function MonthBoard({
     onSelectJob: (id: number) => void;
 }) {
     const [openDay, setOpenDay] = useState<string | null>(null);
+    const openDayTrigger = useRef<HTMLButtonElement | null>(null);
     const today = localDateKey(new Date());
     const anchor = new Date(`${date}T00:00:00`);
     const monthStart = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
     const gridStart = new Date(
-        monthStart.getTime() - ((monthStart.getDay() + 6) % 7) * DAY_MS,
+        monthStart.getFullYear(),
+        monthStart.getMonth(),
+        1 - ((monthStart.getDay() + 6) % 7),
     );
-    const days = Array.from({ length: 42 }, (_, index) => {
-        const day = new Date(gridStart.getTime() + index * DAY_MS);
-        day.setHours(0, 0, 0, 0);
-
-        return day;
-    });
+    const days = Array.from(
+        { length: 42 },
+        (_, index) =>
+            new Date(
+                gridStart.getFullYear(),
+                gridStart.getMonth(),
+                gridStart.getDate() + index,
+            ),
+    );
     const weeks = Array.from({ length: 6 }, (_, index) =>
         days.slice(index * 7, index * 7 + 7),
     ).filter(
@@ -103,16 +128,17 @@ export function MonthBoard({
             .filter((conflict) => conflict.type === 'overlap')
             .map((conflict) => conflict.jobId),
     );
-    const byDay = new Map<string, DispatchJobViewModel[]>();
+    const orderedJobs = sortByStart(jobs);
+    const isUrgent = (job: DispatchJobViewModel) =>
+        currentDelay(job) !== null ||
+        overlapIds.has(job.id) ||
+        sosJobIds.has(job.id) ||
+        declinedNames(job) !== null;
 
-    for (const job of jobs) {
-        if (!job.scheduled_start) {
-            continue;
-        }
-
-        const key = localDateKey(new Date(job.scheduled_start));
-        byDay.set(key, [...(byDay.get(key) ?? []), job]);
-    }
+    const wordsFor = (job: DispatchJobViewModel) => [
+        job.status.label,
+        ...flagsOf(job, sosJobIds.has(job.id), overlapIds.has(job.id)),
+    ];
 
     const dayLabel = (day: Date) =>
         new Intl.DateTimeFormat('en-GB', {
@@ -135,245 +161,250 @@ export function MonthBoard({
                     {pageNote}
                 </p>
             )}
+            {/* A phone fits seven short days; a tablet scrolls the full ones. */}
             <div
-                role="grid"
-                aria-label="Dispatches by day"
-                className="mt-3 border-t border-line"
+                role="region"
+                aria-label="Month days"
+                tabIndex={0}
+                className="mt-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring max-lg:overflow-x-auto"
             >
                 <div
-                    role="row"
-                    className="grid h-8 grid-cols-7 bg-surface-subtle"
+                    role="grid"
+                    aria-label="Dispatches by day"
+                    className="border-t border-line md:max-lg:min-w-[640px]"
                 >
-                    {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(
-                        (name) => (
-                            <span
-                                key={name}
-                                role="columnheader"
-                                className="flex items-center pl-2.5 text-xs font-bold text-ink-soft"
-                            >
-                                {name}
-                            </span>
-                        ),
-                    )}
-                </div>
-                {weeks.map((week) => (
                     <div
-                        key={localDateKey(week[0])}
                         role="row"
-                        className="grid grid-cols-7 border-t border-divider"
+                        className="grid h-8 grid-cols-7 bg-surface-subtle"
                     >
-                        {week.map((day) => {
-                            const key = localDateKey(day);
-                            const dayJobs = byDay.get(key) ?? [];
-                            const inMonth =
-                                day.getMonth() === anchor.getMonth();
-                            const shown = dayJobs.slice(0, CHIPS_PER_DAY);
-                            const hidden = dayJobs.length - shown.length;
-                            const crewNeeded = dayJobs.filter(needsCrew).length;
-
-                            return (
-                                <div
-                                    key={key}
-                                    role="gridcell"
-                                    aria-label={`${dayLabel(day)}, ${dayJobs.length} ${dayJobs.length === 1 ? 'job' : 'jobs'}`}
-                                    className={cn(
-                                        'relative flex h-[158px] flex-col border-r border-divider px-2 pt-2 pb-2 last:border-r-0',
-                                        !inMonth && 'bg-surface-subtle/60',
-                                    )}
+                        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(
+                            (name) => (
+                                <span
+                                    key={name}
+                                    role="columnheader"
+                                    className="flex items-center text-xs font-bold text-ink-soft max-md:justify-center md:pl-2.5"
                                 >
-                                    <span
+                                    {name}
+                                </span>
+                            ),
+                        )}
+                    </div>
+                    {weeks.map((week, weekIndex) => (
+                        <div
+                            key={localDateKey(week[0])}
+                            role="row"
+                            className="relative grid grid-cols-7 border-t border-divider"
+                        >
+                            {week.map((day, dayIndex) => {
+                                const key = localDateKey(day);
+                                const allDayJobs = orderedJobs.filter((job) =>
+                                    jobRunsOn(job, key),
+                                );
+                                const dayJobs = matchingJobIds
+                                    ? allDayJobs.filter((job) =>
+                                          matchingJobIds.has(job.id),
+                                      )
+                                    : allDayJobs;
+                                const isFiltered =
+                                    dayJobs.length < allDayJobs.length;
+                                const countLabel = `${isFiltered ? `${dayJobs.length} of ` : ''}${allDayJobs.length} ${allDayJobs.length === 1 ? 'job' : 'jobs'}`;
+                                const inMonth =
+                                    day.getMonth() === anchor.getMonth();
+                                const shown = dayJobs.slice(0, CHIPS_PER_DAY);
+                                const hidden = dayJobs.length - shown.length;
+                                const crewNeeded = dayJobs.filter(
+                                    (job) => missingTag(job) !== null,
+                                ).length;
+                                const crewDeclined = dayJobs.filter(
+                                    (job) => declinedNames(job) !== null,
+                                ).length;
+                                const problems = dayJobs.filter(
+                                    (job) =>
+                                        isUrgent(job) ||
+                                        missingTag(job) !== null ||
+                                        lateReason(job) !== null,
+                                ).length;
+                                const openOrClose = (
+                                    trigger: HTMLButtonElement,
+                                ) => {
+                                    openDayTrigger.current = trigger;
+                                    setOpenDay(openDay === key ? null : key);
+                                };
+
+                                return (
+                                    <div
+                                        key={key}
+                                        role="gridcell"
+                                        aria-label={`${dayLabel(day)}, ${countLabel}`}
                                         className={cn(
-                                            'flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs font-semibold',
-                                            key === today
-                                                ? 'bg-ink font-bold text-surface'
-                                                : inMonth
-                                                  ? 'text-ink'
-                                                  : 'text-muted',
+                                            'relative flex min-w-0 flex-col border-r border-divider last:border-r-0 max-md:min-h-16 max-md:items-center max-md:pt-1 md:static md:min-h-[158px] md:px-2 md:pt-2 md:pb-2',
+                                            !inMonth && 'bg-surface-subtle/60',
                                         )}
                                     >
-                                        {day.getDate()}
-                                    </span>
-                                    <div className="mt-1.5 space-y-1">
-                                        {shown.map((job) => (
-                                            <button
-                                                key={job.id}
-                                                type="button"
-                                                onClick={() =>
-                                                    onSelectJob(job.id)
-                                                }
-                                                aria-pressed={
-                                                    selectedJobId === job.id
-                                                }
-                                                className={cn(
-                                                    'block h-[22px] w-full truncate rounded-md border px-2 text-left text-xs leading-5 font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring',
-                                                    CHIP[
-                                                        toneOf(
-                                                            job,
-                                                            overlapIds.has(
-                                                                job.id,
-                                                            ) ||
-                                                                sosJobIds.has(
-                                                                    job.id,
-                                                                ),
-                                                        )
-                                                    ],
-                                                    selectedJobId === job.id &&
-                                                        'ring-2 ring-ink',
-                                                )}
-                                            >
-                                                {sosJobIds.has(job.id)
-                                                    ? `SOS · ${job.reference}`
-                                                    : job.reference}
-                                            </button>
-                                        ))}
-                                        {hidden > 0 && (
+                                        <span
+                                            className={cn(
+                                                'flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs font-semibold',
+                                                key === today
+                                                    ? 'bg-ink font-bold text-surface'
+                                                    : inMonth
+                                                      ? 'text-ink'
+                                                      : 'text-muted',
+                                            )}
+                                        >
+                                            {day.getDate()}
+                                        </span>
+                                        {allDayJobs.length > 0 && (
                                             <button
                                                 type="button"
+                                                aria-haspopup="dialog"
                                                 aria-expanded={openDay === key}
-                                                onClick={() =>
-                                                    setOpenDay(
-                                                        openDay === key
-                                                            ? null
-                                                            : key,
+                                                aria-label={[
+                                                    `Open ${dayLabel(day)}: ${countLabel}`,
+                                                    problems > 0
+                                                        ? `${problems} ${problems === 1 ? 'needs' : 'need'} action`
+                                                        : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(', ')}
+                                                onClick={(event) =>
+                                                    openOrClose(
+                                                        event.currentTarget,
                                                     )
                                                 }
-                                                className="inline-flex min-h-7 items-center rounded-xs text-xs font-bold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
+                                                className="absolute inset-0 flex flex-col items-center justify-end gap-0.5 pb-1 text-xs font-bold text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring md:hidden"
                                             >
-                                                +{hidden} more
-                                            </button>
-                                        )}
-                                    </div>
-                                    {dayJobs.length > 0 && (
-                                        <span className="mt-auto truncate text-xs text-muted">
-                                            {dayJobs.length}{' '}
-                                            {dayJobs.length === 1
-                                                ? 'job'
-                                                : 'jobs'}
-                                            {crewNeeded > 0
-                                                ? ` · ${crewNeeded} needs crew`
-                                                : ''}
-                                        </span>
-                                    )}
-                                    {openDay === key && (
-                                        <div
-                                            role="dialog"
-                                            aria-label={`${dayLabel(day)} · ${dayJobs.length} jobs`}
-                                            className="absolute top-8 left-10 z-20 w-[296px] rounded-xl border border-line bg-surface shadow-(--shadow-hero)"
-                                        >
-                                            <div className="flex items-center justify-between border-b border-divider px-4 py-3">
-                                                <p className="text-sm font-bold text-ink">
-                                                    {dayLabel(day)} ·{' '}
-                                                    {dayJobs.length} jobs
-                                                </p>
-                                                <button
-                                                    type="button"
-                                                    aria-label="Close day"
-                                                    onClick={() =>
-                                                        setOpenDay(null)
-                                                    }
-                                                    className="flex h-7 w-7 items-center justify-center rounded text-ink-soft hover:bg-surface-subtle"
-                                                >
-                                                    <X
-                                                        className="h-4 w-4"
+                                                <span className="tabular-nums">
+                                                    {isFiltered
+                                                        ? `${dayJobs.length}/${allDayJobs.length}`
+                                                        : allDayJobs.length}
+                                                </span>
+                                                {problems > 0 && (
+                                                    <AlertTriangle
+                                                        className="size-3.5 text-danger"
                                                         aria-hidden="true"
                                                     />
+                                                )}
+                                            </button>
+                                        )}
+                                        <div className="mt-1.5 space-y-1 max-md:hidden">
+                                            {shown.map((job) => (
+                                                <button
+                                                    key={job.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        onSelectJob(job.id)
+                                                    }
+                                                    aria-pressed={
+                                                        selectedJobId === job.id
+                                                    }
+                                                    aria-label={[
+                                                        job.reference,
+                                                        ...wordsFor(job),
+                                                    ].join(', ')}
+                                                    title={[
+                                                        job.reference,
+                                                        ...wordsFor(job),
+                                                    ].join(', ')}
+                                                    className={cn(
+                                                        'block min-h-[22px] w-full rounded-md border px-1.5 py-0.5 text-left text-xs leading-4 font-semibold break-words focus-visible:outline-2 focus-visible:outline-focus-ring',
+                                                        CHIP[
+                                                            toneOf(
+                                                                job,
+                                                                isUrgent(job),
+                                                            )
+                                                        ],
+                                                        selectedJobId ===
+                                                            job.id &&
+                                                            'ring-2 ring-ink',
+                                                    )}
+                                                >
+                                                    {sosJobIds.has(job.id)
+                                                        ? `SOS · ${job.reference}`
+                                                        : lateReason(job) !==
+                                                            null
+                                                          ? `Late · ${job.reference}`
+                                                          : notSentTag(job)
+                                                            ? `${notSentTag(job)} · ${job.reference}`
+                                                            : job.reference}
                                                 </button>
-                                            </div>
-                                            <ul className="py-1">
-                                                {dayJobs.map((job) => {
-                                                    const tone = toneOf(
-                                                        job,
-                                                        overlapIds.has(
-                                                            job.id,
-                                                        ) ||
-                                                            sosJobIds.has(
-                                                                job.id,
-                                                            ),
-                                                    );
-
-                                                    return (
-                                                        <li key={job.id}>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setOpenDay(
-                                                                        null,
-                                                                    );
-                                                                    onSelectJob(
-                                                                        job.id,
-                                                                    );
-                                                                }}
-                                                                className="flex h-9 w-full items-center gap-2.5 px-4 text-left hover:bg-surface-subtle"
-                                                            >
-                                                                <span
-                                                                    className={cn(
-                                                                        'h-2 w-2 shrink-0 rounded-full',
-                                                                        DOT[
-                                                                            tone
-                                                                        ],
-                                                                    )}
-                                                                    aria-hidden="true"
-                                                                />
-                                                                <span className="w-[124px] shrink-0 truncate text-xs font-bold text-ink">
-                                                                    {
-                                                                        job.reference
-                                                                    }
-                                                                </span>
-                                                                <span
-                                                                    className={cn(
-                                                                        'truncate text-xs',
-                                                                        CHIP[
-                                                                            tone
-                                                                        ]
-                                                                            .split(
-                                                                                ' ',
-                                                                            )
-                                                                            .find(
-                                                                                (
-                                                                                    cls,
-                                                                                ) =>
-                                                                                    cls.startsWith(
-                                                                                        'text-',
-                                                                                    ),
-                                                                            ),
-                                                                    )}
-                                                                >
-                                                                    {
-                                                                        job
-                                                                            .status
-                                                                            .label
-                                                                    }
-                                                                    {needsCrew(
-                                                                        job,
-                                                                    ) &&
-                                                                    tone ===
-                                                                        'draft'
-                                                                        ? ' · Needs crew'
-                                                                        : ''}
-                                                                    {overlapIds.has(
-                                                                        job.id,
-                                                                    )
-                                                                        ? ' · Overlap'
-                                                                        : ''}
-                                                                    {sosJobIds.has(
-                                                                        job.id,
-                                                                    )
-                                                                        ? ' · Open SOS'
-                                                                        : ''}
-                                                                </span>
-                                                            </button>
-                                                        </li>
-                                                    );
-                                                })}
-                                            </ul>
+                                            ))}
+                                            {hidden > 0 && (
+                                                <button
+                                                    type="button"
+                                                    aria-haspopup="dialog"
+                                                    aria-expanded={
+                                                        openDay === key
+                                                    }
+                                                    aria-label={`${hidden} more ${hidden === 1 ? 'dispatch' : 'dispatches'} on ${dayLabel(day)}`}
+                                                    onClick={(event) =>
+                                                        openOrClose(
+                                                            event.currentTarget,
+                                                        )
+                                                    }
+                                                    className="inline-flex min-h-7 items-center rounded-xs text-xs font-bold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
+                                                >
+                                                    +{hidden} more
+                                                </button>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                ))}
+                                        {allDayJobs.length > 0 && (
+                                            <span className="mt-auto pt-1 text-xs break-words text-muted max-md:hidden">
+                                                {[
+                                                    countLabel,
+                                                    crewDeclined > 0
+                                                        ? `${crewDeclined} declined`
+                                                        : null,
+                                                    crewNeeded > 0
+                                                        ? `${crewNeeded} to assign`
+                                                        : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                            </span>
+                                        )}
+                                        {openDay === key && (
+                                            <MonthDayList
+                                                label={`${dayLabel(day)} · ${countLabel}`}
+                                                entries={dayJobs.map((job) => ({
+                                                    id: job.id,
+                                                    reference: job.reference,
+                                                    line: wordsFor(job).join(
+                                                        ' · ',
+                                                    ),
+                                                    tone: toneOf(
+                                                        job,
+                                                        isUrgent(job),
+                                                    ),
+                                                }))}
+                                                column={dayIndex}
+                                                opensUp={weekIndex > 2}
+                                                onSelect={(id) => {
+                                                    setOpenDay(null);
+                                                    onSelectJob(id);
+                                                }}
+                                                onDismiss={() =>
+                                                    setOpenDay(null)
+                                                }
+                                                onClose={() => {
+                                                    setOpenDay(null);
+                                                    openDayTrigger.current?.focus();
+                                                }}
+                                            />
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ))}
+                </div>
             </div>
+            <p className="flex items-center gap-1.5 border-t border-line px-4 py-3 text-xs text-ink-soft md:hidden">
+                <AlertTriangle
+                    className="size-3.5 shrink-0 text-danger"
+                    aria-hidden="true"
+                />
+                Needs action. Tap a day to see its jobs.
+            </p>
         </section>
     );
 }

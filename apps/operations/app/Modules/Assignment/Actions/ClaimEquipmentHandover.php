@@ -446,6 +446,7 @@ final class ClaimEquipmentHandover
             $assignmentType,
             $job,
             ignoreCurrentJobAssignment: true,
+            withExpiryDate: false, // the phone reads this sentence
         );
         if (! $assessment['eligible']) {
             return [

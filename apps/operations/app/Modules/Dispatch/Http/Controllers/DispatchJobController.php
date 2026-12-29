@@ -9,6 +9,9 @@ use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
 use App\Modules\Assignment\Queries\PersonnelCandidateQuery;
+use App\Modules\Assignment\Queries\PersonnelPrefill;
+use App\Modules\Assignment\Queries\SavedCrewCautions;
+use App\Modules\Assignment\Support\ExtraResourceCautions;
 use App\Modules\Dispatch\Actions\ConvertServiceRequestToDispatch;
 use App\Modules\Dispatch\Actions\CreateManualDispatchHandoff;
 use App\Modules\Dispatch\Actions\RescheduleDispatchJob;
@@ -21,6 +24,7 @@ use App\Modules\Dispatch\Http\Requests\UpdateDispatchResourceRequirementsRequest
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
+use App\Modules\Dispatch\Support\DispatchAssignmentActivity;
 use App\Modules\Dispatch\Support\DispatchScheduleUrl;
 use App\Modules\Dispatch\Support\DispatchTimeline;
 use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
@@ -28,8 +32,10 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Gpt\Services\SuggestionReview;
+use App\Platform\Idempotency\Services\IdempotentCommandService;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Workspace\Queries\DispatchAttentionRules;
 use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Http\Exceptions\VersionConflictException;
@@ -42,6 +48,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Throwable;
 
 final class DispatchJobController extends Controller
@@ -61,6 +68,7 @@ final class DispatchJobController extends Controller
                         fn ($assignment) => $assignment->where('user_id', $user->id),
                     )
                     ->with('user:id,name'),
+                ...DispatchJob::declinesVisibleTo($user),
                 'assetAssignments' => fn ($query) => $query
                     ->whereNull('active_until')
                     ->with('asset:id,code,name,kind,subtype,specifications,rated_capacity,capacity_unit,status,deleted_at'),
@@ -78,8 +86,37 @@ final class DispatchJobController extends Controller
         StoreDispatchJobRequest $request,
         ConvertServiceRequestToDispatch $convert,
         CreateManualDispatchHandoff $manual,
+        IdempotentCommandService $commands,
+    ): SymfonyResponse {
+        $booking = $request->safe()->except('command_id');
+        $commandId = $commands->resolveCommandId($request);
+        $create = fn (): RedirectResponse => $this->createBooking($request, $booking, $convert, $manual);
+
+        if ($commandId === null) {
+            return $create();
+        }
+
+        // A save that was interrupted is sent again: same id, same dispatch.
+        try {
+            return $commands->process($request->user(), $commandId, 'dispatch.book', null, $create, $booking);
+        } catch (ValidationException $exception) {
+            if (! array_key_exists('command_id', $exception->errors())) {
+                throw $exception;
+            }
+
+            throw ValidationException::withMessages([
+                'command_id' => 'This booking was already saved before your last changes. Find it in the list, or start over to book another one.',
+            ]);
+        }
+    }
+
+    /** @param  array<string, mixed>  $validated */
+    private function createBooking(
+        StoreDispatchJobRequest $request,
+        array $validated,
+        ConvertServiceRequestToDispatch $convert,
+        CreateManualDispatchHandoff $manual,
     ): RedirectResponse {
-        $validated = $request->validated();
         $scheduleDate = $validated['schedule_date'] ?? null;
         unset($validated['open_schedule'], $validated['schedule_date']);
 
@@ -113,6 +150,7 @@ final class DispatchJobController extends Controller
         int $dispatchJob,
         ListDispatchCandidatesRequest $filters,
         DispatchActivationReadinessQuery $readiness,
+        SavedCrewCautions $cautions,
         PersonnelCandidateQuery $personnelCandidates,
         AssetCandidateQuery $assetCandidates,
         BlockerAdviceReview $adviceReview,
@@ -146,6 +184,7 @@ final class DispatchJobController extends Controller
                             ->where(fn ($rental) => $rental->whereNull('active_until')->orWhere('active_until', '>', now()))
                             ->with('reservation:id,reference,status,dispatch_job_id'),
                     ]),
+                ...DispatchJob::declinesVisibleTo($user),
                 'assetAssignments' => fn ($query) => $query
                     ->whereNull('active_until')
                     ->with('asset:id,code,name,kind,subtype,specifications,rated_capacity,capacity_unit,status,deleted_at'),
@@ -210,6 +249,7 @@ final class DispatchJobController extends Controller
             'advice_prefill' => $advicePrefill,
             'suggestion_prefill' => $suggestionPrefill,
             'advice_notice' => $adviceNotice,
+            'personnel_prefill' => fn (): ?array => app(PersonnelPrefill::class)->for($job, request(), $canAssignResources),
             'pending_approval' => $pendingApproval,
             'latest_gpt_recommendation' => $latestGptRecommendation,
             'project_context' => $projectShift !== null && PlanningAccess::view($user) ? [
@@ -219,9 +259,14 @@ final class DispatchJobController extends Controller
                     ? '/?view=assign&assign_tab=coverage&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString()
                     : null,
             ] : null,
-            'job' => OperationsWorkspaceViewModel::job($job),
+            'job' => [
+                ...OperationsWorkspaceViewModel::job($job),
+                'attention_causes' => app(DispatchAttentionRules::class)->causesFor($user, [$job->id])[$job->id] ?? [],
+            ],
             // v3 M14 "Timeline & audit": the job's latest recorded events, oldest first.
             'timeline' => fn (): array => DispatchTimeline::for($job),
+            // A running job carries the same entries in execution.activity.
+            'assignment_activity' => fn (): array => $isOfficeExecution ? [] : app(DispatchAssignmentActivity::class)->for($job, $user),
             'personnel_candidates' => $canViewCandidates
                 ? ($isOfficeExecution
                     ? $this->rescueCandidatePage(
@@ -248,7 +293,7 @@ final class DispatchJobController extends Controller
                         'assets',
                     ), 'dispatch-candidates'))
                 : [],
-            'activation' => $readiness->make($job),
+            'activation' => [...$readiness->make($job), 'warnings' => [...$cautions->for($job, $user), ...($projectShift === null ? ExtraResourceCautions::for($job) : [])]],
             'execution' => $isOfficeExecution
                 ? DispatchExecutionViewModel::make($job, $user)
                 : null,

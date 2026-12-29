@@ -8,6 +8,7 @@ use App\Modules\Dvir\Models\DvirInspection;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
@@ -90,36 +91,45 @@ final class NonDispatchableAssetFilter
 
         $blocked->orWhereNotExists(static fn (QueryBuilder $passing) => self::passingClearance($passing));
 
-        $blocked->orWhere(static function (Builder $overdue): void {
-            $overdue->whereExists(MaintenanceWorkOrder::query()
-                ->selectRaw('1')
-                ->from('maintenance_work_orders as pm')
-                ->whereColumn('pm.operational_asset_id', 'operational_assets.id')
-                ->whereNotNull('pm.released_at')
-                ->whereNotNull('pm.next_due_at')
-                ->where('pm.next_due_at', '<', now())
-                ->whereNotExists(static function (QueryBuilder $newer): void {
-                    $newer->selectRaw('1')
-                        ->from('maintenance_work_orders as later_pm')
-                        ->whereColumn('later_pm.operational_asset_id', 'pm.operational_asset_id')
-                        ->whereNotNull('later_pm.released_at')
-                        ->whereNotNull('later_pm.next_due_at')
-                        ->where(static function (QueryBuilder $after): void {
-                            $after->whereColumn('later_pm.released_at', '>', 'pm.released_at')
-                                ->orWhere(static function (QueryBuilder $tie): void {
-                                    $tie->whereColumn('later_pm.released_at', 'pm.released_at')
-                                        ->whereColumn('later_pm.id', '>', 'pm.id');
-                                });
-                        });
-                })
-                ->toBase());
-        });
+        $blocked->orWhere(static fn (Builder $overdue) => self::whereMaintenanceDue($overdue, null, now()));
 
         $blocked->orWhere(static fn (Builder $permit) => AssetPermitStateFilter::whereAnyExpired($permit));
 
         if ((bool) config('fleet.block_missing_permits', false)) {
             $blocked->orWhere(static fn (Builder $permit) => AssetPermitStateFilter::whereAnyMissing($permit));
         }
+    }
+
+    /**
+     * The latest preventive maintenance date (BR-AST-008) falls in [$from, $before).
+     *
+     * @param  Builder<OperationalAsset>  $query
+     */
+    public static function whereMaintenanceDue(Builder $query, ?CarbonInterface $from, CarbonInterface $before): void
+    {
+        $query->whereExists(MaintenanceWorkOrder::query()
+            ->selectRaw('1')
+            ->from('maintenance_work_orders as pm')
+            ->whereColumn('pm.operational_asset_id', 'operational_assets.id')
+            ->whereNotNull('pm.released_at')
+            ->whereNotNull('pm.next_due_at')
+            ->when($from !== null, static fn (Builder $due) => $due->where('pm.next_due_at', '>=', $from))
+            ->where('pm.next_due_at', '<', $before)
+            ->whereNotExists(static function (QueryBuilder $newer): void {
+                $newer->selectRaw('1')
+                    ->from('maintenance_work_orders as later_pm')
+                    ->whereColumn('later_pm.operational_asset_id', 'pm.operational_asset_id')
+                    ->whereNotNull('later_pm.released_at')
+                    ->whereNotNull('later_pm.next_due_at')
+                    ->where(static function (QueryBuilder $after): void {
+                        $after->whereColumn('later_pm.released_at', '>', 'pm.released_at')
+                            ->orWhere(static function (QueryBuilder $tie): void {
+                                $tie->whereColumn('later_pm.released_at', 'pm.released_at')
+                                    ->whereColumn('later_pm.id', '>', 'pm.id');
+                            });
+                    });
+            })
+            ->toBase());
     }
 
     /**

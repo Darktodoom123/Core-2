@@ -589,6 +589,7 @@ describe('State machine fixes', () => {
                         version: 1,
                         reference: 'DSP-1',
                         title: 'Lift',
+                        status: { value: 'scheduled', label: 'Scheduled' },
                         client: 'Acme',
                         site: 'Yard',
                         scheduled_start: '2026-11-20T08:00:00Z',

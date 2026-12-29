@@ -11,7 +11,6 @@ export function AdvisoryResources({
     state: DispatchAdvisoryCardState;
 }) {
     const {
-        rec,
         busy,
         canReview,
         processing,
@@ -284,28 +283,24 @@ export function AdvisoryResources({
                         </ResourceGroup>
                     </div>
                 </div>
-            ) : !rec || pending ? (
+            ) : pending ? (
                 <div className="divide-y divide-line rounded-lg bg-surface-subtle/60 px-3">
                     <Placeholder
                         label="Crew"
                         icon={<Users className="h-4 w-4" aria-hidden="true" />}
                         subtitle={
-                            pending
-                                ? processing
-                                    ? 'Checking driver & operator qualifications'
-                                    : 'Queued for crew eligibility check'
-                                : 'Suggestions will appear here'
+                            processing
+                                ? 'Checking driver & operator qualifications'
+                                : 'Queued for crew eligibility check'
                         }
                     />
                     <Placeholder
                         label="Equipment"
                         icon={<Truck className="h-4 w-4" aria-hidden="true" />}
                         subtitle={
-                            pending
-                                ? processing
-                                    ? 'Matching cranes, transport trucks & flatbeds'
-                                    : 'Queued for asset capacity & schedule fit'
-                                : 'Suggestions will appear here'
+                            processing
+                                ? 'Matching cranes, transport trucks & flatbeds'
+                                : 'Queued for asset capacity & schedule fit'
                         }
                     />
                 </div>

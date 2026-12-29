@@ -410,6 +410,89 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         expect(document.documentElement.dataset.hasSos).toBeUndefined();
     });
 
+    it('keeps the person, job and unit readable on a phone and reserves the height the strip takes', () => {
+        const observed: Element[] = [];
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(private callback: () => void) {}
+                observe(element: Element) {
+                    observed.push(element);
+                    this.callback();
+                }
+                disconnect() {}
+            },
+        );
+        const height = vi
+            .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+            .mockReturnValue(56);
+        const acknowledged = incident({
+            status: { value: 'acknowledged', label: 'Acknowledged' },
+            acknowledged_at: at(13, 46),
+            asset: { id: 5, code: 'CRN-205', name: 'Liebherr' },
+        });
+
+        const { unmount } = render(
+            <SosTopStrip
+                incidents={[acknowledged]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+
+        const context = screen.getByText(
+            /Browser Crane Operator · R6-BROWSER-003 · CRN-205/,
+        );
+        expect(context).toHaveClass('basis-full', 'break-words');
+        expect(context).not.toHaveClass('h-4', 'overflow-hidden', 'truncate');
+        const strip = document.getElementById('sos-alert-strip')!;
+        expect(strip).toHaveClass('min-h-11');
+        expect(strip).not.toHaveClass('h-11');
+        expect(observed).toContain(strip);
+        expect(
+            document.documentElement.style.getPropertyValue(
+                '--sos-strip-offset',
+            ),
+        ).toBe('56px');
+
+        unmount();
+        expect(
+            document.documentElement.style.getPropertyValue(
+                '--sos-strip-offset',
+            ),
+        ).toBe('');
+        height.mockRestore();
+        vi.unstubAllGlobals();
+    });
+
+    it('keeps the reason and job site on a phone, after the person and unit, on two wrapping lines', () => {
+        render(
+            <SosTopStrip
+                incidents={[
+                    incident({ asset: { id: 5, code: 'CRN-205', name: 'L' } }),
+                ]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+
+        const reason = screen.getByText('Site accident', {
+            exact: false,
+            selector: '#sos-alert-strip span span',
+        });
+        const site = screen.getByText('Job site: Pier 4 yard', {
+            exact: false,
+            selector: '#sos-alert-strip span span',
+        });
+        const context = reason.parentElement!;
+        expect(context).toHaveClass('basis-full', 'max-[840px]:line-clamp-2');
+        expect(context.textContent).toBe(
+            'Browser Crane Operator · R6-BROWSER-003 · CRN-205 · Site accident · Job site: Pier 4 yard',
+        );
+        expect(reason).not.toHaveClass('hidden');
+        expect(site).not.toHaveClass('hidden');
+    });
+
     it('pins the countdown cue outside truncation and targets the lead incident for final-30s announcements', async () => {
         const newer = incident({
             id: 'sos-newer',

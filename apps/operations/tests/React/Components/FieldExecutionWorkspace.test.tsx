@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { FieldExecutionWorkspace } from '@/components/dispatch-detail/field-execution-workspace';
@@ -61,6 +61,87 @@ const capabilities = {
 };
 
 describe('FieldExecutionWorkspace', () => {
+    it('does not say it waits for acceptance once the crew accepted a dispatched job', () => {
+        render(
+            <FieldExecutionWorkspace
+                job={{
+                    ...job,
+                    status: { value: 'dispatched', label: 'Dispatched' },
+                    personnel_assignments: [
+                        {
+                            ...job.personnel_assignments[0],
+                            responded_at: '2026-09-08T06:17:00Z',
+                        },
+                    ],
+                }}
+                execution={{
+                    ...execution,
+                    status: { value: 'dispatched', label: 'Dispatched' },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Assigned operator accepted. Next, the crew starts the trip to the site.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+        const accepted = within(
+            screen.getByRole('list', { name: 'Field progress' }),
+        )
+            .getByText('Accepted')
+            .closest('li')!;
+        expect(accepted).toHaveAttribute('aria-current', 'step');
+        expect(accepted).not.toHaveTextContent('Not yet');
+        expect(accepted).not.toHaveTextContent('Time not recorded');
+    });
+
+    it('keeps a dispatched job waiting while anyone has not answered', () => {
+        render(
+            <FieldExecutionWorkspace
+                job={{
+                    ...job,
+                    status: { value: 'dispatched', label: 'Dispatched' },
+                    personnel_assignments: [
+                        ...job.personnel_assignments,
+                        {
+                            ...job.personnel_assignments[0],
+                            id: 2,
+                            user_id: 10,
+                            name: 'Second operator',
+                            response_status: {
+                                value: 'pending',
+                                label: 'Pending',
+                            },
+                        },
+                    ],
+                }}
+                execution={{
+                    ...execution,
+                    status: { value: 'dispatched', label: 'Dispatched' },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Waiting for Second operator to accept the job in the field app.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole('list', { name: 'Field progress' }))
+                .getByText('Accepted')
+                .closest('li'),
+        ).toHaveTextContent('Not yet');
+    });
+
     it('shows an honest empty evidence state and keeps restricted resources read only', () => {
         render(
             <FieldExecutionWorkspace
@@ -72,12 +153,24 @@ describe('FieldExecutionWorkspace', () => {
             />,
         );
 
-        expect(screen.getByText(/Current status:/)).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Work is under way. Next, the crew completes the job and records how it finished.',
+            ),
+        ).toBeInTheDocument();
         expect(screen.getByTestId('planned-location-name')).toHaveTextContent(
             'Pasig City',
         );
         expect(
             screen.queryByText(/Planned coordinates/),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('Site pin not set')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('group', { name: 'Weather observation' }),
+        ).not.toBeInTheDocument();
+        // The status is in the page header; it is not repeated here.
+        expect(
+            document.querySelector('[data-status-pill="true"]'),
         ).not.toBeInTheDocument();
         expect(
             screen.getByText(
@@ -147,7 +240,11 @@ describe('FieldExecutionWorkspace', () => {
                 'Refresh failed. Showing the last recorded execution snapshot.',
             ),
         ).toBeInTheDocument();
-        expect(screen.getByText(/Current status:/)).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Work is under way. Next, the crew completes the job and records how it finished.',
+            ),
+        ).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
         expect(reload).toHaveBeenCalledTimes(2);
@@ -263,19 +360,101 @@ describe('FieldExecutionWorkspace', () => {
             />,
         );
 
-        expect(screen.getByText(/Reported Delays \(1\)/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { name: 'Current delay' }),
+        ).toBeInTheDocument();
         expect(screen.getByText('Transit / Travel')).toBeInTheDocument();
         expect(
             screen.getByText('Heavy Traffic Congestion'),
         ).toBeInTheDocument();
-        expect(screen.getByText('+45m estimated impact')).toBeInTheDocument();
+        expect(screen.getByText('About 45 min')).toBeInTheDocument();
+        expect(
+            screen.getByText(/days ago\) by Assigned operator/),
+        ).toBeVisible();
         expect(
             screen.getAllByText('EDSA gridlock due to road re-blocking.'),
         ).toHaveLength(2);
+        // The second copy is the closed activity log.
+        expect(
+            document.querySelector('details#execution-activity'),
+        ).not.toHaveAttribute('open');
         expect(screen.getByText(/CR-001/)).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Delays (1)' }),
         ).toHaveAttribute('href', '#reported-delays');
+    });
+
+    it('lists every step with its recorded time and never invents one', () => {
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={{
+                    ...execution,
+                    status: { value: 'arrived', label: 'Arrived' },
+                    milestones: [
+                        {
+                            id: 1,
+                            status: { value: 'en_route', label: 'En route' },
+                            recorded_at: '2026-09-08T01:00:00Z',
+                        },
+                    ],
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+        const steps = within(
+            screen.getByRole('list', { name: 'Field progress' }),
+        ).getAllByRole('listitem');
+
+        expect(steps).toHaveLength(6);
+        expect(steps[0]).toHaveTextContent('DispatchedTime not recorded');
+        expect(steps[2]).toHaveTextContent(/En route.*09:00/);
+        expect(steps[3]).toHaveAttribute('aria-current', 'step');
+        expect(steps[3]).toHaveTextContent('Time not recorded');
+        expect(steps[4]).toHaveTextContent('WorkingNot yet');
+    });
+
+    it('keeps the newest delay in view and earlier ones closed, and calls them history once completed', () => {
+        const delay = (id: number, label: string) => ({
+            id,
+            context: { value: 'site' as const, label: 'On site' },
+            reason: 'other',
+            reason_label: label,
+            estimated_minutes: null,
+            notes: null,
+            reported_at: '2026-09-17T09:15:00Z',
+            reporter: null,
+            asset: null,
+        });
+        const delays = [delay(2, 'Rain'), delay(1, 'Late permit')];
+        const view = (status: { value: string; label: string }) => (
+            <FieldExecutionWorkspace
+                job={job}
+                execution={{ ...execution, status, delays } as never}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />
+        );
+        const { rerender } = render(
+            view({ value: 'working', label: 'Working' }),
+        );
+        const current = screen.getByRole('list', { name: 'Reported delays' });
+        expect(within(current).getAllByRole('listitem')).toHaveLength(1);
+        expect(current).toHaveTextContent('Rain');
+        expect(
+            screen.getByText('1 earlier delay').closest('details'),
+        ).not.toHaveAttribute('open');
+
+        rerender(view({ value: 'completed', label: 'Completed' }));
+        expect(
+            screen.getByRole('heading', { name: 'Reported delays (2)' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Finished: time not recorded.'),
+        ).toBeInTheDocument();
     });
 
     it('shows the completion record with meter, sign-off and a link to the full record', () => {

@@ -217,7 +217,10 @@ export function SosIncidentDetail({
                             </p>
                         </div>
                         {!isClosed && (
-                            <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
+                            <div
+                                data-sos-actions
+                                className="flex w-full flex-wrap items-start gap-2 sm:w-auto"
+                            >
                                 {incident.worker.phone ? (
                                     <a
                                         href={`tel:${incident.worker.phone}`}

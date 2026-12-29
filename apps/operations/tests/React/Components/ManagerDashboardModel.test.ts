@@ -21,6 +21,7 @@ import {
     upcomingJobs,
     visibleQueueItems,
 } from '@/components/dashboards/manager/manager-dashboard-model';
+import { blockedAssetItem } from '@/components/dashboards/manager/manager-dashboard-model.helpers';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
@@ -230,6 +231,23 @@ describe('manager action queue', () => {
             fuelRequests: 1,
             oldestWaitingSince: minutesAgo(90),
         });
+    });
+});
+
+describe('blocked unit reason', () => {
+    it('joins lines of a lockout record without doubling the punctuation', () => {
+        const item = blockedAssetItem(
+            asset(1, {
+                lockout: {
+                    lockout_reason:
+                        'Critical DVIR Defect Flagged (DVIR-1):\n• [FAIL] Brakes (Truck): Leak at the main line.\nRemarks: Do not move it\n• Tyre worn',
+                },
+            } as unknown as Partial<AssetViewModel>),
+        );
+
+        expect(item.detail).toBe(
+            'Brakes (Truck): Leak at the main line. Remarks: Do not move it; Tyre worn',
+        );
     });
 });
 
@@ -447,7 +465,7 @@ describe("today's schedule", () => {
         expect(sorted.map((item) => item.id)).toEqual([2, 3, 1]);
     });
 
-    it('summarizes state counts and reported delays for execution work only', () => {
+    it('counts each job in one state, whether or not it reported a delay', () => {
         const delay = { id: 1 } as DispatchJobViewModel['latest_delay'];
         const summary = summarizeSchedule([
             job(1, 'working', { latest_delay: delay }),
@@ -465,7 +483,6 @@ describe("today's schedule", () => {
                 awaiting_approval: 1,
                 needs_resources: 1,
             },
-            delayReported: 1,
         });
     });
 

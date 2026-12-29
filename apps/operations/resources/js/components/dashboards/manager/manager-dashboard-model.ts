@@ -76,6 +76,7 @@ export {
     nowMarkerPercent,
     upcomingJobs,
     dispatchDetailHref,
+    TODAY_URL,
 } from './manager-dashboard-model.schedule';
 
 /**

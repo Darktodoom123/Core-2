@@ -1,12 +1,25 @@
 import { router } from '@inertiajs/react';
-import { CalendarClock, Check, Lock, UserCheck } from 'lucide-react';
+import {
+    CalendarClock,
+    Check,
+    ClipboardList,
+    TriangleAlert,
+    UserCheck,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Suspense } from 'react';
 import {
     ActivateConfirmDialog,
     ActivationBlockedBanner,
 } from '@/components/dispatch-detail/activation-dialogs';
+import { ActivityLog } from '@/components/dispatch-detail/activity-log';
+import { DeclinedCrewNotice } from '@/components/dispatch-detail/declined-crew';
 import { DispatchContext } from '@/components/dispatch-detail/dispatch-context';
+import { MoreMenu } from '@/components/dispatch-detail/more-menu';
+import type { MoreMenuItem } from '@/components/dispatch-detail/more-menu';
+import type { OverviewAction } from '@/components/dispatch-detail/next-action';
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
+import { SiteCard } from '@/components/dispatch-detail/site-card';
 import { Button } from '@/components/ui';
 import { DispatchAdvisoryCard } from '@/components/workspace/dispatch-advisory-card';
 import { RecommendationDetails } from '@/components/workspace/gpt-workspace-section';
@@ -16,14 +29,27 @@ import {
     LifecycleControlsPanel,
     ResourceRequirementEditor,
 } from './dispatch-detail-lazy-panels';
-import { ACTIVATE_LOCK_REASON } from './dispatch-detail-page-helpers';
 import {
     DeferredPanelFallback,
     DispatchTimelineCard,
-    MoreMenu,
     RequirementFacts,
+    SavedResources,
 } from './dispatch-detail-page-parts';
 import type { DispatchDetailPageState } from './use-dispatch-detail-page';
+
+const PRIMARY_ICONS = {
+    activate: Check,
+    assign: UserCheck,
+    schedule: CalendarClock,
+    requirements: ClipboardList,
+    none: null,
+} satisfies Record<OverviewAction['kind'], LucideIcon | null>;
+
+function PrimaryIcon({ kind }: { kind: OverviewAction['kind'] }) {
+    const Icon = PRIMARY_ICONS[kind];
+
+    return Icon && <Icon className="h-4 w-4" aria-hidden="true" />;
+}
 
 export function DispatchDetailOverview({
     state,
@@ -35,12 +61,15 @@ export function DispatchDetailOverview({
 
     const {
         job,
-        activation,
         capabilities,
+        activation,
         latest_gpt_recommendation,
         timeline,
+        assignment_activity,
         reopenRequestKey,
         setReopenRequestKey,
+        cancelRequestKey,
+        setCancelRequestKey,
         activationRequest,
         activateConfirmOpen,
         setActivateConfirmOpen,
@@ -66,155 +95,130 @@ export function DispatchDetailOverview({
         refreshGptStatus,
         requestSuggestion,
         backToOrigin,
-        isTerminal,
         canSetSitePin,
         staleGptRecommendation,
         visibleGptRecommendation,
         readiness,
-        showRequirements,
         canAssignHere,
+        canEditRequirements,
+        canReschedule,
+        canCancelDispatch,
+        overviewAction,
     } = state;
+
+    const runPrimaryAction = () => {
+        switch (overviewAction.kind) {
+            case 'activate':
+                return setActivateConfirmOpen(true);
+            case 'schedule':
+                return openReschedule();
+            case 'requirements':
+                return setRequirementsOpen(true);
+            default:
+                return openAssign();
+        }
+    };
+    const showsDanger =
+        overviewAction.danger === true &&
+        !activationBlocked &&
+        !activationRequest.error;
+    const isPinned = job.site_latitude != null && job.site_longitude != null;
+    const moreItems: MoreMenuItem[] = [
+        canAssignHere &&
+            overviewAction.kind !== 'assign' && {
+                label: 'Assign crew & equipment',
+                onSelect: openAssign,
+            },
+        canEditRequirements &&
+            overviewAction.kind !== 'requirements' && {
+                label: 'Edit requirements',
+                onSelect: () => setRequirementsOpen(true),
+            },
+        canReschedule &&
+            overviewAction.kind !== 'schedule' && {
+                label: 'Change date and time',
+                onSelect: openReschedule,
+            },
+        canSetSitePin &&
+            isPinned && {
+                label: 'Change site pin',
+                onSelect: () => setPinOpen(true),
+            },
+        canCreateAnotherDispatch && {
+            label: 'Create another dispatch…',
+            onSelect: openCreateAnotherDispatch,
+        },
+        canCancelRental && {
+            label: 'Cancel rental…',
+            danger: true,
+            onSelect: () => {
+                setRentalCancelReason('');
+                setRentalCancelError(null);
+                setRentalCancelOpen(true);
+            },
+        },
+        canCancelDispatch && {
+            label: 'Cancel dispatch…',
+            danger: true,
+            onSelect: () => setCancelRequestKey((count) => count + 1),
+        },
+    ].filter((item) => item !== false);
 
     return (
         <>
-            {/* v3 M14 / M14s action bar: one gold action, the rest calm. */}
+            <DeclinedCrewNotice
+                declined={job.declined_assignments ?? []}
+                // The gold button right below already leads there.
+                onReplace={
+                    canAssignHere && overviewAction.kind !== 'assign'
+                        ? openAssign
+                        : undefined
+                }
+            />
+            {/* v3 M14 / M14s action bar: one gold action, the rest in More. */}
             <div
                 id="activate"
-                className="flex min-h-14 scroll-mt-24 flex-wrap items-center gap-2.5"
+                className="flex min-h-14 scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-2"
             >
-                {capabilities.activate && activation.ready && (
+                {overviewAction.label !== null && (
                     <Button
                         type="button"
                         variant="primary"
                         size="xl"
-                        disabled={activationRequest.processing}
+                        disabled={
+                            overviewAction.kind === 'activate' &&
+                            activationRequest.processing
+                        }
                         aria-describedby="activate-lock-reason"
-                        onClick={() => setActivateConfirmOpen(true)}
+                        onClick={runPrimaryAction}
                     >
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                        Activate
+                        <PrimaryIcon kind={overviewAction.kind} />
+                        {overviewAction.label}
                     </Button>
                 )}
-                {canAssignHere && (
-                    <Button
-                        type="button"
-                        variant={activation.ready ? 'secondary' : 'primary'}
-                        size={activation.ready ? 'lg' : 'xl'}
-                        onClick={openAssign}
-                    >
-                        <UserCheck className="h-4 w-4" aria-hidden="true" />
-                        Assign crew &amp; equipment
-                    </Button>
-                )}
-                {showRequirements && capabilities.update_requirements && (
-                    <Button
-                        type="button"
-                        variant="quiet"
-                        size="lg"
-                        className="px-4"
-                        onClick={() => setRequirementsOpen(true)}
-                    >
-                        Edit requirements
-                    </Button>
-                )}
-                {canSetSitePin && (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="lg"
-                        onClick={() => setPinOpen(true)}
-                    >
-                        Set site pin
-                    </Button>
-                )}
-                {capabilities.reschedule && !isTerminal && (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="lg"
-                        onClick={openReschedule}
-                    >
-                        <CalendarClock className="h-4 w-4" aria-hidden="true" />
-                        Reschedule
-                    </Button>
-                )}
-                {capabilities.activate && (
-                    <>
-                        {!activation.ready && (
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="lg"
-                                locked
-                                disabled={activationRequest.processing}
-                                aria-describedby="activate-lock-reason"
-                                onClick={() => setActivateConfirmOpen(true)}
-                            >
-                                <Lock className="h-4 w-4" aria-hidden="true" />
-                                Activate
-                            </Button>
-                        )}
-                        <p
-                            id="activate-lock-reason"
-                            role={activationRequest.error ? 'alert' : undefined}
-                            className={cn(
-                                'ml-1.5 text-xs',
-                                activationRequest.error
-                                    ? 'font-semibold text-danger'
-                                    : 'text-ink-soft',
-                            )}
-                        >
-                            {activationBlocked
-                                ? `Fix the ${activationRequest.blockers.length === 1 ? 'blocker' : `${activationRequest.blockers.length} blockers`} below, then press Activate again.`
-                                : (activationRequest.error ??
-                                  (activation.ready
-                                      ? 'Ready to activate'
-                                      : (activation.blockers[0] ??
-                                        ACTIVATE_LOCK_REASON)))}
-                        </p>
-                    </>
-                )}
-                <MoreMenu
-                    items={[
-                        ...(canCreateAnotherDispatch
-                            ? [
-                                  {
-                                      label: 'Create another dispatch…',
-                                      onSelect: openCreateAnotherDispatch,
-                                  },
-                              ]
-                            : []),
-                        ...(canCancelRental
-                            ? [
-                                  {
-                                      label: 'Cancel rental…',
-                                      danger: true,
-                                      onSelect: () => {
-                                          setRentalCancelReason('');
-                                          setRentalCancelError(null);
-                                          setRentalCancelOpen(true);
-                                      },
-                                  },
-                              ]
-                            : []),
-                        ...(capabilities.cancel && !isTerminal
-                            ? [
-                                  {
-                                      label: 'Cancel dispatch…',
-                                      danger: true,
-                                      onSelect: () =>
-                                          document
-                                              .getElementById(
-                                                  'lifecycle-controls',
-                                              )
-                                              ?.scrollIntoView({
-                                                  block: 'start',
-                                              }),
-                                  },
-                              ]
-                            : []),
-                    ]}
-                />
+                <p
+                    id="activate-lock-reason"
+                    role={activationRequest.error ? 'alert' : undefined}
+                    className={cn(
+                        'min-w-0 flex-1 basis-48 text-sm',
+                        activationRequest.error
+                            ? 'font-semibold text-danger'
+                            : showsDanger
+                              ? 'font-semibold text-danger-strong'
+                              : 'text-ink-soft',
+                    )}
+                >
+                    {showsDanger && (
+                        <TriangleAlert
+                            className="mr-1.5 inline size-4 align-text-bottom"
+                            aria-hidden="true"
+                        />
+                    )}
+                    {activationBlocked
+                        ? `Fix the ${activationRequest.blockers.length === 1 ? 'blocker' : `${activationRequest.blockers.length} blockers`} below, then activate again.`
+                        : (activationRequest.error ?? overviewAction.reason)}
+                </p>
+                <MoreMenu items={moreItems} />
             </div>
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
                 <section
@@ -235,7 +239,16 @@ export function DispatchDetailOverview({
                             onClose={activationRequest.dismiss}
                         />
                     )}
-                    <ReadinessChecks checks={readiness} interactive={false} />
+                    {!activationBlocked && (
+                        <ReadinessChecks
+                            checks={readiness}
+                            interactive={false}
+                        />
+                    )}
+                    <SavedResources
+                        job={job}
+                        checks={activationBlocked ? [] : readiness}
+                    />
                     <RequirementFacts job={job} />
                     {capabilities.request_gpt_assistance && (
                         <div className="mt-4">
@@ -321,7 +334,16 @@ export function DispatchDetailOverview({
                     )}
                 </section>
                 <div className="min-w-0 space-y-4">
+                    <SiteCard
+                        latitude={job.site_latitude}
+                        longitude={job.site_longitude}
+                        notes={job.site_notes}
+                        onSetPin={
+                            canSetSitePin ? () => setPinOpen(true) : undefined
+                        }
+                    />
                     <DispatchTimelineCard events={timeline} />
+                    <ActivityLog activity={assignment_activity} />
                     <div id="lifecycle-controls">
                         <Suspense fallback={<DeferredPanelFallback />}>
                             <LifecycleControlsPanel
@@ -332,6 +354,11 @@ export function DispatchDetailOverview({
                                 onReopenRequestHandled={() =>
                                     setReopenRequestKey(0)
                                 }
+                                cancelRequestKey={cancelRequestKey}
+                                onCancelRequestHandled={() =>
+                                    setCancelRequestKey(0)
+                                }
+                                hideCancelCard
                             />
                         </Suspense>
                     </div>
@@ -340,6 +367,7 @@ export function DispatchDetailOverview({
             <ActivateConfirmDialog
                 open={activateConfirmOpen}
                 job={job}
+                cautions={activation.warnings}
                 processing={activationRequest.processing}
                 onClose={() => setActivateConfirmOpen(false)}
                 onConfirm={() =>
@@ -356,7 +384,7 @@ export function DispatchDetailOverview({
                     onPinOpenChange={setPinOpen}
                 />
             )}
-            {showRequirements && capabilities.update_requirements && (
+            {canEditRequirements && (
                 <Suspense fallback={null}>
                     <ResourceRequirementEditor
                         key={job.id}

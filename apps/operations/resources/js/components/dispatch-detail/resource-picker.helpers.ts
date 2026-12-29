@@ -13,9 +13,61 @@ export type ReassignmentTarget = {
     id: number;
     name: string;
     type: string;
+    /**
+     * This person declined and their assignment is already closed, so the
+     * replacement is added and nothing is ended.
+     */
+    declined?: { reason: string | null; responded_at: string | null };
 };
 
 export type Candidate = PersonnelCandidateViewModel | AssetCandidateViewModel;
+
+const SENT_STATUSES = [
+    'dispatched',
+    'accepted',
+    'en_route',
+    'arrived',
+    'working',
+];
+
+/** What the crew hears of a replacement. Only a sent job is on their list to do. */
+export function replacementNotice(
+    status: string,
+    target?: ReassignmentTarget,
+): string {
+    if (SENT_STATUSES.includes(status)) {
+        return 'Crew will be notified of the change immediately on the field app (no extra approval step).';
+    }
+
+    const later =
+        'Not sent yet: the job goes to the crew when the dispatch is activated.';
+
+    // The server tells a swapped person at once, sent or not.
+    return target?.kind === 'asset'
+        ? later
+        : `${later} A person you swap is told of the swap now.`;
+}
+
+/** Can be assigned, with something the manager should read first. */
+export function personnelHasCaution(
+    candidate: PersonnelCandidateViewModel,
+): boolean {
+    return (
+        candidate.eligible &&
+        ((candidate.warnings?.length ?? 0) > 0 ||
+            isCredentialExpiringSoon(candidate) ||
+            Boolean(candidate.declined_this_job))
+    );
+}
+
+export function isCredentialExpiringSoon(
+    candidate: PersonnelCandidateViewModel,
+): boolean {
+    return (
+        candidate.credential.status === 'valid' &&
+        Boolean(candidate.credential.expires_soon)
+    );
+}
 
 export function isCompatibleCandidate(
     candidate: Candidate,
@@ -120,6 +172,10 @@ export function titleCase(value: string): string {
 }
 
 export function replacementActionLabel(target?: ReassignmentTarget): string {
+    if (target?.declined) {
+        return 'Assign replacement';
+    }
+
     if (target?.kind === 'asset') {
         return 'Replace equipment';
     }
@@ -151,6 +207,10 @@ export function compatibleResourceLabel(target?: ReassignmentTarget): string {
 }
 
 export function replacementTitle(target?: ReassignmentTarget): string {
+    if (target?.declined) {
+        return `Replace ${target.name}`;
+    }
+
     return `Replace ${
         target?.kind === 'asset'
             ? 'equipment'

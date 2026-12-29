@@ -11,12 +11,12 @@ import { Badge, EmptyState, StatusBadge } from '@/components/ui';
 import type { SosIncidentViewModel } from '@/types/workspace';
 import {
     describeSosAccuracy,
-    formatSosAge,
     formatSosCoordinates,
     formatSosCoordinatesDms,
     formatSosTimestamp,
     humanizeSosValue,
 } from './sos-helpers';
+import { LiveAge } from './sos-incident-detail.parts';
 import { useSosPlaceName } from './use-sos-place-name';
 import type { SosPlaceName } from './use-sos-place-name';
 
@@ -180,7 +180,7 @@ export function SosLocationSummary({
                             {location.captured_at && (
                                 <span className="font-normal text-ink-soft">
                                     {' '}
-                                    · {formatSosAge(location.captured_at)}
+                                    · <LiveAge value={location.captured_at} />
                                 </span>
                             )}
                         </span>

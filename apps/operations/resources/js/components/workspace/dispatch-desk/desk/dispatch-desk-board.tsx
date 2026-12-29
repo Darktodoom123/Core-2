@@ -20,11 +20,11 @@ export function DispatchDeskBoard({ desk }: { desk: DispatchDeskViewState }) {
         mode,
         search,
         conflicts,
-        assignmentCount,
         attentionCount,
-        filteredJobs,
+        boardJobs,
+        matchingJobIds,
+        boardNote,
         panelOpen,
-        changeDesk,
         selectJob,
         resetFilters,
         isMonthBoard,
@@ -50,17 +50,14 @@ export function DispatchDeskBoard({ desk }: { desk: DispatchDeskViewState }) {
                 >
                     <div className={cn('min-w-0', hideForReview)}>
                         <Board
-                            jobs={filteredJobs}
+                            jobs={boardJobs}
+                            matchingJobIds={matchingJobIds}
                             assets={assets ?? []}
                             conflicts={conflicts}
                             date={state.date}
                             selectedJobId={state.selectedJobId}
                             onSelectJob={selectJob}
-                            pageNote={
-                                search.page && search.page.last_page > 1
-                                    ? `Showing page ${search.page.current_page} of ${search.page.last_page}. More jobs this week are on later pages — empty slots do not mean a unit is free.`
-                                    : null
-                            }
+                            pageNote={boardNote}
                             toolbar={
                                 <DeskToolbar
                                     view={state.view}
@@ -69,35 +66,20 @@ export function DispatchDeskBoard({ desk }: { desk: DispatchDeskViewState }) {
                                     date={state.date}
                                     filters={filters}
                                     attentionCount={attentionCount}
-                                    assignmentCount={assignmentCount}
                                     completeSearch={Boolean(search.page)}
                                     refreshing={refreshing || search.pending}
-                                    onQuery={(value) =>
-                                        changeDesk(() => setQuery(value))
-                                    }
-                                    onSource={(value) =>
-                                        changeDesk(() => setSource(value))
-                                    }
+                                    onQuery={(value) => setQuery(value)}
+                                    onSource={(value) => setSource(value)}
                                     onAttention={(value) =>
-                                        changeDesk(() =>
-                                            setAttentionOnly(value),
-                                        )
+                                        setAttentionOnly(value)
                                     }
                                     onNeedsAssignment={(value) =>
-                                        changeDesk(() =>
-                                            setNeedsAssignmentOnly(value),
-                                        )
+                                        setNeedsAssignmentOnly(value)
                                     }
                                     onReset={resetFilters}
-                                    onDate={(value) =>
-                                        changeDesk(() => setDate(value))
-                                    }
-                                    onMode={(value) =>
-                                        changeDesk(() => setMode(value))
-                                    }
-                                    onPeriod={(value) =>
-                                        changeDesk(() => setPeriod(value))
-                                    }
+                                    onDate={(value) => setDate(value)}
+                                    onMode={(value) => setMode(value)}
+                                    onPeriod={(value) => setPeriod(value)}
                                 />
                             }
                         />

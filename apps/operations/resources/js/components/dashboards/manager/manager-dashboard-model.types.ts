@@ -108,7 +108,6 @@ export interface JobInterval {
 export interface ScheduleSummary {
     total: number;
     counts: Record<ScheduleState, number>;
-    delayReported: number;
 }
 
 export interface TimelineWindow {

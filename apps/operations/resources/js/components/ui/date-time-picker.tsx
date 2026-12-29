@@ -26,13 +26,14 @@ export function DateTimePicker(props: DateTimePickerProps) {
         className,
         includeTime,
         isOpen,
-        setIsOpen,
+        isNarrow,
+        openPicker,
         triggerRef,
         popoverRef,
+        bodyRef,
         isMounted,
         coords,
         errorId,
-        updatePosition,
         handleClear,
         handlePopoverKeyDown,
     } = picker;
@@ -40,6 +41,20 @@ export function DateTimePicker(props: DateTimePickerProps) {
     const canClear = Boolean(value) && !disabled;
 
     const popoverContent = (
+        <>
+        {isOpen && (
+            // Holds clicks beside the open picker, but never over the SOS strip.
+            <div
+                aria-hidden="true"
+                data-testid="date-time-picker-backdrop"
+                onMouseDown={(event) => event.preventDefault()}
+                className="fixed inset-x-0 bottom-0"
+                style={{
+                    top: `max(${coords.sosOffset}px, var(--sos-strip-offset, var(--sos-strip-h, 0px)))`,
+                    zIndex: 54,
+                }}
+            />
+        )}
         <AnimatePresence>
             {isOpen && (
                 <motion.div
@@ -61,18 +76,34 @@ export function DateTimePicker(props: DateTimePickerProps) {
                     aria-label="Date and time picker"
                     tabIndex={-1}
                     onKeyDown={handlePopoverKeyDown}
-                    className="max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-line bg-surface p-3.5 shadow-2xl outline-hidden ring-1 ring-black/10 dark:ring-white/10"
+                    className="flex max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl outline-hidden ring-1 ring-black/10 dark:ring-white/10"
                 >
-                    <DateTimePickerPresets picker={picker} />
-
-                    <DateTimePickerCalendar picker={picker} />
-
-                    <DateTimePickerTime picker={picker} />
+                    <div
+                        ref={bodyRef}
+                        data-testid="date-time-picker-body"
+                        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5"
+                    >
+                        {isNarrow ? (
+                            // On a phone the time box must show without scrolling.
+                            <>
+                                <DateTimePickerTime picker={picker} />
+                                <DateTimePickerCalendar picker={picker} />
+                                <DateTimePickerPresets picker={picker} />
+                            </>
+                        ) : (
+                            <>
+                                <DateTimePickerPresets picker={picker} />
+                                <DateTimePickerCalendar picker={picker} />
+                                <DateTimePickerTime picker={picker} />
+                            </>
+                        )}
+                    </div>
 
                     <DateTimePickerFooter picker={picker} />
                 </motion.div>
             )}
         </AnimatePresence>
+        </>
     );
 
     return (
@@ -89,7 +120,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
                         )}
                     </label>
                     {(optional || /\((optional)\)/i.test(label)) && (
-                        <span className="text-[11px] font-normal tracking-normal text-ink-soft lowercase">
+                        <span className="text-xs font-normal tracking-normal text-ink-soft lowercase">
                             (optional)
                         </span>
                     )}
@@ -103,10 +134,8 @@ export function DateTimePicker(props: DateTimePickerProps) {
                     ref={triggerRef}
                     type="button"
                     disabled={disabled}
-                    onClick={() => {
-                        if (!isOpen) updatePosition();
-                        setIsOpen((prev) => !prev);
-                    }}
+                    onClick={openPicker}
+                    aria-haspopup="dialog"
                     aria-expanded={isOpen}
                     aria-invalid={error ? 'true' : undefined}
                     aria-describedby={errorId}

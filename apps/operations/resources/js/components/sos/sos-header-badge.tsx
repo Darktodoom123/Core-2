@@ -1,6 +1,7 @@
 import { Siren } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { SosIncidentViewModel } from '@/types/workspace';
+import { useSosNow } from './sos-clock';
 import {
     describeSosEscalation,
     describeSosStrip,
@@ -48,24 +49,11 @@ function formatPillAge(receivedAt: string, now: number): string {
  * `#sos-alert-strip` jump target, live age ticker, and assertive announcements.
  */
 export function SosHeaderBadge({ incidents, onOpen }: SosHeaderBadgeProps) {
-    const [now, setNow] = useState(() => Date.now());
+    const now = useSosNow({
+        serverNow: incidents[0]?.server_now,
+        ticking: incidents.length > 0,
+    });
     const announcement = useSosAnnouncement(incidents);
-
-    // Tick every 1s while an unacknowledged incident is live so escalation age/state stays exact.
-    const hasUnacknowledged = incidents.some(
-        (incident) => incident.status.value !== 'acknowledged',
-    );
-
-    useEffect(() => {
-        if (incidents.length === 0) {
-            return;
-        }
-
-        const intervalMs = hasUnacknowledged ? 1_000 : 15_000;
-        const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-
-        return () => window.clearInterval(timer);
-    }, [hasUnacknowledged, incidents.length]);
 
     // Global Alt+S keyboard shortcut to jump directly to active SOS.
     useEffect(() => {

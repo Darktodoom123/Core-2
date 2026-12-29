@@ -42,6 +42,7 @@ export function LifecycleCancelControls({
         cancelReasonError,
         isInField,
         canCancel,
+        hideCancelCard,
         expectedCancelRef,
         closeCancelModal,
         handleCancel,
@@ -50,7 +51,7 @@ export function LifecycleCancelControls({
 
     return (
         <>
-            {canCancel && (
+            {canCancel && !hideCancelCard && (
                 <div className="rounded-xl border border-line bg-surface p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0">

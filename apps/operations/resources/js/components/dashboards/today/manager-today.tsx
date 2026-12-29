@@ -11,8 +11,9 @@ import { useNow } from '@/components/dashboards/manager/use-now';
 import { useTodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
-import { deriveDispatchDeskConflicts } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { hasCause } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
+import { formatDay } from '@/lib/formatters';
 import type {
     ApprovalViewModel,
     AssetViewModel,
@@ -66,19 +67,11 @@ export interface ManagerTodayProps {
     onNeedCountChange?: (count: number) => void;
 }
 
-const HERO_WHEN = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-});
-
 /** "Wed 11 Nov, 14:00" */
 function heroWhen(job: DoNowItem['job']): string | null {
     const start = job ? jobInterval(job)?.start : null;
 
-    return start
-        ? `${HERO_WHEN.format(start)}, ${formatClockTime(start)}`
-        : null;
+    return start ? `${formatDay(start)}, ${formatClockTime(start)}` : null;
 }
 
 /**
@@ -129,6 +122,7 @@ export function ManagerToday({
         refreshKey: workspaceRefresh?.refreshed_at,
     });
     const todayJobs = today.status === 'ready' ? today.jobs : null;
+    const tomorrowJobs = tomorrow.status === 'ready' ? tomorrow.jobs : null;
     const [skipped, setSkipped] = useState(0);
 
     const doNow = useMemo(
@@ -141,6 +135,7 @@ export function ManagerToday({
                     fuelRequests,
                     capabilities,
                     todayJobs,
+                    tomorrowJobs,
                     gptRecommendations,
                     canDecideAi: Boolean(
                         capabilities.decide_gpt_recommendation,
@@ -159,6 +154,7 @@ export function ManagerToday({
             gptRecommendations,
             now,
             todayJobs,
+            tomorrowJobs,
         ],
     );
     const fleet = useMemo(
@@ -173,12 +169,20 @@ export function ManagerToday({
         [todayJobs, now],
     );
 
-    const isChecking = today.status === 'loading';
-    const loadingNote = isChecking
-        ? "Checking today's dispatches for missing crew and overlaps…"
-        : today.status === 'error'
-          ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
-          : null;
+    const isChecking =
+        today.status === 'loading' || tomorrow.status === 'loading';
+    const hasFailedCheck =
+        today.status === 'error' ||
+        tomorrow.status === 'error' ||
+        // The list is still shown, but the last check of it failed.
+        Boolean(today.error || tomorrow.error);
+    const scheduleNote = isChecking
+        ? 'Checking dispatches for declined or missing crew, late jobs, delays and overlaps…'
+        : hasFailedCheck
+          ? 'Some dispatches could not be checked, so declined or missing crew, late jobs, delays and overlaps may be absent.'
+          : today.status === 'ready'
+            ? 'Dispatches are checked for today and tomorrow. Dispatch lists every date.'
+            : null;
 
     const partialScopeNotes = useMemo(() => {
         const notes: string[] = [];
@@ -186,6 +190,18 @@ export function ManagerToday({
         if (fleet.partial) {
             notes.push(
                 `the first ${fleet.loaded} of ${fleet.total} fleet assets`,
+            );
+        }
+
+        if (today.truncated) {
+            notes.push(
+                `the first ${today.jobs.length} of ${today.total} dispatches today`,
+            );
+        }
+
+        if (tomorrow.truncated) {
+            notes.push(
+                `the first ${tomorrow.jobs.length} of ${tomorrow.total} dispatches tomorrow`,
             );
         }
 
@@ -204,6 +220,12 @@ export function ManagerToday({
         fleet.partial,
         fleet.total,
         fuelRequests.length,
+        today.jobs.length,
+        today.total,
+        today.truncated,
+        tomorrow.jobs.length,
+        tomorrow.total,
+        tomorrow.truncated,
     ]);
 
     const snapshotScopeNote =
@@ -231,22 +253,17 @@ export function ManagerToday({
     const overlapJobIds = useMemo(
         () =>
             new Set(
-                todayJobs
-                    ? deriveDispatchDeskConflicts({
-                          jobs: todayJobs,
-                          assets,
-                          approvals: [],
-                          gptRecommendations: [],
-                      })
-                          .filter((conflict) => conflict.type === 'overlap')
-                          .map((conflict) => conflict.jobId)
-                          .filter((id): id is number => id !== undefined)
-                    : [],
+                (todayJobs ?? [])
+                    .filter((job) => hasCause(job, 'schedule_overlap'))
+                    .map((job) => job.id),
             ),
-        [assets, todayJobs],
+        [todayJobs],
     );
     const freeCranes = useMemo(
-        () => (hero?.job ? nextFreeCranes(assets, todayJobs ?? []) : null),
+        () =>
+            hero?.job
+                ? nextFreeCranes(assets, todayJobs ?? [], hero.job)
+                : null,
         [assets, hero, todayJobs],
     );
 
@@ -277,11 +294,16 @@ export function ManagerToday({
                     ) : (
                         <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
                             <h2 className="text-xl font-bold text-ink">
-                                Nothing needs you right now
+                                {isChecking
+                                    ? 'Checking what needs you…'
+                                    : hasFailedCheck
+                                      ? 'Some dispatches could not be checked'
+                                      : 'Nothing needs you right now'}
                             </h2>
                             <p className="mt-1.5 text-sm text-ink-soft">
-                                New blockers, conflicts and requests will appear
-                                here as they arrive.
+                                {hasFailedCheck && !isChecking
+                                    ? 'Nothing else needs you. Open Dispatch to check today and tomorrow.'
+                                    : 'New blockers, conflicts and requests will appear here as they arrive.'}
                             </p>
                             {snapshotScopeNote && (
                                 <p
@@ -304,9 +326,14 @@ export function ManagerToday({
                             {snapshotScopeNote}
                         </p>
                     )}
-                    {loadingNote && (
-                        <p className="text-xs text-muted" role="status">
-                            {loadingNote}
+                    {scheduleNote && (
+                        <p
+                            className="text-xs text-muted"
+                            role={
+                                isChecking || hasFailedCheck ? 'status' : 'note'
+                            }
+                        >
+                            {scheduleNote}
                         </p>
                     )}
                     <HandledToday
@@ -318,16 +345,15 @@ export function ManagerToday({
                 <div className="min-w-0 space-y-5">
                     <TodayAgenda
                         today={today}
-                        tomorrow={
-                            tomorrow.status === 'ready' ? tomorrow.jobs : null
-                        }
+                        tomorrow={tomorrow.status === 'ready' ? tomorrow : null}
                         now={now}
                         sosJobIds={sosJobIds}
                         overlapJobIds={overlapJobIds}
                         canOpenDispatch={canSeeDispatch}
-                        onOpenSchedule={() =>
+                        onOpenSchedule={(dateKey) =>
                             onNavigate('dispatch', {
                                 dispatch_view: 'schedule',
+                                ...(dateKey && { dispatch_date: dateKey }),
                             })
                         }
                     />

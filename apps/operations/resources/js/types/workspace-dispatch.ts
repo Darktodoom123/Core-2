@@ -36,10 +36,39 @@ export interface DispatchAssignmentViewModel {
     response_reason: string | null;
     credential?: {
         label: string;
+        /** The certificate itself, e.g. "TESDA NC II"; null when not recorded. */
+        name?: string | null;
+        /** `valid`, `expired`, `missing`, … judged at the scheduled start. */
         status: string;
         expires_at: string | null;
     } | null;
 }
+
+/** A person who declined and has not been replaced; not part of the current crew. */
+export interface DeclinedAssignmentViewModel {
+    assignment_id: number;
+    user_id: number;
+    name: string;
+    type: 'driver' | 'crane_operator';
+    type_label: string;
+    reason: string | null;
+    responded_at: string | null;
+}
+
+/** Why a job needs attention, decided by the server (same rule as the desk filter). */
+export type DispatchAttentionCause =
+    | 'crew_declined'
+    | 'delayed'
+    | 'not_started'
+    | 'past_end'
+    | 'schedule_overlap'
+    | 'unit_problem'
+    | 'crew_missing'
+    | 'equipment_missing'
+    | 'ready_to_send'
+    | 'plan_missing'
+    | 'approval_pending'
+    | 'advice_conflict';
 
 export interface DispatchAssetAssignmentViewModel {
     id: number;
@@ -127,6 +156,10 @@ export interface DispatchJobViewModel {
     personnel_assignments: DispatchAssignmentViewModel[];
     asset_assignments: DispatchAssetAssignmentViewModel[];
     latest_delay?: DispatchExecutionDelayViewModel | null;
+    /** Unreplaced declines, newest first. */
+    declined_assignments?: DeclinedAssignmentViewModel[];
+    /** Sent by the dispatch desk jobs endpoint only; empty when nothing needs attention. */
+    attention_causes?: DispatchAttentionCause[];
 }
 
 export interface DispatchResourceRequirements {
@@ -140,6 +173,28 @@ export interface DispatchResourceRequirements {
             | 'tower_crane'
             | 'equipment',
             number
+        >
+    >;
+}
+
+export interface DispatchAvailabilityCount {
+    free: number;
+    total: number;
+}
+
+/** GET /operations/dispatch-availability: informs only, reserves nothing. */
+export interface DispatchAvailabilityViewModel {
+    starts_at: string;
+    ends_at: string;
+    personnel: Record<'driver' | 'crane_operator', DispatchAvailabilityCount>;
+    assets: Partial<
+        Record<
+            keyof DispatchResourceRequirements['assets'],
+            DispatchAvailabilityCount & {
+                label: string;
+                /** Free by booking, but not ready to be dispatched yet. */
+                not_ready: number;
+            }
         >
     >;
 }
@@ -533,15 +588,37 @@ export interface DispatchExecutionViewModel {
     };
     completion_record: DispatchCompletionRecordViewModel | null;
     delays?: DispatchExecutionDelayViewModel[];
-    activity: Array<{
-        id: string;
-        kind: 'status' | 'report' | 'location' | 'delay';
-        title: string;
-        detail: string;
-        recorded_at: string | null;
-    }>;
+    activity: DispatchActivityEntry[];
     handoff_evidence?: DispatchHandoffEvidenceViewModel | null;
     rental_control?: DispatchRentalControlViewModel | null;
+}
+
+/** One line of the job's activity log, newest first. */
+export interface DispatchActivityEntry {
+    id: string;
+    kind: 'status' | 'report' | 'location' | 'delay' | 'crew' | 'unit';
+    title: string;
+    detail: string | null;
+    recorded_at: string | null;
+}
+
+/** Something about the saved crew or units to know before activating; it never blocks. */
+export interface DispatchCrewCaution {
+    /** Null when it is about the whole crew or equipment. */
+    user_id: number | null;
+    name: string;
+    code:
+        | 'hos_warning_9h'
+        | 'hos_would_pass_10h'
+        | 'hos_cap_reached_10h'
+        | 'open_sos'
+        | 'extra_crew'
+        | 'extra_equipment';
+    severity: 'warning' | 'danger';
+    /** The picker's own words for this person. */
+    message: string;
+    /** One clause that names the person: "Arturo Domingo has 9.6 of 10 h today". */
+    summary: string;
 }
 
 /** One recorded event on the v3 M14 "Timeline & audit" card. */
@@ -593,7 +670,10 @@ export interface DispatchDetailPageProps {
     activation: {
         ready: boolean;
         blockers: string[];
+        warnings?: DispatchCrewCaution[];
     };
+    /** Crew and unit changes before the job has a field record. */
+    assignment_activity?: DispatchActivityEntry[];
     execution?: DispatchExecutionViewModel | null;
     capabilities: {
         assign_resources: boolean;

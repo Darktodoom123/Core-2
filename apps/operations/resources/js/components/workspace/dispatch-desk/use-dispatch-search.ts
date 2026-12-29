@@ -9,6 +9,8 @@ interface DispatchSearchPage {
     current_page: number;
     last_page: number;
     per_page: number;
+    /** Calendar only: more dispatches exist than the server sent. */
+    truncated?: boolean;
     attention_total: number;
     needs_assignment_total: number;
     stage_counts?: {
@@ -75,7 +77,53 @@ export function attentionSpansAllDates(
     );
 }
 
+/** A month board draws whole weeks, so it needs up to six of them. */
+const MONTH_BOARD_DAYS = 42;
+const DAY_MS = 86_400_000;
+
+function boardWindow(state: DispatchDeskUrlState): { start: Date; end: Date } {
+    const period = state.mode === 'list' ? 'day' : state.period;
+    const start = dateFromLocalKey(
+        period === 'week' ? startOfWeekLocalDate(state.date) : state.date,
+    );
+
+    if (period === 'month') {
+        start.setDate(1);
+        start.setDate(1 - ((start.getDay() + 6) % 7));
+
+        // Counted in hours, not local days: the server allows 42 days exactly.
+        return {
+            start,
+            end: new Date(start.getTime() + MONTH_BOARD_DAYS * DAY_MS),
+        };
+    }
+
+    const end = new Date(start);
+    end.setDate(end.getDate() + (period === 'week' ? 7 : 1));
+
+    return { start, end };
+}
+
+/**
+ * A board asks for every dispatch of its days and filters them itself, so a
+ * filter never makes a unit or a person look free.
+ */
+function calendarParams(state: DispatchDeskUrlState): string {
+    const { start, end } = boardWindow(state);
+
+    return new URLSearchParams({
+        view: 'schedule',
+        calendar: '1',
+        ends_after: start.toISOString(),
+        starts_before: end.toISOString(),
+    }).toString();
+}
+
 export function dispatchSearchParams(state: DispatchDeskUrlState): string {
+    if (state.view === 'schedule' && state.mode === 'calendar') {
+        return calendarParams(state);
+    }
+
     const params = new URLSearchParams({
         view: state.view,
         q: state.query,
@@ -104,22 +152,7 @@ export function dispatchSearchParams(state: DispatchDeskUrlState): string {
     }
 
     if (state.view === 'schedule' && !attentionSpansAllDates(state)) {
-        const period = state.mode === 'list' ? 'day' : state.period;
-        const start = dateFromLocalKey(
-            period === 'week' ? startOfWeekLocalDate(state.date) : state.date,
-        );
-
-        if (period === 'month') {
-            start.setDate(1);
-        }
-
-        const end = new Date(start);
-
-        if (period === 'month') {
-            end.setMonth(end.getMonth() + 1);
-        } else {
-            end.setDate(end.getDate() + (period === 'week' ? 7 : 1));
-        }
+        const { start, end } = boardWindow(state);
 
         params.set('ends_after', start.toISOString());
         params.set('starts_before', end.toISOString());
@@ -193,8 +226,8 @@ export function useDispatchSearch(
                         key,
                         message:
                             lastLoadedKey.current === key
-                                ? 'Dispatch refresh failed. The last loaded page remains visible and may be stale; retry to refresh it.'
-                                : 'Dispatch search could not load. Retry to get complete results; the desk is showing its limited workspace snapshot.',
+                                ? 'The list could not be refreshed, so it may be out of date. Retry to refresh it.'
+                                : 'The full list could not load, so some dispatches may be missing. Retry to load them all.',
                     });
                 }
             } finally {

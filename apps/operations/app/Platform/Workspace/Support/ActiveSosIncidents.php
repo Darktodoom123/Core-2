@@ -50,9 +50,12 @@ final class ActiveSosIncidents
             ->limit(100)
             ->get();
 
-        return OperationsWorkspaceViewModel::activeSosIncidents(
-            $incidents,
-            $user->can('sos.respond'),
+        $serverNow = now()->toIso8601ZuluString('millisecond');
+
+        // The countdown runs on the server's time, whatever the device's clock says.
+        return array_map(
+            static fn (array $incident): array => [...$incident, 'server_now' => $serverNow],
+            OperationsWorkspaceViewModel::activeSosIncidents($incidents, $user->can('sos.respond')),
         );
     }
 

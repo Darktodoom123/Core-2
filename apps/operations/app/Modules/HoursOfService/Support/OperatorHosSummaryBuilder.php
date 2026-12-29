@@ -20,6 +20,7 @@ final class OperatorHosSummaryBuilder
     /**
      * @param  Collection<int, User>  $users
      * @return array<int, array{
+     *     day: string,
      *     shift_active: true,
      *     hours_elapsed: float,
      *     limit_cap_hours: int,
@@ -67,6 +68,8 @@ final class OperatorHosSummaryBuilder
             };
 
             $summaries[(int) $userId] = [
+                // The Manila day these hours count for: never evidence about another day.
+                'day' => $now->copy()->timezone('Asia/Manila')->toDateString(),
                 'shift_active' => true,
                 'hours_elapsed' => $hoursUsed,
                 'limit_cap_hours' => (int) (DoleOperatingLimit::CAP_MINUTES / 60),

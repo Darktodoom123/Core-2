@@ -13,7 +13,7 @@ function subscribeToDesktop(onChange: () => void): () => void {
     return () => query.removeEventListener('change', onChange);
 }
 
-/** Calendar and coverage are desktop views; phones always get the list. */
+/** Resource coverage is a desktop view; a phone gets the list instead. */
 export function useIsDesktop(): boolean {
     return useSyncExternalStore(
         subscribeToDesktop,

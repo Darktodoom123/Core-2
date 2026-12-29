@@ -114,6 +114,9 @@ describe('dispatch advisory', () => {
         expect(
             screen.queryByText('Checking resources'),
         ).not.toBeInTheDocument();
+        // Nothing asked for yet: no empty Crew and Equipment rows.
+        expect(screen.queryByText('Crew')).not.toBeInTheDocument();
+        expect(screen.queryByText('Equipment')).not.toBeInTheDocument();
         expect(props.onRequest).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole('button', { name: 'Request now' }));
         expect(props.onRequest).toHaveBeenCalledOnce();

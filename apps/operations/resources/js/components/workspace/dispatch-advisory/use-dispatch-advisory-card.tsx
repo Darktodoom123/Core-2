@@ -228,7 +228,7 @@ export function useDispatchAdvisoryCard({
                       : 'Review the advisory notes or choose resources in the assignment workspace.'
                   : automatic
                     ? 'Eligible jobs are checked automatically. Crew and equipment suggestions will appear here when ready.'
-                    : 'Request a resource check to find suitable crew and equipment for this job.';
+                    : 'Ask for crew and equipment that fit this job.';
     const retry = Boolean(rec?.is_retryable && canRetry);
     const allowRequest = !pending && !ready && !retry && canRequest;
     const canRefreshExpired = (expired || stale) && (canRetry || canRequest);

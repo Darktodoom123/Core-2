@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DispatchJobViewModel } from '@/types/workspace';
 
-/** The dispatch desk endpoint pages at 25 jobs; four pages covers a busy day. */
-export const TODAY_SCHEDULE_MAX_PAGES = 4;
-
 interface DispatchDeskPage {
     jobs: DispatchJobViewModel[];
     total: number;
-    last_page: number;
+    truncated?: boolean;
 }
 
 export type TodayDispatchesStatus = 'loading' | 'ready' | 'error' | 'forbidden';
@@ -33,6 +30,8 @@ interface TodayDispatchesState {
     refreshing: boolean;
     loadedAt: number | null;
     error: string | null;
+    /** The day the loaded jobs belong to. */
+    loadedDay: number | null;
 }
 
 class ScheduleAccessDenied extends Error {}
@@ -47,18 +46,14 @@ function isDispatchDeskPage(value: unknown): value is DispatchDeskPage {
 
     const page = value as Partial<DispatchDeskPage>;
 
-    return (
-        Array.isArray(page.jobs) &&
-        Number.isInteger(page.total) &&
-        Number.isInteger(page.last_page)
-    );
+    return Array.isArray(page.jobs) && Number.isInteger(page.total);
 }
 
-export function todayScheduleUrl(start: Date, end: Date, page: number): string {
+function todayScheduleUrl(start: Date, end: Date): string {
     const params = new URLSearchParams({
         view: 'schedule',
+        calendar: '1',
         source: 'all',
-        page: String(page),
         ends_after: start.toISOString(),
         starts_before: end.toISOString(),
     });
@@ -74,45 +69,30 @@ async function fetchTodaySchedule(
     const end = new Date(dayStart);
     end.setDate(end.getDate() + 1);
 
-    const jobs = new Map<number, DispatchJobViewModel>();
-    let total = 0;
-    let lastPage = 1;
-    let page = 1;
+    const response = await fetch(todayScheduleUrl(start, end), {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal,
+    });
 
-    do {
-        const response = await fetch(todayScheduleUrl(start, end, page), {
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json' },
-            signal,
-        });
+    if (response.status === 401 || response.status === 403) {
+        throw new ScheduleAccessDenied();
+    }
 
-        if (response.status === 401 || response.status === 403) {
-            throw new ScheduleAccessDenied();
-        }
+    if (!response.ok) {
+        throw new Error(`Schedule request failed (${response.status})`);
+    }
 
-        if (!response.ok) {
-            throw new Error(`Schedule request failed (${response.status})`);
-        }
+    const payload: unknown = await response.json();
 
-        const payload: unknown = await response.json();
-
-        if (!isDispatchDeskPage(payload)) {
-            throw new Error('Unexpected schedule response');
-        }
-
-        for (const job of payload.jobs) {
-            jobs.set(job.id, job);
-        }
-
-        total = payload.total;
-        lastPage = payload.last_page;
-        page += 1;
-    } while (page <= lastPage && page <= TODAY_SCHEDULE_MAX_PAGES);
+    if (!isDispatchDeskPage(payload)) {
+        throw new Error('Unexpected schedule response');
+    }
 
     return {
-        jobs: [...jobs.values()],
-        total,
-        truncated: lastPage > TODAY_SCHEDULE_MAX_PAGES,
+        jobs: payload.jobs,
+        total: payload.total,
+        truncated: payload.truncated === true,
     };
 }
 
@@ -138,6 +118,7 @@ export function useTodayDispatches({
         refreshing: false,
         loadedAt: null,
         error: null,
+        loadedDay: null,
     }));
 
     useEffect(() => {
@@ -147,10 +128,14 @@ export function useTodayDispatches({
 
         const controller = new AbortController();
         const timer = window.setTimeout(() => {
+            // Another day's jobs say nothing about this one.
+            const hasThisDay = (current: TodayDispatchesState) =>
+                current.status === 'ready' && current.loadedDay === dayStart;
+
             setState((current) => ({
                 ...current,
-                status: current.status === 'ready' ? 'ready' : 'loading',
-                refreshing: current.status === 'ready',
+                status: hasThisDay(current) ? 'ready' : 'loading',
+                refreshing: hasThisDay(current),
             }));
 
             fetchTodaySchedule(dayStart, controller.signal)
@@ -165,6 +150,7 @@ export function useTodayDispatches({
                         refreshing: false,
                         loadedAt: Date.now(),
                         error: null,
+                        loadedDay: dayStart,
                     });
                 })
                 .catch((error: unknown) => {
@@ -184,10 +170,9 @@ export function useTodayDispatches({
                               }
                             : {
                                   ...current,
-                                  status:
-                                      current.status === 'ready'
-                                          ? 'ready'
-                                          : 'error',
+                                  status: hasThisDay(current)
+                                      ? 'ready'
+                                      : 'error',
                                   refreshing: false,
                                   error: SCHEDULE_ERROR,
                               },
@@ -203,9 +188,15 @@ export function useTodayDispatches({
 
     const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
+    const { loadedDay, ...loaded } = state;
+    const isOtherDay = loaded.status === 'ready' && loadedDay !== dayStart;
+
     return {
-        ...state,
-        status: enabled ? state.status : 'forbidden',
+        ...loaded,
+        ...(isOtherDay || loaded.status === 'error'
+            ? { jobs: [], total: 0, truncated: false }
+            : {}),
+        status: !enabled ? 'forbidden' : isOtherDay ? 'loading' : loaded.status,
         retry,
     };
 }

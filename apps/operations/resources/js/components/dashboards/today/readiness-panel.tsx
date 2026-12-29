@@ -17,7 +17,7 @@ import type {
     CrewStandingViewModel,
     LocationUpdateViewModel,
 } from '@/types/workspace';
-import { CRANE_KINDS } from './today-model.helpers';
+import { CRANE_KINDS } from './today-model.cranes';
 
 const FLEET_TONE: Record<FleetBucket, string> = {
     available: 'bg-success',
@@ -234,7 +234,7 @@ export function ReadinessPanel({
                 aria-valuemin={0}
                 aria-valuemax={fleet.loaded}
                 aria-valuenow={readyTotal}
-                className="mt-[31px] h-1.5 w-full overflow-hidden rounded-[3px] bg-divider"
+                className="mt-3 h-1.5 w-full overflow-hidden rounded-[3px] bg-divider"
             >
                 <div
                     className="h-full rounded-[3px] bg-success"
@@ -242,7 +242,7 @@ export function ReadinessPanel({
                 />
             </div>
             <div className="mt-[14px] flex items-center justify-between gap-3 text-xs">
-                <p className="truncate text-muted">{footnote}</p>
+                <p className="min-w-0 text-muted">{footnote}</p>
                 {canOpenAssets && onOpenFleet && (
                     <button
                         type="button"

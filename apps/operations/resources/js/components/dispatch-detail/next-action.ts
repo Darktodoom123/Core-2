@@ -1,4 +1,14 @@
 import type { DispatchDetailPageProps } from '@/types/workspace';
+import { cautionLine, dangerCautions } from './crew-caution';
+import {
+    ASSET_KINDS,
+    openAssetKinds,
+    openCrewRoles,
+    overAskedCrewNotes,
+    overAskedUnitNotes,
+    plural,
+} from './crew-need';
+import type { AssetKind } from './crew-need';
 
 /*
  * What the job page shows as its three readiness checks and its one primary
@@ -14,8 +24,14 @@ type Capabilities = DispatchDetailPageProps['capabilities'];
 export interface Picked {
     /** Display names of selected, unsaved people. */
     personnel: string[];
+    /** The same people with their role, to say when they are more than needed. */
+    people?: Array<{ name: string; type: string }>;
     /** Codes of selected, unsaved assets. */
     assets: string[];
+    /** The same assets with their kind, to say when one fills no open need. */
+    units?: Array<{ code: string; type: string }>;
+    /** Danger lines of the picked people, e.g. hours past the limit or an SOS. */
+    dangers?: string[];
 }
 
 export interface FixLink {
@@ -30,6 +46,15 @@ export interface ReadinessCheck {
     title: string;
     state: CheckState;
     detail: string;
+    /** Further open blockers and cautions of the same check, one line each. */
+    more?: string[];
+    /**
+     * Danger cautions, read before `detail`. Set (even when empty) it marks the
+     * line as a danger, so it never looks like a passed check.
+     */
+    danger?: string[];
+    /** Said before saving; none of them stops the save. */
+    notes?: string[];
     fix?: FixLink;
 }
 
@@ -38,7 +63,18 @@ export interface NextAction {
     label: string | null;
     enabled: boolean;
     reason: string;
-    fix?: FixLink;
+    /** The reason opens with a danger caution. */
+    danger?: true;
+}
+
+/** The one gold button on the job page before activation. */
+export interface OverviewAction {
+    kind: 'activate' | 'assign' | 'requirements' | 'schedule' | 'none';
+    label: string | null;
+    /** One line: ready, or what still stops activation. */
+    reason: string;
+    /** The reason opens with a danger caution. */
+    danger?: true;
 }
 
 const ACTIVATABLE_STATUSES = ['draft', 'pending_approval', 'scheduled'];
@@ -56,15 +92,18 @@ const ASSET_ORDER = [
 const REQUIREMENT_SHORTFALL =
     /^Requires (\d+) (.+?) (crew|equipment); (\d+) assigned\.$/;
 
-function plural(name: string, count: number): string {
-    if (name === 'equipment') {
-        return count === 1 ? 'equipment item' : 'equipment items';
-    }
+/** The need itself is not recorded (or not valid), so nothing can be compared. */
+const REQUIREMENTS_NOT_RECORDED =
+    /^Record (?:required|at least one required) |resource requirements are invalid/;
 
-    return count === 1 ? name : `${name}s`;
+const NOBODY_ASSIGNED = /^Assign at least one active/;
+
+/** Whether activation waits for the resource plan to be recorded. */
+export function lacksResourcePlan(blockers: string[]): boolean {
+    return blockers.some((blocker) => REQUIREMENTS_NOT_RECORDED.test(blocker));
 }
 
-function joinWords(words: string[]): string {
+export function joinWords(words: string[]): string {
     if (words.length <= 1) {
         return words.join('');
     }
@@ -97,9 +136,37 @@ export function blockerArea(blocker: string): 'crew' | 'equipment' | 'other' {
     return 'other';
 }
 
+/** "1 of 2 selected" or "2 chosen, 1 asked for": saved and picked against the need. */
+export function assignedCount(
+    job: Job,
+    side: 'personnel' | 'assets',
+    pickedCount: number,
+): string {
+    const saved =
+        side === 'personnel'
+            ? job.personnel_assignments.length
+            : job.asset_assignments.length;
+    const needed = Object.values(
+        (job.resource_requirements?.[side] ?? {}) as Record<string, number>,
+    ).reduce((total, count) => total + count, 0);
+    const chosen = saved + pickedCount;
+
+    if (needed > 0 && chosen > needed) {
+        return `${chosen} chosen, ${needed} asked for`;
+    }
+
+    return needed > 0
+        ? `${chosen} of ${needed} selected`
+        : `${chosen} selected`;
+}
+
 /** What the job needs, in plain words: "2 drivers and 1 crane operator". */
 export function describeNeeds(job: Job, side: 'personnel' | 'assets'): string {
-    const recorded = job.resource_requirements?.[side];
+    const planned = job.resource_requirements?.[side] ?? {};
+    const isPlanned = Object.values(planned).some((count) => (count ?? 0) > 0);
+    // Without a plan, the role that declined is what is known to be missing.
+    const recorded =
+        side === 'personnel' && !isPlanned ? openCrewRoles(job) : planned;
     const order: readonly string[] =
         side === 'personnel' ? PERSONNEL_ORDER : ASSET_ORDER;
     const parts = order.flatMap((type) => {
@@ -119,6 +186,63 @@ export function describeNeeds(job: Job, side: 'personnel' | 'assets'): string {
     return joinWords(parts);
 }
 
+function aKind(kind: string): string {
+    const name = kind.replaceAll('_', ' ');
+
+    return kind === 'equipment' ? name : `a ${name}`;
+}
+
+/** "CRN-01 is a crane, not a mobile crane: still needs 1 mobile crane." */
+export function unfilledUnitNotes(
+    job: Job,
+    units: NonNullable<Picked['units']>,
+): string[] {
+    const left = openAssetKinds(job);
+
+    if (left === null) {
+        return [];
+    }
+
+    const spare = units.filter((unit) => {
+        const kind = unit.type as AssetKind;
+        const open = left[kind] ?? 0;
+
+        if (open > 0) {
+            left[kind] = open - 1;
+        }
+
+        return open === 0;
+    });
+    const short = ASSET_KINDS.filter((kind) => (left[kind] ?? 0) > 0);
+    const wanted = short.map(aKind).join(' or ');
+    const needs = joinWords(
+        short.map(
+            (kind) =>
+                `${left[kind]} ${plural(kind.replaceAll('_', ' '), left[kind]!)}`,
+        ),
+    );
+
+    if (short.length > 0) {
+        return spare.map(
+            ({ code, type }) =>
+                `${code} is ${aKind(type)}, not ${wanted}: still needs ${needs}.`,
+        );
+    }
+
+    const isAskedFor = ({ type }: { type: string }) =>
+        (job.resource_requirements?.assets?.[type as AssetKind] ?? 0) > 0;
+
+    return [
+        ...overAskedUnitNotes(job, units),
+        ...spare
+            .filter((unit) => !isAskedFor(unit))
+            .map(
+                ({ code }) =>
+                    `${code} fills no open need: this job already has the equipment it needs.`,
+            ),
+    ];
+}
+
 function listSelected(items: string[]): string {
     const shown = items.slice(0, 2);
     const rest = items.length - shown.length;
@@ -136,6 +260,60 @@ function shortfallDetail(blocker: string): string {
     const required = Number(match[1]);
 
     return `Needs ${required} ${plural(match[2], required)} · ${match[4]} saved`;
+}
+
+/** "1 caution: Arturo Domingo has 9.6 of 10 h today", or null without any. */
+function cautionText(activation: Activation): string | null {
+    const cautions = activation.warnings ?? [];
+
+    return cautions.length === 0
+        ? null
+        : `${cautions.length} ${plural('caution', cautions.length)}: ${cautions.map(({ summary }) => summary).join('; ')}`;
+}
+
+/** What stands beside the button of a job that can be activated. */
+function readyReason(
+    activation: Activation,
+    passed: string,
+): { reason: string; danger?: true } {
+    const dangers = dangerCautions(activation.warnings);
+
+    if (dangers.length > 0) {
+        const others = (activation.warnings ?? []).filter(
+            (caution) => !dangers.includes(caution),
+        );
+
+        return {
+            reason: [...dangers, ...others]
+                .map(({ summary }) => `${summary}.`)
+                .join(' '),
+            danger: true,
+        };
+    }
+
+    const cautions = cautionText(activation);
+
+    return { reason: cautions ? `Ready, with ${cautions}` : passed };
+}
+
+function withCautions(
+    check: ReadinessCheck,
+    activation: Activation,
+): ReadinessCheck {
+    const own = (activation.warnings ?? []).filter(
+        ({ code }) =>
+            (code === 'extra_equipment') === (check.id === 'equipment'),
+    );
+    const dangers = dangerCautions(own);
+    const others = own.filter((caution) => !dangers.includes(caution));
+
+    return {
+        ...check,
+        ...(dangers.length > 0 ? { danger: dangers.map(cautionLine) } : {}),
+        ...(others.length > 0
+            ? { more: [...(check.more ?? []), ...others.map(cautionLine)] }
+            : {}),
+    };
 }
 
 function fixFor(blocker: string, job: Job): FixLink | undefined {
@@ -179,15 +357,33 @@ function sideCheck(
             : /safe for dispatch/;
 
     if (picked.length > 0) {
+        // Picking more does not clear a blocker on what is already saved.
+        const stillBlocked = blockers.filter((blocker) =>
+            blockedBy.test(blocker),
+        );
+
         return {
             id,
             title,
             state: 'selected',
             detail: `${listSelected(picked)} selected · not saved`,
+            ...(stillBlocked.length > 0 ? { more: stillBlocked } : {}),
         };
     }
 
     const blocking = blockers.find((blocker) => blockedBy.test(blocker));
+
+    // "Assign at least one…" repeats the shortfall line, so it is never listed.
+    const moreThan = (shown: string) => {
+        const rest = blockers
+            .filter(
+                (blocker) =>
+                    blocker !== shown && !NOBODY_ASSIGNED.test(blocker),
+            )
+            .map(shortfallDetail);
+
+        return rest.length > 0 ? { more: rest } : {};
+    };
 
     if (blocking) {
         const fix = fixFor(blocking, job);
@@ -197,6 +393,7 @@ function sideCheck(
             title,
             state: 'blocked',
             detail: blocking,
+            ...moreThan(blocking),
             ...(fix ? { fix } : {}),
         };
     }
@@ -222,6 +419,7 @@ function sideCheck(
             title,
             state: 'missing',
             detail: shortfallDetail(missing),
+            ...moreThan(missing),
         };
     }
 
@@ -237,33 +435,69 @@ export function deriveReadiness({
     activation: Activation;
     picked: Picked;
 }): ReadinessCheck[] {
-    const crew = sideCheck(
-        'crew',
-        job,
-        activation.blockers.filter(
-            (blocker) => blockerArea(blocker) === 'crew',
+    const savedCrewCheck = withCautions(
+        sideCheck(
+            'crew',
+            job,
+            activation.blockers.filter(
+                (blocker) => blockerArea(blocker) === 'crew',
+            ),
+            picked.personnel,
         ),
-        picked.personnel,
+        activation,
     );
-    const equipment = sideCheck(
-        'equipment',
-        job,
-        activation.blockers.filter(
-            (blocker) => blockerArea(blocker) === 'equipment',
+    const crewCheck = picked.dangers?.length
+        ? {
+              ...savedCrewCheck,
+              danger: [...(savedCrewCheck.danger ?? []), ...picked.dangers],
+          }
+        : savedCrewCheck;
+    const crewNotes = overAskedCrewNotes(job, picked.people ?? []);
+    const crew =
+        crewNotes.length > 0 ? { ...crewCheck, notes: crewNotes } : crewCheck;
+    const equipmentCheck = withCautions(
+        sideCheck(
+            'equipment',
+            job,
+            activation.blockers.filter(
+                (blocker) => blockerArea(blocker) === 'equipment',
+            ),
+            picked.assets,
         ),
-        picked.assets,
+        activation,
     );
+    const notes = unfilledUnitNotes(job, picked.units ?? []);
+    const equipment =
+        notes.length > 0 ? { ...equipmentCheck, notes } : equipmentCheck;
     const others = activation.blockers.filter(
         (blocker) => blockerArea(blocker) === 'other',
     );
     let before: ReadinessCheck;
 
-    if (activation.ready) {
+    if (activation.ready && crew.danger) {
         before = {
             id: 'before',
             title: 'Before activation',
             state: 'done',
-            detail: 'Every check has passed',
+            detail: 'Read the crew warning first',
+            danger: [],
+        };
+    } else if (activation.ready) {
+        before = {
+            id: 'before',
+            title: 'Before activation',
+            state: 'done',
+            detail: cautionText(activation)
+                ? 'Nothing blocks activation'
+                : 'Every check has passed',
+        };
+    } else if (others.length > 0) {
+        before = {
+            id: 'before',
+            title: 'Before activation',
+            state: 'blocked',
+            detail: others[0],
+            ...(others.length > 1 ? { more: others.slice(1) } : {}),
         };
     } else if (crew.state === 'done' && equipment.state === 'done') {
         before = {
@@ -271,9 +505,7 @@ export function deriveReadiness({
             title: 'Before activation',
             state: 'blocked',
             detail:
-                others[0] ??
-                activation.blockers[0] ??
-                'Refresh to check activation again',
+                activation.blockers[0] ?? 'Refresh to check activation again',
         };
     } else {
         before = {
@@ -285,6 +517,125 @@ export function deriveReadiness({
     }
 
     return [crew, equipment, before];
+}
+
+/** The first check that still stops activation; a pending selection is not one. */
+export function firstOpenCheck(
+    checks: ReadinessCheck[],
+): ReadinessCheck | undefined {
+    return checks.find(
+        (check) => check.state === 'missing' || check.state === 'blocked',
+    );
+}
+
+function openSides(job: Job, blockers: string[]): string {
+    const word = (side: 'crew' | 'equipment'): string | null => {
+        const own = blockers.filter(
+            (blocker) =>
+                blockerArea(blocker) === side &&
+                !REQUIREMENTS_NOT_RECORDED.test(blocker),
+        );
+
+        if (own.length === 0) {
+            return null;
+        }
+
+        const saved =
+            side === 'crew' ? job.personnel_assignments : job.asset_assignments;
+
+        if (saved.length === 0) {
+            return 'missing';
+        }
+
+        return own.every((blocker) => REQUIREMENT_SHORTFALL.test(blocker))
+            ? 'incomplete'
+            : 'blocked';
+    };
+    const crew = word('crew');
+    const equipment = word('equipment');
+
+    if (crew !== null && crew === equipment) {
+        return `crew and equipment ${crew}`;
+    }
+
+    return [crew && `crew ${crew}`, equipment && `equipment ${equipment}`]
+        .filter(Boolean)
+        .join(', ');
+}
+
+/**
+ * The one step that moves a job on before activation. The blockers themselves
+ * are listed once, under Readiness; this says only which part is still open.
+ */
+export function deriveOverviewAction({
+    job,
+    activation,
+    capabilities,
+    can,
+}: {
+    job: Job;
+    activation: Activation;
+    capabilities: Capabilities;
+    /** What this user can do on this page right now. */
+    can: { assign: boolean; requirements: boolean; schedule: boolean };
+}): OverviewAction {
+    if (activation.ready) {
+        return capabilities.activate
+            ? {
+                  kind: 'activate',
+                  label: 'Activate dispatch',
+                  ...readyReason(activation, 'Every check has passed.'),
+              }
+            : {
+                  kind: 'none',
+                  label: null,
+                  reason: 'Ready to activate. Your role cannot activate dispatches.',
+              };
+    }
+
+    const step = (
+        kind: OverviewAction['kind'],
+        label: string,
+        allowed: boolean,
+        why: string,
+    ): OverviewAction => ({
+        kind: allowed ? kind : 'none',
+        label: allowed ? label : null,
+        reason: `Can't activate yet: ${why}.`,
+    });
+
+    if (job.scheduled_start === null || job.scheduled_end === null) {
+        return step(
+            'schedule',
+            'Set schedule',
+            can.schedule,
+            'no start and end time',
+        );
+    }
+
+    const sides = openSides(job, activation.blockers);
+
+    if (sides !== '') {
+        return step('assign', 'Assign crew & equipment', can.assign, sides);
+    }
+
+    if (lacksResourcePlan(activation.blockers)) {
+        return step(
+            'requirements',
+            'Edit requirements',
+            can.requirements,
+            'required crew and equipment not recorded',
+        );
+    }
+
+    return {
+        kind: 'none',
+        label: null,
+        reason:
+            activation.blockers.length > 1
+                ? `Can't activate yet: ${activation.blockers.length} checks are still open.`
+                : "Can't activate yet: one check is still open.",
+    };
 }
 
 function noAction(reason: string): NextAction {
@@ -329,11 +680,11 @@ export function deriveNextAction({
         return capabilities.assign_resources
             ? {
                   kind: 'select',
-                  label: 'Select crew and equipment',
+                  label: 'Save assignment',
                   enabled: false,
                   reason: `This job needs ${describeNeeds(job, 'personnel')} and ${describeNeeds(job, 'assets')}.`,
               }
-            : noAction('Crew and equipment are not assigned yet.');
+            : noAction('Your role cannot assign crew or equipment.');
     }
 
     if (activation.ready) {
@@ -342,7 +693,10 @@ export function deriveNextAction({
                   kind: 'activate',
                   label: 'Activate dispatch',
                   enabled: true,
-                  reason: 'Every check has passed. Activating sends the job to the crew.',
+                  ...readyReason(
+                      activation,
+                      'Every check has passed. Activating sends the job to the crew.',
+                  ),
               }
             : noAction(
                   'Ready to activate. Your role cannot activate dispatches.',
@@ -353,16 +707,13 @@ export function deriveNextAction({
         activation.blockers[0] ?? 'Refresh to check activation again.';
 
     if (!capabilities.activate) {
-        return noAction(reason);
+        return noAction('Your role cannot activate dispatches.');
     }
-
-    const fix = fixFor(reason, job);
 
     return {
         kind: 'activate',
         label: 'Activate dispatch',
         enabled: false,
         reason,
-        ...(fix ? { fix } : {}),
     };
 }

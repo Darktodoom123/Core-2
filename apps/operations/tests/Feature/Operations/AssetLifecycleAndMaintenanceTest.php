@@ -251,7 +251,7 @@ it('prevents unsafe assets from being assessed as eligible for dispatch assignme
 
     $assessment1 = $eligibility->asset($asset1, 'truck', $job);
     expect($assessment1['eligible'])->toBeFalse();
-    expect($assessment1['reasons'])->toContain('Readiness is Under maintenance.');
+    expect($assessment1['reasons'])->toContain('Out of service: under maintenance.');
 });
 
 it('computes is_dispatchable strictly requiring passing inspection, available status, and zero blocking work orders', function (): void {

@@ -393,6 +393,30 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         expect(screen.getByTestId('search-val')).toHaveTextContent('bowser');
     });
 
+    it('gives the sticky phone header a solid background', () => {
+        render(
+            <LiveWorkspaceShell
+                navigation={baseNavigation}
+                section={null}
+                stale={false}
+                refreshing={false}
+                title="Account"
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Settings content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        const header = screen
+            .getByRole('heading', { level: 1, name: 'Account' })
+            .closest('header')!;
+        expect(header).toHaveClass('sticky', 'bg-canvas');
+        expect(header.className).not.toMatch(/(^| )bg-canvas\//);
+    });
+
     it('recognizes /settings alias in LiveWorkspaceShell for account help copy', () => {
         mockPageUrl = '/settings?tab=security';
         window.history.replaceState({}, '', mockPageUrl);

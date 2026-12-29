@@ -165,7 +165,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   picker, Fleet rows and map list, the asset header, Today's dispatches, the
   Dispatch list, day, week and month, and the dispatch panel and page. When the phone names no unit, the strip and the
   incident list the units out on that job and say the phone named none, and
-  those units read "Open SOS on this job". The strip gives the position the phone reported;
+  those units read "SOS active on this job"; every other mark reads
+  "SOS active". The strip gives the position the phone reported;
   with none it gives the job's site, labelled "Job site".
 - **FR-SOS-003** · Implemented — A user with `sos.configure` (System
   Administrator) manages the company emergency contacts used for escalation on

@@ -157,7 +157,7 @@ or lift clearance; site measurements and operational procedure govern those
 decisions.
 The preparation Resources step and the assigned-resource summary expose an
 **Assign crew & equipment** entry point when the existing capability allows it.
-Non-project jobs also expose **Reschedule** on Dispatch Detail
+Non-project jobs also expose **Change date and time** on Dispatch Detail
 (`PATCH /operations/dispatch-jobs/{dispatchJob}/reschedule`,
 [FR-DSP-011](../srs/m1-dispatch.md)). The
 picker keeps People and Equipment in one staged review, with server-backed

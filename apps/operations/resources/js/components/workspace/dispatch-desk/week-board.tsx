@@ -5,16 +5,31 @@ import type { DerivedConflict } from '@/components/workspace/live-dispatch-works
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { AssetViewModel, DispatchJobViewModel } from '@/types/workspace';
+import { currentDelay, lateReason, notSentTag } from './dispatch-attention';
+import { declinedNames, missingTag } from './dispatch-desk-helpers';
 
 const DAY_MS = 86_400_000;
-/** v3 T01 geometry: 148 px unit column, 84 px day columns, 72 px lanes, bars inset 4 px. */
+/** A job the filters leave out stays on its unit, so the unit never looks free. */
+const FILTERED_OUT = {
+    box: 'border border-dashed border-line-strong bg-surface',
+    text: 'text-muted',
+};
+/** v3 T01 geometry: 148 px unit column, 84 px day columns, bars inset 4 px. */
 const UNIT_COL = 148;
 const DAY_COL = 84;
 
-type BarTone = 'draft' | 'scheduled' | 'danger' | 'success' | 'neutral';
+type BarTone =
+    'draft' | 'late' | 'scheduled' | 'danger' | 'success' | 'neutral';
 
 const BAR_STYLE: Record<BarTone, { box: string; text: string }> = {
-    draft: { box: 'border-2 border-brand bg-[#fef3c7]', text: 'text-warning' },
+    draft: {
+        box: 'border-2 border-brand bg-warning-soft',
+        text: 'text-warning',
+    },
+    late: {
+        box: 'border border-warning-edge bg-warning-soft',
+        text: 'text-warning',
+    },
     scheduled: { box: 'border border-info bg-info-soft', text: 'text-info' },
     danger: { box: 'border border-danger bg-danger-soft', text: 'text-danger' },
     success: {
@@ -39,7 +54,10 @@ interface Bar {
     startCol: number;
     span: number;
     tone: BarTone;
+    /** Everything there is to say, most pressing first. */
     line: string;
+    /** What fits without cutting a word: a one-day bar has room for one thing. */
+    shownLine: string;
 }
 
 interface Lane {
@@ -92,34 +110,47 @@ function barFor(
         return null;
     }
 
-    const missingCrew =
-        job.personnel_assignments.length === 0 ||
-        job.asset_assignments.length === 0;
+    const declined = declinedNames(job) !== null;
+    const delayed = currentDelay(job) !== null;
+    const late = lateReason(job);
     const overlap = overlapIds.has(job.id);
     const sos = sosJobIds.has(job.id);
     const value = job.status.value;
     const tone: BarTone =
-        overlap || sos
+        overlap || sos || declined || delayed
             ? 'danger'
-            : value === 'draft' || value === 'pending_approval'
-              ? 'draft'
-              : value === 'completed'
-                ? 'neutral'
-                : value === 'dispatched' || value === 'accepted'
-                  ? 'success'
-                  : value === 'cancelled'
-                    ? 'neutral'
-                    : 'scheduled';
-    const line = [
-        sos ? 'Open SOS' : null,
+            : late !== null
+              ? 'late'
+              : value === 'draft' || value === 'pending_approval'
+                ? 'draft'
+                : value === 'completed'
+                  ? 'neutral'
+                  : value === 'dispatched' || value === 'accepted'
+                    ? 'success'
+                    : value === 'cancelled'
+                      ? 'neutral'
+                      : 'scheduled';
+    const words = [
+        sos ? 'SOS active' : null,
+        declined ? 'Crew declined' : null,
+        delayed ? 'Delayed' : null,
+        late !== null ? 'Late' : null,
+        missingTag(job),
+        notSentTag(job),
         job.status.label,
-        missingCrew && tone === 'draft' ? 'Needs crew' : null,
         overlap ? 'Overlap' : null,
-    ]
-        .filter(Boolean)
-        .join(' · ');
+    ].filter((word): word is string => word !== null);
+    const span = last - first + 1;
+    const line = [...words, late].filter(Boolean).join(' · ');
 
-    return { job, startCol: first, span: last - first + 1, tone, line };
+    return {
+        job,
+        startCol: first,
+        span,
+        tone,
+        line,
+        shownLine: span === 1 ? words[0] : line,
+    };
 }
 
 /**
@@ -128,6 +159,7 @@ function barFor(
  */
 export function WeekBoard({
     jobs,
+    matchingJobIds = null,
     assets,
     conflicts,
     date,
@@ -137,6 +169,8 @@ export function WeekBoard({
     onSelectJob,
 }: {
     jobs: DispatchJobViewModel[];
+    /** What the filters leave; null when nothing is filtered out. */
+    matchingJobIds?: ReadonlySet<number> | null;
     assets: AssetViewModel[];
     conflicts: DerivedConflict[];
     date: string;
@@ -224,13 +258,13 @@ export function WeekBoard({
     );
     const groups: Array<{ label: string; lanes: Lane[] }> = [
         {
-            label: 'No unit yet (needs assignment)',
+            label: 'No unit yet',
             lanes:
                 unassigned.length > 0
                     ? [
                           {
                               key: 'unassigned',
-                              title: 'Unassigned',
+                              title: 'No unit',
                               subtitle: `${unassigned.length} ${unassigned.every((bar) => bar.tone === 'draft') ? 'draft ' : ''}${unassigned.length === 1 ? 'job' : 'jobs'}`,
                               bars: unassigned,
                           },
@@ -296,7 +330,7 @@ export function WeekBoard({
                                 className={cn(
                                     'flex items-center pl-1.5 text-xs',
                                     day.key === today
-                                        ? 'bg-[rgb(255_243_196/0.6)] font-bold text-brand-strong'
+                                        ? 'bg-brand-soft font-bold text-brand-strong'
                                         : 'font-semibold text-ink-soft',
                                 )}
                                 style={{ width: DAY_COL }}
@@ -327,71 +361,76 @@ export function WeekBoard({
                                     <div
                                         key={lane.key}
                                         role="row"
-                                        className="relative flex border-b border-divider"
+                                        className="grid border-b border-divider"
                                         style={{
-                                            height: 72 + (packed.rows - 1) * 54,
+                                            gridTemplateColumns: `${UNIT_COL}px repeat(7, ${DAY_COL}px)`,
                                         }}
                                     >
                                         <div
                                             role="rowheader"
-                                            className="flex flex-col justify-center border-r border-divider pl-4"
-                                            style={{ width: UNIT_COL }}
+                                            className="flex min-w-0 flex-col justify-center border-r border-divider py-3 pl-4 break-words"
+                                            style={{
+                                                gridColumn: 1,
+                                                gridRow: `1 / span ${packed.rows}`,
+                                            }}
                                         >
                                             <span className="text-[13px] leading-4 font-bold text-ink">
                                                 {lane.title}
                                             </span>
-                                            <span className="mt-1 truncate text-xs text-muted">
+                                            <span className="mt-1 pr-2 text-xs text-muted">
                                                 {lane.subtitle}
                                             </span>
                                         </div>
                                         {lane.bars.map((bar) => {
-                                            const style = BAR_STYLE[bar.tone];
+                                            const isFilteredOut =
+                                                matchingJobIds !== null &&
+                                                !matchingJobIds.has(bar.job.id);
+                                            const style = isFilteredOut
+                                                ? FILTERED_OUT
+                                                : BAR_STYLE[bar.tone];
                                             const selected =
                                                 selectedJobId === bar.job.id;
+                                            const row =
+                                                packed.rowOf.get(bar) ?? 0;
 
                                             return (
                                                 <button
                                                     key={`${lane.key}-${bar.job.id}`}
                                                     type="button"
                                                     role="gridcell"
-                                                    aria-label={`${bar.job.reference}, ${bar.line}`}
+                                                    aria-label={`${bar.job.reference}, ${bar.line}${isFilteredOut ? ', does not match the filter' : ''}`}
                                                     aria-pressed={selected}
                                                     onClick={() =>
                                                         onSelectJob(bar.job.id)
                                                     }
                                                     className={cn(
-                                                        'absolute flex h-[46px] flex-col justify-center overflow-hidden rounded-lg px-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                                        'mx-1 flex min-h-20 min-w-0 flex-col justify-center rounded-lg px-1 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                                        row === 0
+                                                            ? 'mt-3'
+                                                            : 'mt-2',
+                                                        row ===
+                                                            packed.rows - 1 &&
+                                                            'mb-3',
                                                         style.box,
                                                         selected &&
                                                             'shadow-(--shadow-panel) ring-2 ring-ink',
                                                     )}
+                                                    title={`${bar.job.reference}: ${bar.line}`}
                                                     style={{
-                                                        top:
-                                                            12 +
-                                                            (packed.rowOf.get(
-                                                                bar,
-                                                            ) ?? 0) *
-                                                                54,
-                                                        left:
-                                                            UNIT_COL +
-                                                            bar.startCol *
-                                                                DAY_COL +
-                                                            4,
-                                                        width:
-                                                            bar.span * DAY_COL -
-                                                            8,
+                                                        gridColumn: `${bar.startCol + 2} / span ${bar.span}`,
+                                                        gridRow: row + 1,
                                                     }}
                                                 >
-                                                    <span className="truncate text-xs leading-[15px] font-bold text-ink">
+                                                    <span className="text-[11px] leading-[14px] font-bold break-words text-ink">
                                                         {bar.job.reference}
                                                     </span>
                                                     <span
                                                         className={cn(
-                                                            'mt-[3px] truncate text-xs leading-[15px]',
+                                                            'mt-[3px] text-xs leading-[15px] break-words',
                                                             style.text,
                                                         )}
                                                     >
-                                                        {bar.line}
+                                                        {bar.shownLine}
                                                     </span>
                                                 </button>
                                             );
@@ -404,7 +443,11 @@ export function WeekBoard({
                 </div>
             </div>
             <p className="border-t border-line px-4 py-3 text-xs text-ink-soft">
-                {bars.length} this week · Read-only schedule board
+                {bars.length === 1
+                    ? '1 dispatch this week'
+                    : `${bars.length} dispatches this week`}
+                {matchingJobIds !== null &&
+                    `, ${bars.filter((bar) => matchingJobIds.has(bar.job.id)).length} match the filter`}
             </p>
         </section>
     );

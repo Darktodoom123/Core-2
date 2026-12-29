@@ -9,6 +9,7 @@ import type {
 } from '@/types/workspace';
 import {
     emptyResourceRequirements,
+    mergeRequirements,
     ResourceRequirementFields,
     resourceRequirementTotals,
 } from './requirement-fields';
@@ -42,12 +43,30 @@ export function ResourceRequirementEditor({
         resource_requirements:
             job.resource_requirements ?? emptyResourceRequirements(),
     });
+    // The plan the form was filled from. A newer dispatch may arrive while it is
+    // open; saving with that version would drop the other change unseen.
+    const [opened, setOpened] = useState({
+        version: job.version,
+        requirements: job.resource_requirements ?? emptyResourceRequirements(),
+    });
+    const [theirs, setTheirs] = useState<string[] | null>(null);
     const recorded = job.resource_requirements;
     const totals = recorded ? resourceRequirementTotals(recorded) : null;
     const formId = `dispatch-requirements-form-${job.id}`;
     const versionConflict = Boolean(form.errors.version);
 
+    if (!editing && opened.version !== job.version) {
+        const requirements =
+            job.resource_requirements ?? emptyResourceRequirements();
+        setOpened({ version: job.version, requirements });
+        form.setData({
+            version: job.version,
+            resource_requirements: requirements,
+        });
+    }
+
     const closeModal = () => {
+        setTheirs(null);
         form.setData({
             version: job.version,
             resource_requirements:
@@ -61,8 +80,25 @@ export function ResourceRequirementEditor({
         setReloading(true);
         router.reload({
             only: ['job', 'activation', 'capabilities'],
-            onSuccess: () => {
-                form.clearErrors('version');
+            onSuccess: (page) => {
+                const latest = (page.props as { job?: DispatchJobViewModel })
+                    .job;
+
+                if (!latest) {
+                    return;
+                }
+
+                const requirements =
+                    latest.resource_requirements ?? emptyResourceRequirements();
+                const result = mergeRequirements(
+                    opened.requirements,
+                    form.data.resource_requirements,
+                    requirements,
+                );
+                form.setData('resource_requirements', result.merged);
+                form.clearErrors();
+                setTheirs(result.theirs);
+                setOpened({ version: latest.version, requirements });
             },
             onFinish: () => setReloading(false),
         });
@@ -72,13 +108,16 @@ export function ResourceRequirementEditor({
         event.preventDefault();
         form.transform((data) => ({
             ...data,
-            version: job.version,
+            version: opened.version,
         }));
         form.patch(
             `/operations/dispatch-jobs/${job.id}/resource-requirements`,
             {
                 preserveScroll: true,
-                onSuccess: () => setEditing(false),
+                onSuccess: () => {
+                    setTheirs(null);
+                    setEditing(false);
+                },
             },
         );
     };
@@ -166,6 +205,16 @@ export function ResourceRequirementEditor({
                         form.setData('resource_requirements', value)
                     }
                 />
+                {theirs !== null && !versionConflict && (
+                    <p
+                        role="status"
+                        className="rounded-xl border border-warning-edge bg-warning-soft px-3.5 py-3 text-[13px] text-ink"
+                    >
+                        {theirs.length > 0
+                            ? `Someone else saved: ${theirs.join(', ')}. The counts above include it. Check them, then save.`
+                            : 'The other change did not touch these counts. Check them, then save.'}
+                    </p>
+                )}
                 {versionConflict ? (
                     <div
                         role="alert"
@@ -190,7 +239,7 @@ export function ResourceRequirementEditor({
                 ) : null}
                 <p className="text-xs text-muted">
                     {versionConflict
-                        ? 'Reloading fetches the current dispatch without losing the values you typed above.'
+                        ? 'Reload to see what the other person saved. The counts you typed are kept.'
                         : 'Changing requirements does not remove saved crew automatically; Readiness rechecks on save.'}
                 </p>
             </form>

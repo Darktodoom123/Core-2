@@ -93,7 +93,7 @@ final class AssignDispatchResources
     {
         if ($job->version !== $version) {
             throw ValidationException::withMessages([
-                'version' => 'Dispatch job version is stale. Refresh and review before assigning resources.',
+                'version' => 'Someone else changed this dispatch. Refresh to see the latest.',
             ]);
         }
     }

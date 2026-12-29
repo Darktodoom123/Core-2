@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import { Download, Plus } from 'lucide-react';
+import { dispatchSubtitle } from '@/components/workspace/dispatch-needs';
 import { clearOtherSectionParams } from '@/lib/workspace-navigation';
 import type { WorkspacePageProps } from '@/types/workspace';
 import type { WorkspaceNavigationControls } from './use-workspace-navigation';
@@ -17,7 +18,6 @@ export function useWorkspacePageView({
     availableSection,
     showStaleNotice,
     pendingDispatchView,
-    setPendingDispatchView,
     visitSection,
 }: { props: WorkspacePageProps } & WorkspacePageLocalState &
     WorkspaceRefreshControls &
@@ -31,11 +31,9 @@ export function useWorkspacePageView({
         (props.notifications ?? []).filter(
             (n) => n.status !== 'read' && !n.read_at,
         ).length;
-    const pendingApprovalCount =
-        props.badges?.pending_approvals ??
-        (props.approvals ?? []).filter(
-            (approval) => approval.status.value === 'pending',
-        ).length;
+    // The sidebar's Dispatch number: jobs and requests waiting for this person.
+    const dispatchNeedsActionCount =
+        props.badges?.dispatch_needs_action?.total ?? 0;
     const pendingFuelCount =
         props.badges?.pending_fuel ??
         (props.fuelRequests ?? []).filter(
@@ -61,6 +59,26 @@ export function useWorkspacePageView({
         pageParams.get('dispatch_intake_mode') === 'manual';
     const requestDirectExit = () =>
         window.dispatchEvent(new CustomEvent('core2:direct-dispatch-exit'));
+    /** The booking form, straight from any screen. */
+    const openBookingForm = () => {
+        const event = new CustomEvent('core2:dispatch-create-direct', {
+            cancelable: true,
+        });
+
+        // An open desk switches to the form itself and keeps its state.
+        if (availableSection === 'dispatch' && !window.dispatchEvent(event)) {
+            return;
+        }
+
+        const url = new URL(window.location.href);
+        clearOtherSectionParams(props.navigation, 'dispatch', url);
+        url.searchParams.set('view', 'dispatch');
+        url.searchParams.set('dispatch_view', 'incoming');
+        url.searchParams.set('dispatch_intake', '1');
+        url.searchParams.set('dispatch_intake_mode', 'manual');
+        url.searchParams.delete('tab');
+        visitSection('dispatch', url);
+    };
     const sectionVisitInFlight =
         pendingVisit !== null && pendingVisit.error === null;
     const sectionVisitError = pendingVisit?.error ?? null;
@@ -94,18 +112,7 @@ export function useWorkspacePageView({
                   label: 'New dispatch',
                   icon: Plus,
                   variant: 'secondary' as const,
-                  onClick: () => {
-                      const url = new URL(window.location.href);
-                      clearOtherSectionParams(
-                          props.navigation,
-                          'dispatch',
-                          url,
-                      );
-                      url.searchParams.set('view', 'dispatch');
-                      url.searchParams.set('dispatch_view', 'incoming');
-                      url.searchParams.delete('tab');
-                      visitSection('dispatch', url);
-                  },
+                  onClick: openBookingForm,
               }
             : dispatchDirect
               ? null
@@ -114,38 +121,14 @@ export function useWorkspacePageView({
                   !dispatchClassic &&
                   props.capabilities.create_dispatch
                 ? {
-                      // v3 M03: on Incoming the header offers a direct
-                      // dispatch for work that did not come through Core 1.
                       id: 'new-dispatch-trigger',
-                      label: dispatchIncoming
-                          ? 'New direct dispatch'
-                          : 'New dispatch',
+                      label: 'New dispatch',
                       icon: Plus,
+                      // The order panel on Incoming owns the gold action.
                       variant: dispatchIncoming
                           ? ('secondary' as const)
                           : undefined,
-                      onClick: () => {
-                          if (dispatchIncoming) {
-                              window.dispatchEvent(
-                                  new CustomEvent(
-                                      'core2:dispatch-create-direct',
-                                  ),
-                              );
-
-                              return;
-                          }
-
-                          const event = new CustomEvent(
-                              'core2:toggle-dispatch-intake',
-                              { cancelable: true },
-                          );
-
-                          if (window.dispatchEvent(event)) {
-                              setPendingDispatchView(
-                                  dispatchIncoming ? 'schedule' : 'incoming',
-                              );
-                          }
-                      },
+                      onClick: openBookingForm,
                   }
                 : isFleetListView &&
                     sectionReady &&
@@ -265,46 +248,21 @@ export function useWorkspacePageView({
                     day: 'numeric',
                     month: 'short',
                 }).format(nowDate);
-                const timePart = new Intl.DateTimeFormat('en-US', {
-                    hour: 'numeric',
+                const timePart = new Intl.DateTimeFormat('en-GB', {
+                    hour: '2-digit',
                     minute: '2-digit',
+                    hour12: false,
                 }).format(nowDate);
 
                 return todayNeedCount > 0
                     ? `${datePart} · ${timePart} · ${todayNeedCount} need you`
                     : `${datePart} · ${timePart}`;
             }
-            case 'dispatch': {
-                if (dispatchIncoming) {
-                    return 'Core 1 handoff queue';
-                }
-
-                // v3 M02: "{N} running · {M} need attention" from unpaginated server counts.
-                const jobs = props.jobs ?? [];
-                const running =
-                    props.dispatch_desk_counts?.in_progress ??
-                    jobs.filter((job) =>
-                        [
-                            'dispatched',
-                            'accepted',
-                            'en_route',
-                            'arrived',
-                            'working',
-                        ].includes(job.status.value),
-                    ).length;
-                const needAttention =
-                    props.dispatch_desk_counts?.needs_attention ??
-                    jobs.filter(
-                        (job) =>
-                            ['draft', 'scheduled', 'pending_approval'].includes(
-                                job.status.value,
-                            ) &&
-                            (job.personnel_assignments.length === 0 ||
-                                job.asset_assignments.length === 0),
-                    ).length;
-
-                return `${running} running · ${needAttention} need attention`;
-            }
+            case 'dispatch':
+                return dispatchSubtitle(
+                    props.badges?.dispatch_needs_action,
+                    props.dispatch_desk_counts?.needs_assignment,
+                );
             case 'assign':
                 return 'Operators & coverage plans';
             case 'assets': {
@@ -348,7 +306,7 @@ export function useWorkspacePageView({
 
     return {
         unreadNotificationCount,
-        pendingApprovalCount,
+        dispatchNeedsActionCount,
         pendingFuelCount,
         activeUrl,
         pageParams,

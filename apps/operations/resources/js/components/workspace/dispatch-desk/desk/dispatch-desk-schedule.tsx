@@ -15,16 +15,16 @@ export function DispatchDeskSchedule({
         users,
         resourceCoverage,
         state,
-        setDate,
         mode,
-        search,
         conflicts,
-        filteredJobs,
+        boardJobs,
+        matchingJobIds,
+        boardNote,
         panelOpen,
-        changeDesk,
         selectJob,
         isSchedule,
         isBoard,
+        hideForReview,
         review,
     } = desk;
 
@@ -32,18 +32,14 @@ export function DispatchDeskSchedule({
         <>
             {isSchedule && mode !== 'list' && !isBoard && (
                 <>
-                    {mode === 'calendar' &&
-                        search.page &&
-                        search.page.last_page > 1 && (
-                            <p
-                                className="mb-3 rounded-xl border border-warning/40 bg-warning-soft px-5 py-3 text-sm text-warning-strong"
-                                role="status"
-                            >
-                                Calendar shows page {search.page.current_page}{' '}
-                                of {search.page.last_page} for this period.
-                                Other dispatches are on later pages.
-                            </p>
-                        )}
+                    {boardNote && (
+                        <p
+                            className="mb-3 rounded-xl border border-info bg-info-soft px-5 py-3 text-sm text-ink"
+                            role="status"
+                        >
+                            {boardNote}
+                        </p>
+                    )}
                     <div
                         className={cn(
                             'grid min-w-0 items-start gap-4',
@@ -52,10 +48,11 @@ export function DispatchDeskSchedule({
                                 'lg:grid-cols-[minmax(0,1fr)_25rem]',
                         )}
                     >
-                        <div className="min-w-0">
+                        <div className={cn('min-w-0', hideForReview)}>
                             <ScheduleSurface
                                 mode={mode}
-                                jobs={filteredJobs}
+                                jobs={boardJobs}
+                                matchingJobIds={matchingJobIds}
                                 assets={assets}
                                 users={users.filter(
                                     (user) =>
@@ -64,11 +61,7 @@ export function DispatchDeskSchedule({
                                 )}
                                 conflicts={conflicts}
                                 date={state.date}
-                                period={state.period}
                                 resourceCoverage={resourceCoverage}
-                                onDate={(value) =>
-                                    changeDesk(() => setDate(value))
-                                }
                                 onSelectJob={selectJob}
                             />
                         </div>

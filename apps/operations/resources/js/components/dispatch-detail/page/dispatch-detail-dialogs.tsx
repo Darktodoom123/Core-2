@@ -1,9 +1,13 @@
+import { StaleScheduleAlert } from '@/components/dispatch-detail/stale-save-alert';
 import {
     Button,
     DateTimePicker,
     DestructiveDialog,
     Modal,
 } from '@/components/ui';
+import { AvailabilityHint } from '@/components/workspace/direct-dispatch/availability/availability-hint';
+import { useDispatchAvailability } from '@/components/workspace/direct-dispatch/availability/use-dispatch-availability';
+import { pastWindowWarning } from '@/components/workspace/direct-dispatch/booking-validation';
 import {
     AcceptGptModal,
     RejectGptModal,
@@ -41,7 +45,8 @@ export function DispatchDetailDialogs({
         setGptRejectOpen,
         gptModalTrigger,
         rescheduleOpen,
-        setRescheduleOpen,
+        closeReschedule,
+        loadLatestSchedule,
         rescheduleStart,
         setRescheduleStart,
         rescheduleEnd,
@@ -76,6 +81,15 @@ export function DispatchDetailDialogs({
         backToOrigin,
         isTerminal,
     } = state;
+    const rescheduleAvailability = useDispatchAvailability({
+        start: rescheduleStart,
+        end: rescheduleEnd,
+        enabled: rescheduleOpen && capabilities.view_assignment_candidates,
+        excludeJobId: job.id,
+    });
+
+    const hasSchedule =
+        job.scheduled_start !== null && job.scheduled_end !== null;
 
     return (
         <>
@@ -189,11 +203,15 @@ export function DispatchDetailDialogs({
                     open={rescheduleOpen}
                     onClose={() => {
                         if (!reschedulePending) {
-                            setRescheduleOpen(false);
+                            closeReschedule();
                         }
                     }}
-                    title={`Reschedule ${job.reference}`}
-                    description="Updates the scheduled window for this dispatch and re-checks version conflicts."
+                    title={
+                        hasSchedule
+                            ? `Change date and time for ${job.reference}`
+                            : `Set schedule for ${job.reference}`
+                    }
+                    description="Crew and equipment are checked against this time."
                     size="sm"
                     closeOnBackdrop={!reschedulePending}
                     closeOnEscape={!reschedulePending}
@@ -203,7 +221,7 @@ export function DispatchDetailDialogs({
                                 type="button"
                                 variant="secondary"
                                 disabled={reschedulePending}
-                                onClick={() => setRescheduleOpen(false)}
+                                onClick={closeReschedule}
                             >
                                 Cancel
                             </Button>
@@ -226,14 +244,20 @@ export function DispatchDetailDialogs({
                         noValidate
                         className="space-y-3"
                     >
-                        {rescheduleError && (
+                        {rescheduleFieldErrors.version ? (
+                            <StaleScheduleAlert
+                                start={job.scheduled_start}
+                                end={job.scheduled_end}
+                                onLoad={loadLatestSchedule}
+                            />
+                        ) : rescheduleError ? (
                             <p
                                 role="alert"
                                 className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong"
                             >
                                 {rescheduleError}
                             </p>
-                        )}
+                        ) : null}
                         <DateTimePicker
                             id={rescheduleStartId}
                             label="Schedule start"
@@ -256,6 +280,22 @@ export function DispatchDetailDialogs({
                             }}
                             required
                         />
+                        {pastWindowWarning(rescheduleEnd) && (
+                            <p
+                                role="status"
+                                className="text-xs font-semibold text-warning-strong"
+                            >
+                                {pastWindowWarning(rescheduleEnd)}
+                            </p>
+                        )}
+                        {capabilities.view_assignment_candidates && (
+                            <AvailabilityHint
+                                state={rescheduleAvailability}
+                                requested={
+                                    job.resource_requirements ?? undefined
+                                }
+                            />
+                        )}
                         <div>
                             <label
                                 htmlFor={rescheduleReasonId}

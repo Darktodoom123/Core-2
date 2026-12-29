@@ -1,4 +1,5 @@
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import { crewAcceptance } from '@/lib/crew-acceptance';
 import {
     dateFromLocalKey,
     localDateKey,
@@ -171,7 +172,7 @@ export function resourceLabel(job: DispatchJobViewModel): string {
     ];
 
     if (resources.length === 0) {
-        return 'No assigned resources shown';
+        return 'No crew or equipment assigned';
     }
 
     if (resources.length <= 2) {
@@ -179,6 +180,23 @@ export function resourceLabel(job: DispatchJobViewModel): string {
     }
 
     return `${resources.slice(0, 2).join(' · ')} +${resources.length - 2} shown`;
+}
+
+/**
+ * Whether a job runs on a day. A job that ends at midnight does not touch the next
+ * day, and one without a usable end is shown on its start day.
+ */
+export function jobRunsOn(
+    job: Pick<DispatchJobViewModel, 'scheduled_start' | 'scheduled_end'>,
+    dateKey: string,
+): boolean {
+    if (scheduleInterval(job)) {
+        return jobOverlapsDate(job, dateKey);
+    }
+
+    const start = parseScheduleDate(job.scheduled_start);
+
+    return start !== null && localDateKey(start) === dateKey;
 }
 
 export function jobNeedsAssignment(job: DispatchJobViewModel): boolean {
@@ -217,7 +235,7 @@ export function nextActionForJob(
             detail:
                 jobConflicts.length > 0
                     ? `${jobConflicts.length} issue${jobConflicts.length === 1 ? '' : 's'} need review before activation.`
-                    : 'Assign driver, operator, and equipment, and verify HoS/DVIR compliance.',
+                    : 'Choose the crew and equipment, then check the job page.',
             group: 'preparation',
         };
     }
@@ -233,23 +251,28 @@ export function nextActionForJob(
             detail:
                 jobConflicts.length > 0
                     ? `${jobConflicts.length} recorded blocker${jobConflicts.length === 1 ? '' : 's'} need review.`
-                    : 'Open the authoritative readiness review to confirm activation.',
+                    : 'Open the job page to check it and activate.',
             group: 'preparation',
         };
     }
 
     const execution: Record<string, string> = {
-        dispatched: 'Monitor field acceptance',
-        accepted: 'Monitor en route progress',
-        en_route: 'Monitor arrival',
-        arrived: 'Monitor work start',
-        working: 'Monitor field execution',
+        dispatched: 'Crew to accept the job',
+        accepted: 'Crew to set off',
+        en_route: 'Crew to arrive',
+        arrived: 'Crew to start work',
+        working: 'Crew to finish the work',
     };
 
     if (job.status.value in execution) {
+        const step =
+            job.status.value === 'dispatched' && crewAcceptance(job)
+                ? 'accepted'
+                : job.status.value;
+
         return {
-            label: execution[job.status.value],
-            detail: 'Field execution follows the assigned dispatch lifecycle.',
+            label: execution[step],
+            detail: 'The crew reports each step from the field app.',
             group: 'execution',
         };
     }
@@ -259,9 +282,24 @@ export function nextActionForJob(
             job.status.value === 'cancelled'
                 ? 'Review cancellation record'
                 : 'Review completion record',
-        detail: 'Open the dispatch history and audit context.',
+        detail: 'Open the job page to see its record.',
         group: 'history',
     };
+}
+
+/** Earliest start first; undated drafts go last. */
+export function sortByStart(
+    jobs: DispatchJobViewModel[],
+): DispatchJobViewModel[] {
+    const startOf = (job: DispatchJobViewModel) =>
+        parseScheduleDate(job.scheduled_start)?.getTime() ??
+        Number.MAX_SAFE_INTEGER;
+
+    return [...jobs].sort(
+        (left, right) =>
+            startOf(left) - startOf(right) ||
+            left.reference.localeCompare(right.reference),
+    );
 }
 
 /** Where on the job page each group of dispatches is worked on. */
@@ -279,6 +317,23 @@ export function dispatchDetailUrl(
     const params = new URLSearchParams({ return_to: returnTo });
 
     return `/operations/dispatch-jobs/${job.id}?${params.toString()}${DETAIL_SECTIONS[jobGroup(job)]}`;
+}
+
+/**
+ * The job page opens the right way to replace a declined person from this hash.
+ * A project shift is staffed in its coverage record, so it opens there.
+ */
+export function replaceCrewUrl(
+    job: DispatchJobViewModel,
+    returnTo: string,
+): string {
+    if (job.project_coverage_url) {
+        return job.project_coverage_url;
+    }
+
+    const params = new URLSearchParams({ return_to: returnTo });
+
+    return `/operations/dispatch-jobs/${job.id}?${params.toString()}#replace-crew`;
 }
 
 /** "Today, Wed 7 Oct", "Mon 12 Oct", or "Mon 4 Jan 2027" in another year. */
@@ -303,6 +358,33 @@ export function formatDeskDate(dateKey: string, today = new Date()): string {
     }
 
     return day;
+}
+
+/** What a board shows: a day, "Mon 9 Nov – Sun 15 Nov" or "November 2026". */
+export function formatDeskPeriod(
+    dateKey: string,
+    period: DispatchDeskPeriod,
+    today = new Date(),
+): string {
+    if (period === 'month') {
+        return new Intl.DateTimeFormat('en-GB', {
+            month: 'long',
+            year: 'numeric',
+        }).format(dateFromLocalKey(dateKey));
+    }
+
+    if (period === 'day') {
+        return formatDeskDate(dateKey, today);
+    }
+
+    const first = startOfWeekLocalDate(dateKey);
+    const last = dateFromLocalKey(shiftLocalDate(first, 6));
+    const year =
+        last.getFullYear() === today.getFullYear()
+            ? ''
+            : ` ${last.getFullYear()}`;
+
+    return `${formatDay(dateFromLocalKey(first))} – ${formatDay(last)}${year}`;
 }
 
 /**

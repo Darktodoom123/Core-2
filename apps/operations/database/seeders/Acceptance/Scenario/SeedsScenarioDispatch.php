@@ -21,6 +21,7 @@ use App\Modules\Rental\Enums\RentalFulfillmentMode;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
@@ -39,6 +40,9 @@ trait SeedsScenarioDispatch
         ['Robinsons Land Corp.', 'EDSA cor. Ortigas Ave., Quezon City', 'Escalator truss delivery and lift'],
         ['EEI Corporation', 'Skyway Stage 3, Quezon City', 'Girder segment staging'],
     ];
+
+    /** Minutes before the start at which a running job's crew accepted it. */
+    private const int ACCEPTED_BEFORE_START = 20;
 
     private int $siteCursor = 0;
 
@@ -71,32 +75,42 @@ trait SeedsScenarioDispatch
         ], $overrides));
     }
 
-    private function crew(DispatchJob $job, string $username, AssignmentResponse $response = AssignmentResponse::Accepted, ?CarbonImmutable $until = null): DispatchPersonnelAssignment
-    {
-        return DispatchPersonnelAssignment::query()->create([
+    /** Rows are written as of `$assigned`, so every screen tells the same assignment time. */
+    private function crew(
+        DispatchJob $job,
+        string $username,
+        AssignmentResponse $response = AssignmentResponse::Accepted,
+        ?CarbonImmutable $until = null,
+        ?CarbonImmutable $assigned = null,
+        ?CarbonImmutable $responded = null,
+    ): DispatchPersonnelAssignment {
+        $assigned ??= $this->ago(240);
+
+        return $this->asOf($assigned, fn () => DispatchPersonnelAssignment::query()->create([
             'dispatch_job_id' => $job->id,
             'user_id' => $this->operators[$username]->id,
             'assignment_type' => $username === self::DRIVER_DVIR ? 'driver' : 'crane_operator',
             'response_status' => $response,
-            'responded_at' => $response === AssignmentResponse::Pending ? null : $this->ago(120),
+            'responded_at' => $response === AssignmentResponse::Pending ? null : ($responded ?? $this->ago(120)),
             'assigned_by' => $this->manager->id,
-            'active_from' => $this->ago(240),
+            'active_from' => $assigned,
             'active_until' => $until,
-        ]);
+        ]));
     }
 
-    private function unit(DispatchJob $job, string $code, ?CarbonImmutable $until = null): void
+    private function unit(DispatchJob $job, string $code, ?CarbonImmutable $until = null, ?CarbonImmutable $assigned = null): void
     {
         $kind = $this->assets[$code]->kind;
+        $assigned ??= $this->ago(240);
 
-        DispatchAssetAssignment::query()->create([
+        $this->asOf($assigned, fn () => DispatchAssetAssignment::query()->create([
             'dispatch_job_id' => $job->id,
             'operational_asset_id' => $this->assets[$code]->id,
             'assignment_type' => $kind === 'mobile_crane' ? 'crane' : $kind,
             'assigned_by' => $this->manager->id,
-            'active_from' => $this->ago(240),
+            'active_from' => $assigned,
             'active_until' => $until,
-        ]);
+        ]));
     }
 
     private function seedRunningJobs(): void
@@ -109,8 +123,10 @@ trait SeedsScenarioDispatch
         ] as [$reference, $status, $username, $code, $startedAgo]) {
             $job = $this->job($reference, $status, $this->ago($startedAgo), intdiv($startedAgo, 60) + 3);
             $job->forceFill(['activated_at' => $this->ago($startedAgo + 30)])->save();
-            $this->crew($job, $username);
-            $this->unit($job, $code);
+            $assigned = $this->ago($startedAgo + 60);
+            $this->crew($job, $username, assigned: $assigned, responded: $this->ago($startedAgo + self::ACCEPTED_BEFORE_START));
+            $this->unit($job, $code, assigned: $assigned);
+            $this->fieldSteps($job, $this->operators[$username], $startedAgo);
         }
 
         $delayed = DispatchJob::query()->where('reference', self::JOB_DELAYED)->firstOrFail();
@@ -135,6 +151,31 @@ trait SeedsScenarioDispatch
                 'estimated_minutes' => 90,
             ]);
         });
+    }
+
+    /** The field steps a running job has passed, as the phone would have recorded them. */
+    private function fieldSteps(DispatchJob $job, User $operator, int $startedAgo): void
+    {
+        $steps = [
+            [DispatchStatus::Dispatched, 30], [DispatchStatus::Accepted, self::ACCEPTED_BEFORE_START], [DispatchStatus::EnRoute, 10],
+            [DispatchStatus::Arrived, -15], [DispatchStatus::Working, -25],
+        ];
+        $before = DispatchStatus::Scheduled;
+
+        foreach ($steps as [$status, $minutesBeforeStart]) {
+            $activated = $status === DispatchStatus::Dispatched;
+            $this->asOf($this->ago($startedAgo + $minutesBeforeStart), fn () => app(RecordAuditEvent::class)->handle(
+                $activated ? $this->manager : $operator,
+                $job,
+                $activated ? 'dispatch.activated' : 'dispatch.status_updated',
+                ['status' => $before->value],
+                ['status' => $status->value],
+            ));
+            if ($status === $job->status) {
+                return;
+            }
+            $before = $status;
+        }
     }
 
     private function seedRejectedAndDraftJobs(): void
@@ -199,8 +240,9 @@ trait SeedsScenarioDispatch
             ]);
             $job->forceFill(['completed_at' => $finished, 'activated_at' => $start->subHour()])->save();
             $username = [self::OPERATOR_READY_1, self::OPERATOR_READY_2, self::OPERATOR_READY_3][$index % 3];
-            $this->crew($job, $username, until: $finished);
-            $this->unit($job, [self::CRANE_READY, self::TRUCK_READY, 'EQP-601'][$index % 3], $finished);
+            $assigned = $start->subHours(3);
+            $this->crew($job, $username, until: $finished, assigned: $assigned, responded: $start->subHours(2));
+            $this->unit($job, [self::CRANE_READY, self::TRUCK_READY, 'EQP-601'][$index % 3], $finished, $assigned);
             $this->report($job, $username, $start, $finished);
 
             if ($late) {

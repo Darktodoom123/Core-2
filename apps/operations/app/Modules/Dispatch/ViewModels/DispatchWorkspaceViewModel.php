@@ -4,6 +4,7 @@ namespace App\Modules\Dispatch\ViewModels;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Support\CredentialSummary;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -13,7 +14,6 @@ use App\Modules\Dispatch\Models\ServiceRequest;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Identity\Enums\PermissionName;
-use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use BackedEnum;
 use Illuminate\Support\Collection;
@@ -126,6 +126,7 @@ final class DispatchWorkspaceViewModel
                         'credential' => self::dispatchAssignmentCredential($assignment, $job),
                     ];
                 })->values()->all(),
+            ...self::declinedAssignments($job),
             'asset_assignments' => $job->assetAssignments
                 ->map(static fn (DispatchAssetAssignment $assignment): array => [
                     'id' => (int) $assignment->getKey(),
@@ -168,6 +169,35 @@ final class DispatchWorkspaceViewModel
                 ] : null,
             ] : null,
         ];
+    }
+
+    /**
+     * Absent when the caller did not load it, so a missing key never reads as "nobody declined".
+     *
+     * @return array{declined_assignments?: list<array{assignment_id: int, user_id: int, name: string, type: string, type_label: string, reason: string|null, responded_at: string|null}>}
+     */
+    private static function declinedAssignments(DispatchJob $job): array
+    {
+        if (! $job->relationLoaded('unreplacedDeclines')) {
+            return [];
+        }
+
+        $declines = $job->status->isTerminal() ? collect() : $job->unreplacedDeclines;
+
+        return ['declined_assignments' => array_values($declines
+            ->map(static function (DispatchPersonnelAssignment $decline): array {
+                $isDriver = $decline->assignment_type === 'driver';
+
+                return [
+                    'assignment_id' => (int) $decline->getKey(),
+                    'user_id' => (int) $decline->user_id,
+                    'name' => $decline->user->name,
+                    'type' => $isDriver ? 'driver' : 'crane_operator',
+                    'type_label' => $isDriver ? 'Driver' : 'Crane operator',
+                    'reason' => $decline->response_reason,
+                    'responded_at' => $decline->responded_at?->toIso8601String(),
+                ];
+            })->all())];
     }
 
     /**
@@ -273,52 +303,16 @@ final class DispatchWorkspaceViewModel
         })->values()->all();
     }
 
-    /** @return array{label: string, status: string, expires_at: string|null}|null */
+    /**
+     * Absent evidence (null) when the caller did not load the certificates.
+     *
+     * @return array{kind: string|null, label: string, name: string|null, kind_label: string, status: string, expires_at: string|null, expires_soon: bool}|null
+     */
     private static function dispatchAssignmentCredential(DispatchPersonnelAssignment $assignment, DispatchJob $job): ?array
     {
-        if (! $assignment->user->relationLoaded('personnelCredentials')) {
-            return null;
-        }
-
-        $kind = match ($assignment->assignment_type) {
-            'driver' => 'driver_license',
-            'crane_operator', 'field_foreman', 'foreman', 'lead' => 'operator_certification',
-            default => null,
-        };
-        $label = match ($kind) {
-            'driver_license' => 'Driver license',
-            'operator_certification' => 'Operator certification',
-            default => 'Credential',
-        };
-
-        if ($kind === null) {
-            return ['label' => 'Credential', 'status' => 'Not required', 'expires_at' => null];
-        }
-
-        $credentials = $assignment->user->personnelCredentials->where('kind', $kind);
-        $scheduledDate = $job->scheduled_start?->toDateString() ?? now()->toDateString();
-        $valid = $credentials->first(static fn (PersonnelCredential $credential): bool => $credential->status === 'active'
-            && ($credential->issued_at === null || $credential->issued_at->toDateString() <= $scheduledDate)
-            && ($credential->expires_at === null || $credential->expires_at->toDateString() >= $scheduledDate));
-
-        if ($valid instanceof PersonnelCredential) {
-            return ['label' => $label, 'status' => 'Valid', 'expires_at' => $valid->expires_at?->toDateString()];
-        }
-
-        $latest = $credentials->sortByDesc(static fn (PersonnelCredential $credential): string => $credential->expires_at?->toDateString() ?? '9999-12-31')->first();
-        if (! $latest instanceof PersonnelCredential) {
-            return ['label' => $label, 'status' => 'Missing', 'expires_at' => null];
-        }
-
-        return [
-            'label' => $label,
-            'status' => $latest->status !== 'active'
-                ? 'Inactive'
-                : ($latest->issued_at !== null && $latest->issued_at->toDateString() > $scheduledDate
-                    ? 'Not yet valid'
-                    : 'Expired'),
-            'expires_at' => $latest->expires_at?->toDateString(),
-        ];
+        return $assignment->user->relationLoaded('personnelCredentials')
+            ? CredentialSummary::required($assignment->user->personnelCredentials, $assignment->assignment_type, $job->scheduled_start ?? now())
+            : null;
     }
 
     /** @return array<string, mixed>|null */

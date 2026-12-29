@@ -15,6 +15,63 @@ const ASSET_FIELDS = [
     ['equipment', 'Other equipment'],
 ] as const;
 
+/**
+ * Puts my edits on top of what somebody else saved meanwhile: a count I did
+ * not touch takes their value. `theirs` names every count they changed.
+ */
+export function mergeRequirements(
+    opened: DispatchResourceRequirements,
+    mine: DispatchResourceRequirements,
+    latest: DispatchResourceRequirements,
+): { merged: DispatchResourceRequirements; theirs: string[] } {
+    const theirs: string[] = [];
+    const mergeCounts = <T extends string>(
+        fields: readonly (readonly [T, string])[],
+        before: Partial<Record<T, number>>,
+        edited: Partial<Record<T, number>>,
+        saved: Partial<Record<T, number>>,
+    ): Partial<Record<T, number>> => {
+        const counts: Partial<Record<T, number>> = {};
+
+        fields.forEach(([type, label]) => {
+            const was = before[type] ?? 0;
+            const typed = edited[type] ?? 0;
+            const now = saved[type] ?? 0;
+            const next = typed === was ? now : typed;
+
+            if (now !== was) {
+                theirs.push(
+                    next === now
+                        ? `${label} ${was} → ${now}`
+                        : `${label} ${was} → ${now} (you typed ${typed})`,
+                );
+            }
+
+            if (next > 0) {
+                counts[type] = next;
+            }
+        });
+
+        return counts;
+    };
+    const merged = {
+        personnel: mergeCounts(
+            PERSONNEL_FIELDS,
+            opened.personnel,
+            mine.personnel,
+            latest.personnel,
+        ),
+        assets: mergeCounts(
+            ASSET_FIELDS,
+            opened.assets,
+            mine.assets,
+            latest.assets,
+        ),
+    };
+
+    return { merged, theirs };
+}
+
 export function emptyResourceRequirements(): DispatchResourceRequirements {
     return { personnel: {}, assets: {} };
 }
@@ -44,6 +101,10 @@ export function ResourceRequirementFields({
                             <span>{label}</span>
                             <input
                                 id={`${idPrefix}-personnel-${type}`}
+                                // Where the editor dialog puts the cursor.
+                                data-autofocus={
+                                    type === PERSONNEL_FIELDS[0][0] || undefined
+                                }
                                 type="number"
                                 min={0}
                                 max={50}

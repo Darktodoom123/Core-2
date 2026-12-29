@@ -7,7 +7,10 @@ import {
 } from '@/components/dispatch-detail/asset-candidates';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
 import { summarizeReasons } from '@/components/dispatch-detail/candidate-list';
-import type { NextAction } from '@/components/dispatch-detail/next-action';
+import type {
+    NextAction,
+    ReadinessCheck,
+} from '@/components/dispatch-detail/next-action';
 import {
     PersonnelCandidate,
     PersonnelCandidates,
@@ -125,6 +128,17 @@ const activation = {
     stale: false,
 };
 
+const doneChecks: ReadinessCheck[] = [
+    { id: 'crew', title: 'Crew', state: 'done', detail: 'Sam Cruz' },
+    { id: 'equipment', title: 'Equipment', state: 'done', detail: 'CRN-01' },
+    {
+        id: 'before',
+        title: 'Before activation',
+        state: 'done',
+        detail: 'Every check has passed',
+    },
+];
+
 describe('readiness checks', () => {
     it('names each check, its state in text and the fix for a blocked asset', () => {
         render(
@@ -185,7 +199,7 @@ describe('assignment summary', () => {
             <AssignmentSummary
                 job={job}
                 capabilities={capabilities}
-                blockers={[]}
+                checks={doneChecks}
                 action={save}
                 activation={activation}
                 formId="assignment-selection-form"
@@ -226,7 +240,7 @@ describe('assignment summary', () => {
             <AssignmentSummary
                 job={job}
                 capabilities={capabilities}
-                blockers={[]}
+                checks={doneChecks}
                 action={save}
                 activation={activation}
                 formId="assignment-selection-form"
@@ -255,18 +269,31 @@ describe('assignment summary', () => {
             <AssignmentSummary
                 job={job}
                 capabilities={capabilities}
-                blockers={[
-                    'TRK-01 is not currently safe for dispatch: Inspection required.',
+                checks={[
+                    doneChecks[0],
+                    {
+                        id: 'equipment',
+                        title: 'Equipment',
+                        state: 'blocked',
+                        detail: 'TRK-01 is not currently safe for dispatch: Inspection required.',
+                        more: ['CRN-01 needs a current permit.'],
+                        fix: {
+                            label: 'Open TRK-01 in Fleet & Equipment',
+                            href: '/?view=assets&asset_search=TRK-01',
+                        },
+                    },
+                    {
+                        id: 'before',
+                        title: 'Before activation',
+                        state: 'missing',
+                        detail: 'Checked once crew and equipment are saved',
+                    },
                 ]}
                 action={{
                     kind: 'activate',
                     label: 'Activate dispatch',
                     enabled: false,
                     reason: 'TRK-01 is not currently safe for dispatch: Inspection required.',
-                    fix: {
-                        label: 'Open TRK-01 in Fleet & Equipment',
-                        href: '/?view=assets&asset_search=TRK-01',
-                    },
                 }}
                 activation={activation}
                 formId="assignment-selection-form"
@@ -280,30 +307,30 @@ describe('assignment summary', () => {
             />,
         );
 
-        expect(
-            screen.getByRole('button', { name: 'Activate dispatch' }),
-        ).toBeDisabled();
+        const activate = screen.getByRole('button', {
+            name: 'Activate dispatch',
+        });
+        expect(activate).toHaveAttribute('aria-disabled', 'true');
+        expect(activate).toHaveAccessibleDescription(
+            /TRK-01 is not currently safe for dispatch: Inspection required\./,
+        );
+        fireEvent.click(activate);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(activation.activate).not.toHaveBeenCalled();
+        // getByText fails on a second copy: the reason is written once.
         expect(
             screen.getByText(
                 'TRK-01 is not currently safe for dispatch: Inspection required.',
             ),
         ).toBeInTheDocument();
         expect(
+            screen.getByText('CRN-01 needs a current permit.'),
+        ).toBeInTheDocument();
+        expect(
             screen.getByRole('link', {
                 name: 'Open TRK-01 in Fleet & Equipment',
             }),
         ).toHaveAttribute('href', '/?view=assets&asset_search=TRK-01');
-
-        // F34b · Can't activate yet opens blocker list modal
-        fireEvent.click(
-            screen.getByRole('button', { name: 'View blockers (1)' }),
-        );
-        const blockerDialog = screen.getByRole('dialog', {
-            name: /Can't activate .* yet/i,
-        });
-        expect(blockerDialog).toHaveTextContent(
-            'TRK-01 is not currently safe for dispatch: Inspection required.',
-        );
     });
 
     it('opens F34 Activate dispatch confirmation modal when enabled and invokes activation on confirm', () => {
@@ -312,7 +339,7 @@ describe('assignment summary', () => {
             <AssignmentSummary
                 job={job}
                 capabilities={capabilities}
-                blockers={[]}
+                checks={doneChecks}
                 action={{
                     kind: 'activate',
                     label: 'Activate dispatch',
@@ -337,7 +364,14 @@ describe('assignment summary', () => {
         const confirmDialog = screen.getByRole('dialog', {
             name: new RegExp(`Activate ${job.reference}\\?`, 'i'),
         });
-        expect(confirmDialog).toHaveTextContent(/When you activate/i);
+        // Names what is sent instead of how activation works.
+        expect(confirmDialog).toHaveTextContent(job.site);
+        job.personnel_assignments.forEach(({ name }) =>
+            expect(confirmDialog).toHaveTextContent(name),
+        );
+        job.asset_assignments.forEach(({ code }) =>
+            expect(confirmDialog).toHaveTextContent(code),
+        );
         expect(activateSpy).not.toHaveBeenCalled();
 
         fireEvent.click(
@@ -610,7 +644,7 @@ describe('candidate type filtering', () => {
         expect(screen.getByRole('checkbox')).toBeEnabled();
     });
 
-    it('renders amber Can assign · Caution state and HoS/expiring warnings for personnel candidates', () => {
+    it('shows someone over the 10 h limit in danger style, still selectable, with the hours said once', () => {
         const { container } = render(
             <PersonnelCandidate
                 candidate={person({
@@ -626,7 +660,7 @@ describe('candidate type filtering', () => {
                     },
                     hos_summary: {
                         shift_active: true,
-                        hours_elapsed: 10.0,
+                        hours_elapsed: 12.2,
                         limit_cap_hours: 10,
                         limit_warning_hours: 9,
                         dole_warning: true,
@@ -639,7 +673,7 @@ describe('candidate type filtering', () => {
                             code: 'hos_cap_reached_10h',
                             severity: 'danger',
                             message:
-                                'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
+                                '12.2 of 10 h today: the phone will not let them start work.',
                         },
                         {
                             code: 'credential_expiring_soon',
@@ -655,14 +689,129 @@ describe('candidate type filtering', () => {
             />,
         );
 
-        const row = container.querySelector('[data-candidate-state="warning"]');
-        expect(row).not.toBeNull();
-        expect(row).toHaveTextContent('Can assign · Caution');
-        expect(row).toHaveTextContent('10.0 / 10 h today · 10 h cap');
+        const row = container.querySelector('[data-candidate-state="danger"]');
+        expect(row).toHaveTextContent('Over 10 h today');
+        expect(row).not.toHaveTextContent('Can assign');
+        expect(row?.textContent?.match(/12\.2/g)).toHaveLength(1);
         expect(row).toHaveTextContent(/Expiring soon/);
-        expect(row).toHaveTextContent(
-            'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
+        expect(
+            screen.getByText(
+                '12.2 of 10 h today: the phone will not let them start work.',
+            ).parentElement,
+        ).toHaveClass('text-danger-strong');
+        expect(screen.getByRole('checkbox')).toBeEnabled();
+    });
+
+    it('marks someone this job would take past the limit as a danger', () => {
+        const message =
+            '9.6 h so far today; this 3 h job would take them to about 12.6 h. The limit is 10 h.';
+        const { container } = render(
+            <PersonnelCandidate
+                candidate={person({
+                    id: 93,
+                    eligible: true,
+                    warnings: [
+                        {
+                            code: 'hos_would_pass_10h',
+                            severity: 'danger',
+                            message,
+                        },
+                    ],
+                })}
+                selected={false}
+                canAssign
+                onToggle={vi.fn()}
+            />,
         );
+
+        const row = container.querySelector('[data-candidate-state="danger"]');
+        expect(row).toHaveTextContent('Would pass 10 h today');
+        expect(row).not.toHaveTextContent('Can assign');
+        expect(screen.getByText(message).parentElement).toHaveClass(
+            'text-danger-strong',
+        );
+        expect(screen.getByRole('checkbox')).toBeEnabled();
+    });
+
+    it('does not hold the hours of today against a job on another day', () => {
+        const { container } = render(
+            <PersonnelCandidate
+                candidate={person({
+                    id: 92,
+                    eligible: true,
+                    hos_applies_to_job: false,
+                    hos_summary: {
+                        shift_active: true,
+                        hours_elapsed: 12.2,
+                        limit_cap_hours: 10,
+                        limit_warning_hours: 9,
+                        dole_warning: true,
+                        dole_limit_reached: true,
+                        fatigue_status: 'critical',
+                        current_duty_status: 'Operating',
+                    },
+                    warnings: [],
+                })}
+                selected={false}
+                canAssign
+                onToggle={vi.fn()}
+            />,
+        );
+
+        const row = container.querySelector(
+            '[data-candidate-state="eligible"]',
+        );
+        expect(row).toHaveTextContent('Can assign');
+        expect(row).toHaveTextContent('12.2 / 10 h today');
+        expect(row).not.toHaveTextContent('10 h cap');
+    });
+
+    it('names the job someone is on now and their other jobs that day', () => {
+        const status = { value: 'scheduled', label: 'Scheduled' };
+        const day = (reference: string, start: string, end: string) => ({
+            job_id: 1,
+            reference,
+            starts_at: new Date(`2026-12-28T${start}:00`).toISOString(),
+            ends_at: new Date(`2026-12-28T${end}:00`).toISOString(),
+            status,
+        });
+        render(
+            <PersonnelCandidate
+                candidate={person({
+                    id: 93,
+                    eligible: true,
+                    availability: {
+                        value: 'on_job_now',
+                        label: 'On a job now',
+                    },
+                    on_job_now: {
+                        id: 5,
+                        reference: 'DSP-0005',
+                        title: 'Lift',
+                        status,
+                    },
+                    jobs_that_day: [
+                        day('DSP-0007', '09:00', '12:00'),
+                        {
+                            ...day('DSP-0008', '09:00', '12:00'),
+                            starts_at: null,
+                            ends_at: null,
+                        },
+                    ],
+                    jobs_that_day_total: 7,
+                })}
+                selected={false}
+                canAssign
+                onToggle={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('On a job now: DSP-0005')).toBeVisible();
+        expect(
+            screen.getByText(
+                'Also that day: DSP-0007 09:00–12:00; DSP-0008, time not set and 5 more',
+            ),
+        ).toBeVisible();
     });
 
     it('only shows the selected personnel category', () => {

@@ -1,6 +1,6 @@
 # Module 1 — Dispatch Job and Scheduling (Real-Time Activation)
 
-Last reviewed: 2026-12-27.
+Last reviewed: 2026-12-28.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Dispatch/`.
 Assignment and eligibility rules are in [Module 2](m2-assignment.md); asset
@@ -63,6 +63,9 @@ readiness is in [Module 3](m3-fleet.md).
   `PATCH /operations/dispatch-jobs/{dispatchJob}/reschedule`
   (`RescheduleDispatchJob`, updating the active V2 attempt and plan version
   with optimistic version checking and audit).
+- **BR-DSP-015** · Implemented — A booking sent again with the same `command_id`
+  by the same user returns the dispatch it already created. A changed booking
+  under that id is refused. `IdempotentCommandService`
 - **BR-DSP-013** · Implemented — Older manual dispatches without a typed plan
   show a readiness blocker until the plan is completed. Service and rental
   handoffs keep their source requirements until a typed mapping is defined.
@@ -90,7 +93,9 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
 
 - **FR-DSP-020** · Implemented — An Operations Manager shall activate a
   dispatch of any priority without a separate approval. Activation sets
-  `dispatched` atomically across both V1 and V2 command paths.
+  `dispatched` atomically across both V1 and V2 command paths. Until then a
+  `draft` or `scheduled` dispatch (or a legacy `pending_approval` one) has not
+  been sent: saving crew and equipment sends nothing to the crew.
 - **BR-DSP-030** · Implemented — Activation is refused unless all of these
   hold at the moment of activation (rechecked on the server under lock):
   - the expected version matches;
@@ -112,9 +117,20 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
   lines (crew, equipment, before activation) with the blockers that stop
   activation. Readiness codes are listed in `DispatchReadinessBlockerCode`.
   The desk's "Needs attention" count summarises recorded issues; it is not a
-  readiness decision. It covers every open dispatch whatever its date, and the
-  list filter with the same name opens exactly those dispatches; on the
-  calendar the label names the period it covers.
+  readiness decision. What counts is defined once, in FR-DSP-053. It covers
+  every open dispatch whatever its date, and the list filter with the same
+  name opens exactly those dispatches; on the calendar the label names the
+  period it covers. Cautions about the saved crew (FR-ASG-004) stand in the
+  crew line and beside the activate button; they never block, and while there
+  is one the page does not say every check has passed. The confirmation before
+  activation names the time, site, crew, units and those cautions.
+- **FR-DSP-022** · Implemented — The dispatch activity log lists, from the
+  assignment records, who and what was assigned, who declined and why, and who
+  or what was taken off, with the time and, where recorded, who assigned it.
+  A crew member's acceptance is listed with the time they answered, when it
+  is recorded. Closing the job is not listed as taking its crew off. A user without
+  `assignments.view_all` reads only their own rows and no other names. Before
+  activation the log is shown only when it has entries.
 
 ## 1.5 Field progression
 
@@ -138,7 +154,9 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
   `site_access_restricted`, `site_not_ready`, `materials_unavailable`,
   `awaiting_clearance`, `weather`, `equipment_issue`, `other`) and a note.
   A wrong or unfit unit is reported as an `equipment_issue` delay; the
-  Operator keeps the unit until dispatch reassigns it.
+  Operator keeps the unit until dispatch reassigns it. The office treats a
+  reported delay as current while the job is `dispatched`, `accepted`,
+  `en_route`, `arrived` or `working`; nobody closes a delay by hand.
 - **FR-DSP-031** · Implemented — Completing a job releases open unit links
   (`UnitLinkReleaseReason::DispatchCompleted`), cancels pending handovers,
   auto-closes pending approval requests (`approval.auto_closed`), and lets
@@ -236,8 +254,10 @@ creates or changes a Core 1 project. Code: `app/Modules/Dispatch/Planning/`.
 
 - **FR-DSP-050** · Implemented — The dispatch desk has four sections:
   Incoming work, Schedule (day/week/month calendar and list), In progress and
-  History. All use server pagination (25 per page); filters apply before
-  pagination and totals are shown.
+  History. Lists use server pagination (25 per page); filters apply before
+  pagination and totals are shown. The calendar asks once for its whole
+  window (`calendar=1`, at most 42 days) and receives up to 500 dispatches;
+  beyond that the answer says it is `truncated`.
 - **FR-DSP-051** · Implemented — A People & assets panel shows, for a chosen
   date, permitted personnel with account and availability state, asset
   readiness, and commitments found in loaded dispatches. Missing commitments
@@ -246,3 +266,49 @@ creates or changes a Core 1 project. Code: `app/Modules/Dispatch/Planning/`.
   conditions only for pinned site coordinates and shows an unavailable state
   on failure. Weather never asserts ground bearing, lightning distance or
   lift clearance.
+- **FR-DSP-053** · Implemented — An open dispatch (not completed or cancelled)
+  needs attention when at least one of these holds:
+  - a crew member declined and was not replaced ([BR-ASG-022](m2-assignment.md));
+  - a delay is current (FR-DSP-030);
+  - its planned start has passed and it has not started (`scheduled` or
+    `dispatched`, legacy `accepted` included): `not_started`;
+  - its planned end has passed and it is still open: `past_end`;
+  - an assigned person or unit is on another open dispatch at the same time;
+  - an assigned unit has a real problem (status, blocking work order or no
+    valid clearance); being out on its job is not a problem;
+  - it is `draft`, `pending_approval` or `scheduled` without any crew or any
+    equipment, or with fewer of a type than its typed plan asks for;
+  - it is complete but was never activated, and its planned start is before the
+    end of tomorrow in Asia/Manila, a passed start included: `ready_to_send`,
+    tagged `Not sent`. Complete means `draft`, `pending_approval` or
+    `scheduled` with nothing missing, the resource plan activation asks for
+    recorded, no unreplaced decline, no double booking and no unit problem.
+    Only a user who may activate (`dispatch.activate`) gets this cause;
+  - such a job whose resource plan is missing (no required crew type or no
+    required equipment type, where activation asks for one) is `plan_missing`
+    instead, tagged `No resource plan`, with the same window and permission.
+    Today says it is not sent because its resource plan is missing and offers
+    "Add the resource plan", as does the assign page where activation is
+    locked;
+  - an approval is pending that this user may decide;
+  - an AI suggestion awaiting review reports conflicts.
+
+  The desk filter, its counts and the `attention_causes` sent with each desk
+  job all use this rule, and so does the job page. Today lists the same causes
+  for today and the near future only. `DispatchAttentionRules`
+  `not_started` and `past_end` are information only: they change no status and
+  block nothing. Today and the desk tag such a job `Late` with its planned time;
+  a job with a current delay is tagged `Delayed` instead. The In progress filter
+  "Late or delayed" lists both.
+- **FR-DSP-054** · Implemented — The Dispatch sidebar badge counts what waits
+  there: incoming work, plus open dispatches the user may see that have an
+  unreplaced decline, are late or delayed, are ready but not sent, or are not
+  sent because the resource plan is missing (FR-DSP-053). A dispatch with more than one of these counts once.
+  `WorkspaceBadgesQuery`
+- **FR-DSP-055** · Implemented — Today lists each dispatch in one row, which
+  states everything wrong with it and offers the action that solves it. Active
+  SOS is listed apart. The order is: first, dispatches nobody has set off on
+  that are held back (declined, missing crew or equipment, blocked unit, double
+  booked, not sent) or late, and that start within the hour or should already
+  have started, earliest start first; then everything else by kind, the nearest
+  start first within a kind. `today-model.order.ts`

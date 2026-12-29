@@ -8,6 +8,8 @@ use Illuminate\Support\Collection;
 
 final class AuditWorkspaceViewModel
 {
+    private const string TIMEZONE = 'Asia/Manila';
+
     /** Sign-in and session audit actions that "Handled today" leaves out. */
     private const HANDLED_TODAY_SESSION_ACTIONS = [
         'user.login',
@@ -61,7 +63,8 @@ final class AuditWorkspaceViewModel
     {
         return array_values(AuditEvent::query()
             ->where('actor_id', $user->id)
-            ->where('occurred_at', '>=', now()->startOfDay())
+            // The operational day is Manila's; stored times are UTC.
+            ->where('occurred_at', '>=', now(self::TIMEZONE)->startOfDay()->utc())
             // Signing in and session housekeeping are not operations work.
             ->whereNotIn('action', self::HANDLED_TODAY_SESSION_ACTIONS)
             ->orderByDesc('occurred_at')

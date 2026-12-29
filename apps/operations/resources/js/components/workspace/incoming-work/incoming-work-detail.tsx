@@ -9,7 +9,16 @@ import {
     Modal,
     PriorityBadge,
 } from '@/components/ui';
+import { oneHourAfter } from '@/components/ui/date-time-picker/date-time-picker-helpers';
 import type { DetailPanelPrimaryAction } from '@/components/ui/detail-panel';
+import {
+    AvailabilityAnnouncer,
+    AvailabilityHint,
+} from '@/components/workspace/direct-dispatch/availability/availability-hint';
+import { useDispatchAvailability } from '@/components/workspace/direct-dispatch/availability/use-dispatch-availability';
+import { KeptDraftNotice } from '@/components/workspace/direct-dispatch/kept-draft-notice';
+import { useCommandId } from '@/hooks/use-command-id';
+import { discardDrafts, useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
@@ -20,31 +29,73 @@ import {
     requestedDay,
     requestedWhen,
     toLocalDateTime,
+    UNFINISHED_ORDER_KEY,
 } from './incoming-work-helpers';
 
 const DUPLICATE_NOTE =
     'Core 2 does not check whether an order repeats a dispatch already on the schedule. Compare it against Schedule before you create one.';
+
+interface OrderTimes {
+    scheduled_start: string;
+    scheduled_end: string;
+}
 
 /** v3 M03 job order panel; "Create dispatch" opens the M03c confirm step. */
 export function ServiceOrderDetail({
     request,
     canConvert,
     onBack,
+    onUnfinished,
 }: {
     request: ServiceRequestViewModel;
     canConvert: boolean;
     onBack: () => void;
+    /** Names the order whose changed times are kept, or none any more. */
+    onUnfinished: (requestId: number | null) => void;
 }) {
-    const [confirming, setConfirming] = useState(false);
+    const draftKey = `incoming:times:${request.id}:`;
+    const [keptTimes, keepTimes] = useKeptDraft<OrderTimes | null>(
+        draftKey,
+        null,
+    );
+    const { commandId, hold, renew } = useCommandId(`${draftKey}command`);
+    const [isRestored, setIsRestored] = useState(keptTimes !== null);
+    const [confirming, setConfirming] = useState(keptTimes !== null);
     const start = toLocalDateTime(request.scheduled_date);
-    const form = useForm({
-        service_request_id: String(request.id),
+    const requestedTimes: OrderTimes = {
         scheduled_start: start,
         scheduled_end: addHours(start, 4),
+    };
+    const form = useForm({
+        service_request_id: String(request.id),
+        ...(keptTimes ?? requestedTimes),
         open_schedule: true,
     });
+    const changeTime = (field: keyof OrderTimes, value: string) => {
+        form.setData(field, value);
+        keepTimes({
+            scheduled_start: form.data.scheduled_start,
+            scheduled_end: form.data.scheduled_end,
+            [field]: value,
+        });
+        onUnfinished(request.id);
+    };
+    const startOver = () => {
+        discardDrafts(draftKey);
+        renew();
+        onUnfinished(null);
+        setIsRestored(false);
+        form.setData({ ...form.data, ...requestedTimes });
+    };
+    const commandError = (form.errors as Record<string, string | undefined>)
+        .command_id;
     const complete =
         form.data.scheduled_start !== '' && form.data.scheduled_end !== '';
+    const availability = useDispatchAvailability({
+        start: form.data.scheduled_start,
+        end: form.data.scheduled_end,
+        enabled: confirming,
+    });
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
@@ -57,11 +108,36 @@ export function ServiceOrderDetail({
         // the manager picked, and reopen the Schedule on that local day.
         form.transform((data) => ({
             ...data,
+            command_id: commandId,
             scheduled_start: localDateTimeToIso(data.scheduled_start),
             scheduled_end: localDateTimeToIso(data.scheduled_end),
             schedule_date: data.scheduled_start.slice(0, 10),
         }));
-        form.post('/operations/dispatch-jobs', { preserveScroll: true });
+        // Dropped before sending, so an order that is saved while the user is
+        // on another screen is not offered to them again. The id comes back with
+        // the order: the server may have saved it already.
+        hold();
+        const putBackTimes = discardDrafts(draftKey);
+        const putBackOrder = discardDrafts(UNFINISHED_ORDER_KEY);
+        const putBack = () => {
+            putBackTimes();
+            putBackOrder();
+        };
+        form.post('/operations/dispatch-jobs', {
+            preserveScroll: true,
+            onSuccess: renew,
+            onError: (errors) => {
+                putBack();
+
+                // Saved earlier: offer the way to a new dispatch.
+                if ('command_id' in errors) {
+                    setIsRestored(true);
+                }
+            },
+            onHttpException: putBack,
+            onNetworkError: putBack,
+            onCancel: putBack,
+        });
     };
 
     const priority = <PriorityText priority={request.priority} />;
@@ -91,9 +167,24 @@ export function ServiceOrderDetail({
                     locked: !complete,
                     lockedReason: 'Pick a start and an end time first.',
                 }}
-                onCancel={() => setConfirming(false)}
+                onCancel={() => {
+                    startOver();
+                    setConfirming(false);
+                }}
             >
                 <form onSubmit={submit} noValidate>
+                    {isRestored && (
+                        <KeptDraftNotice
+                            onStartOver={() => {
+                                startOver();
+                                document
+                                    .getElementById(
+                                        `incoming-start-${request.id}`,
+                                    )
+                                    ?.focus();
+                            }}
+                        />
+                    )}
                     <Facts
                         title="New dispatch summary"
                         rows={[
@@ -110,7 +201,7 @@ export function ServiceOrderDetail({
                             value={form.data.scheduled_start}
                             error={form.errors.scheduled_start}
                             onChange={(value) =>
-                                form.setData('scheduled_start', value)
+                                changeTime('scheduled_start', value)
                             }
                             required
                         />
@@ -118,16 +209,21 @@ export function ServiceOrderDetail({
                             id={`incoming-end-${request.id}`}
                             label="Schedule end"
                             value={form.data.scheduled_end}
+                            suggestedValue={oneHourAfter(
+                                form.data.scheduled_start,
+                            )}
                             error={form.errors.scheduled_end}
                             onChange={(value) =>
-                                form.setData('scheduled_end', value)
+                                changeTime('scheduled_end', value)
                             }
                             required
                         />
+                        <AvailabilityHint state={availability} />
+                        <AvailabilityAnnouncer state={availability} />
                     </div>
-                    {form.errors.service_request_id && (
+                    {(form.errors.service_request_id ?? commandError) && (
                         <p className="mt-3 text-sm text-danger" role="alert">
-                            {form.errors.service_request_id}
+                            {form.errors.service_request_id ?? commandError}
                         </p>
                     )}
                     <p className="mt-3 text-xs leading-[17px] text-muted">
@@ -198,8 +294,10 @@ export function RentalOrderDetail({
     canConvert: boolean;
     onBack: () => void;
 }) {
-    const [confirming, setConfirming] = useState(false);
     const [processing, setProcessing] = useState(false);
+    // A second click can arrive before the button is drawn as busy.
+    const isConvertingRef = useRef(false);
+    const [convertError, setConvertError] = useState<string | null>(null);
     const [cancelOpen, setCancelOpen] = useState(false);
     const [cancelReason, setCancelReason] = useState('');
     const [cancelError, setCancelError] = useState<string | null>(null);
@@ -216,7 +314,13 @@ export function RentalOrderDetail({
     ]);
 
     const convert = () => {
+        if (isConvertingRef.current) {
+            return;
+        }
+
+        isConvertingRef.current = true;
         setProcessing(true);
+        setConvertError(null);
         router.post(
             `/operations/rental-reservations/${handoff.id}/dispatch`,
             {
@@ -225,7 +329,15 @@ export function RentalOrderDetail({
             },
             {
                 preserveScroll: true,
-                onFinish: () => setProcessing(false),
+                onError: (errors) =>
+                    setConvertError(
+                        Object.values(errors).find(Boolean) ??
+                            'The dispatch was not created. Try again.',
+                    ),
+                onFinish: () => {
+                    isConvertingRef.current = false;
+                    setProcessing(false);
+                },
             },
         );
     };
@@ -275,42 +387,6 @@ export function RentalOrderDetail({
         );
     };
 
-    if (confirming) {
-        return (
-            <OrderPanel
-                eyebrow="Create draft dispatch"
-                reference={handoff.reference}
-                title="Confirm draft dispatch"
-                subtitle="Creates a Draft in Schedule and opens it selected."
-                onBack={onBack}
-                primaryAction={{
-                    label: processing
-                        ? 'Creating dispatch…'
-                        : 'Create draft dispatch',
-                    icon: <Plus className="h-4 w-4" aria-hidden="true" />,
-                    onClick: convert,
-                    busy: processing,
-                }}
-                onCancel={() => setConfirming(false)}
-            >
-                <Facts
-                    title="New dispatch summary"
-                    rows={[
-                        ['Reference', 'Assigned on save'],
-                        ['Source', `${handoff.reference} (Core 1)`],
-                        ['Client', client],
-                        ['Deliver to', site],
-                        ['Rental period', period],
-                    ]}
-                />
-                <p className="mt-3 text-xs leading-[17px] text-muted">
-                    Dates, units and operator needs are copied from the rental.{' '}
-                    {DUPLICATE_NOTE}
-                </p>
-            </OrderPanel>
-        );
-    }
-
     return (
         <OrderPanel
             eyebrow="From Core 1 · Read-only"
@@ -322,9 +398,12 @@ export function RentalOrderDetail({
             primaryAction={
                 canConvert
                     ? {
-                          label: 'Create dispatch',
+                          label: processing
+                              ? 'Creating dispatch…'
+                              : 'Create dispatch',
                           icon: <Plus className="h-4 w-4" aria-hidden="true" />,
-                          onClick: () => setConfirming(true),
+                          onClick: convert,
+                          busy: processing,
                       }
                     : null
             }
@@ -339,7 +418,18 @@ export function RentalOrderDetail({
                     ['Unit needed', unitNeeded(needs)],
                 ]}
             />
+            {convertError && (
+                <p className="mt-4 text-sm text-danger" role="alert">
+                    {convertError}
+                </p>
+            )}
             <DuplicateCheck />
+            {canConvert && (
+                <p className="mt-3 text-xs leading-[17px] text-muted">
+                    Creates a draft in Schedule with the dates, units and
+                    operator needs copied from the rental.
+                </p>
+            )}
             {handoff.can_cancel && (
                 <div className="mt-4 border-t border-line pt-4">
                     <Button

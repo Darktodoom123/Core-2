@@ -46,6 +46,8 @@ export interface SosIncidentViewModel {
     note: string | null;
     worker: SosPersonViewModel;
     received_at: string;
+    /** The server's time when it sent this; open incidents on the web only. */
+    server_now?: string;
     device_activated_at: string | null;
     escalation_due_at: string | null;
     escalated_at: string | null;

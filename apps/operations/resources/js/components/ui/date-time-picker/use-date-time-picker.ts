@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { focusableWithin } from '@/hooks/use-focus-trap';
 import { useOverlayLayer } from '@/hooks/use-overlay-stack';
@@ -9,12 +9,21 @@ import {
     parseTimeString,
     toLocalISOString,
 } from './date-time-picker-helpers';
+import { addMonths, dayKey } from './date-time-picker-grid';
+import { placePopover } from './date-time-picker-placement';
 import type { DateTimePickerProps } from './date-time-picker-helpers';
+
+/** Used until the popup has been measured. */
+const ESTIMATED_HEIGHT = 520;
+
+/** Below this width the popup is short, so the time box leads it. */
+const PHONE_WIDTH = 640;
 
 export function useDateTimePicker({
     id,
     label,
     value = '',
+    suggestedValue,
     onChange,
     error,
     required,
@@ -28,18 +37,31 @@ export function useDateTimePicker({
     const [isOpen, setIsOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const popoverRef = useRef<HTMLDivElement>(null);
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const calendarRef = useRef<HTMLDivElement>(null);
+    const monthLabelId = useId();
+    /** The next render puts focus on the active day. */
+    const focusDayRef = useRef(false);
+    const [isNarrow, setIsNarrow] = useState(false);
+    /** The first focus on a phone must not scroll the time box away. */
+    const keepTopRef = useRef(false);
     const [isMounted, setIsMounted] = useState(false);
+    /** The value to go back to when the picker is cancelled. */
+    const valueAtOpenRef = useRef(value);
+    const isLeavingRef = useRef(false);
 
     const [coords, setCoords] = useState<{
         top: number;
         left: number;
         width: number;
         maxHeight: number;
+        sosOffset: number;
     }>({
         top: 0,
         left: 0,
         width: 330,
         maxHeight: 520,
+        sosOffset: 0,
     });
 
     useEffect(() => {
@@ -52,8 +74,8 @@ export function useDateTimePicker({
 
     const currentDate = parsedDate ?? new Date();
 
-    const [viewYear, setViewYear] = useState(currentDate.getFullYear());
-    const [viewMonth, setViewMonth] = useState(currentDate.getMonth());
+    /** The day the grid is on; its month is the one shown. */
+    const [activeDate, setActiveDate] = useState(currentDate);
 
     const [selectedDate, setSelectedDate] = useState<Date | null>(
         isValidDate ? currentDate : null,
@@ -61,93 +83,73 @@ export function useDateTimePicker({
 
     // Time states
     const [hours, setHours] = useState(
-        isValidDate ? currentDate.getHours() % 12 || 12 : 9,
+        isValidDate ? currentDate.getHours() : 9,
     );
     const [minutes, setMinutes] = useState(
         isValidDate ? Math.floor(currentDate.getMinutes() / 5) * 5 : 0,
     );
-    const [ampm, setAmPm] = useState<'AM' | 'PM'>(
-        isValidDate && currentDate.getHours() >= 12 ? 'PM' : 'AM',
-    );
 
     // Freeform manual time input string state
-    const [manualTimeInput, setManualTimeInput] = useState('');
+    const [manualTimeInput, setTimeText] = useState('');
+    /** The time box holds text that is no time, and the person has left it. */
+    const [isTimeRejected, setIsTimeRejected] = useState(false);
+    const timeInputRef = useRef<HTMLInputElement>(null);
+    const timeErrorId = useId();
     const errorId = id ? `${id}-error` : undefined;
+
+    const setManualTimeInput = (text: string) => {
+        setTimeText(text);
+        setIsTimeRejected(false);
+    };
+
+    const showDate = (date: Date) => {
+        setSelectedDate(date);
+        setActiveDate(date);
+        setHours(date.getHours());
+        setMinutes(date.getMinutes());
+        setManualTimeInput(
+            formatTimeText(date.getHours(), date.getMinutes()),
+        );
+    };
 
     // Synchronize internal state when `value` changes externally
     useEffect(() => {
-        if (value) {
-            const d = parsePickerValue(value);
-            if (d) {
-                setSelectedDate(d);
-                setViewYear(d.getFullYear());
-                setViewMonth(d.getMonth());
-                const h12 = d.getHours() % 12 || 12;
-                const m = d.getMinutes();
-                const period = d.getHours() >= 12 ? 'PM' : 'AM';
-                setHours(h12);
-                setMinutes(m);
-                setAmPm(period);
-                setManualTimeInput(formatTimeText(h12, m, period));
-            }
-        } else {
+        const date = parsePickerValue(value);
+
+        if (date) {
+            showDate(date);
+        } else if (!value) {
             setSelectedDate(null);
             setManualTimeInput('');
         }
     }, [value]);
 
-    // Recalculate screen bounds so popover is ALWAYS 100% inside visible screen
     const updatePosition = () => {
         if (!triggerRef.current) {
             return;
         }
 
-        const rect = triggerRef.current.getBoundingClientRect();
-        const popoverHeight = popoverRef.current?.offsetHeight || 460;
-        const viewportHeight = window.innerHeight;
-        const viewportWidth = window.innerWidth;
-        const popoverWidth = Math.min(330, Math.max(0, viewportWidth - 24));
         const sosOffset = getSosStripOffset();
-        const minTop = sosOffset + 12;
-
-        const spaceBelow = viewportHeight - rect.bottom - 12;
-        const spaceAbove = rect.top - minTop;
-
-        let placeTop = false;
-
-        if (spaceBelow < popoverHeight && spaceAbove > spaceBelow) {
-            placeTop = true;
-        }
-
-        let computedTop: number;
-
-        if (placeTop) {
-            computedTop = Math.max(minTop, rect.top - popoverHeight - 8);
-        } else {
-            computedTop = Math.min(
-                rect.bottom + 8,
-                viewportHeight - popoverHeight - 12,
-            );
-        }
-
-        let computedLeft = rect.left;
-
-        if (computedLeft + popoverWidth > viewportWidth - 12) {
-            computedLeft = viewportWidth - popoverWidth - 12;
-        }
-
-        if (computedLeft < 12) {
-            computedLeft = 12;
-        }
+        const popover = popoverRef.current;
+        const body = bodyRef.current;
+        // What the popup needs without scrolling: its body in full plus the
+        // footer and borders around it.
+        const naturalHeight =
+            popover && body && popover.offsetHeight > 0
+                ? popover.offsetHeight - body.offsetHeight + body.scrollHeight
+                : ESTIMATED_HEIGHT;
 
         setCoords({
-            top: Math.max(minTop, computedTop),
-            left: computedLeft,
-            width: popoverWidth,
-            maxHeight: Math.min(
-                popoverHeight,
-                Math.max(0, viewportHeight - minTop - 12),
-            ),
+            ...placePopover({
+                trigger: triggerRef.current.getBoundingClientRect(),
+                viewport: {
+                    width: window.innerWidth,
+                    height: window.innerHeight,
+                },
+                naturalHeight,
+                sosOffset,
+            }),
+            sosOffset,
         });
     };
 
@@ -166,41 +168,109 @@ export function useDateTimePicker({
         }
     }, [isOpen]);
 
-    // Handle outside click to close popover
-    useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-            const target = event.target as Node;
-            if (
-                triggerRef.current &&
-                !triggerRef.current.contains(target) &&
-                popoverRef.current &&
-                !popoverRef.current.contains(target)
-            ) {
-                setIsOpen(false);
-            }
-        }
+    const openPicker = () => {
         if (isOpen) {
-            document.addEventListener('mousedown', handleClickOutside);
+            return;
         }
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, [isOpen]);
+
+        valueAtOpenRef.current = value;
+        isLeavingRef.current = false;
+        const shown = parsePickerValue(value || suggestedValue || '');
+
+        if (shown) {
+            showDate(shown);
+        } else {
+            setSelectedDate(null);
+            setManualTimeInput('');
+            setActiveDate(new Date());
+        }
+
+        focusDayRef.current = true;
+        const narrow = window.innerWidth < PHONE_WIDTH;
+        setIsNarrow(narrow);
+        keepTopRef.current = narrow;
+
+        if (narrow) {
+            // Leaves the most room below the field; the SOS strip stays clear.
+            triggerRef.current?.scrollIntoView?.({ block: 'start' });
+        }
+
+        updatePosition();
+        setIsOpen(true);
+    };
 
     // The popover is modal: it takes focus and is the top layer, so a dialog behind
     // it does not pull Tab back.
     useOverlayLayer(isOpen);
 
     useEffect(() => {
-        if (isOpen) {
-            popoverRef.current?.focus({ preventScroll: true });
+        if (isOpen && !isNarrow && bodyRef.current && calendarRef.current) {
+            // In a short popup the calendar matters more than the shortcuts.
+            bodyRef.current.scrollTop =
+                calendarRef.current.offsetTop - bodyRef.current.offsetTop;
         }
     }, [isOpen]);
+
+    useEffect(() => {
+        if (!isOpen || !focusDayRef.current) {
+            return;
+        }
+
+        focusDayRef.current = false;
+        const day = calendarRef.current?.querySelector<HTMLElement>(
+            `[data-day="${dayKey(activeDate)}"]`,
+        );
+        day?.focus({ preventScroll: true });
+
+        if (keepTopRef.current) {
+            keepTopRef.current = false;
+
+            return;
+        }
+
+        day?.scrollIntoView?.({ block: 'nearest' });
+    }, [activeDate, isOpen]);
 
     const closeAndRefocus = () => {
         setIsOpen(false);
         triggerRef.current?.focus();
     };
+
+    /** Takes what the footer shows, also a suggestion nobody touched. */
+    const applyAndClose = () => {
+        const outcome = commitManualTime();
+
+        if (outcome === 'invalid') {
+            timeInputRef.current?.focus();
+
+            return;
+        }
+
+        if (outcome === 'unchanged' && !value && selectedDate) {
+            onChange(toLocalISOString(selectedDate, includeTime));
+        }
+
+        // Losing focus must not apply the typed time a second time.
+        isLeavingRef.current = true;
+        closeAndRefocus();
+    };
+
+    /** Escape and Cancel put back what was there before the picker opened. */
+    const cancelAndRefocus = () => {
+        // Leaving the time field must not apply what is typed in it.
+        isLeavingRef.current = true;
+
+        if (value !== valueAtOpenRef.current) {
+            onChange(valueAtOpenRef.current);
+        }
+
+        closeAndRefocus();
+    };
+    const cancelRef = useRef(cancelAndRefocus);
+
+    useEffect(() => {
+        cancelRef.current = cancelAndRefocus;
+    });
 
     const handlePopoverKeyDown = (
         event: ReactKeyboardEvent<HTMLDivElement>,
@@ -222,7 +292,7 @@ export function useDateTimePicker({
         }
     };
 
-    // Close popover on Escape before parent dialogs/views receive it, and restore focus
+    // Escape cancels the picker before parent dialogs/views receive it, and restore focus
     useEffect(() => {
         if (!isOpen) {
             return;
@@ -236,7 +306,7 @@ export function useDateTimePicker({
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            closeAndRefocus();
+            cancelRef.current();
         };
 
         document.addEventListener('keydown', handleEscape, true);
@@ -246,142 +316,93 @@ export function useDateTimePicker({
         };
     }, [isOpen]);
 
-    // Month Navigation
-    const handlePrevMonth = () => {
-        if (viewMonth === 0) {
-            setViewMonth(11);
-            setViewYear((y) => y - 1);
-        } else {
-            setViewMonth((m) => m - 1);
-        }
+    const handlePrevMonth = () => setActiveDate(addMonths(activeDate, -1));
+    const handleNextMonth = () => setActiveDate(addMonths(activeDate, 1));
+
+    /** Moves the grid to a day without choosing it. */
+    const moveToDay = (date: Date) => {
+        focusDayRef.current = true;
+        setActiveDate(date);
     };
-
-    const handleNextMonth = () => {
-        if (viewMonth === 11) {
-            setViewMonth(0);
-            setViewYear((y) => y + 1);
-        } else {
-            setViewMonth((m) => m + 1);
-        }
-    };
-
-    // Calculate calendar grid days
-    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-    const firstDayOfWeek = new Date(viewYear, viewMonth, 1).getDay();
-    const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
-
-    const calendarGrid: Array<{
-        day: number;
-        month: 'prev' | 'current' | 'next';
-        date: Date;
-    }> = [];
-
-    // Prev month padding
-    for (let i = firstDayOfWeek - 1; i >= 0; i--) {
-        const d = prevMonthDays - i;
-        const prevMonth = viewMonth === 0 ? 11 : viewMonth - 1;
-        const prevYear = viewMonth === 0 ? viewYear - 1 : viewYear;
-        calendarGrid.push({
-            day: d,
-            month: 'prev',
-            date: new Date(prevYear, prevMonth, d),
-        });
-    }
-
-    // Current month days
-    for (let d = 1; d <= daysInMonth; d++) {
-        calendarGrid.push({
-            day: d,
-            month: 'current',
-            date: new Date(viewYear, viewMonth, d),
-        });
-    }
-
-    // Next month padding
-    const remainingSlots = 42 - calendarGrid.length;
-    for (let d = 1; d <= remainingSlots; d++) {
-        const nextMonth = viewMonth === 11 ? 0 : viewMonth + 1;
-        const nextYear = viewMonth === 11 ? viewYear + 1 : viewYear;
-        calendarGrid.push({
-            day: d,
-            month: 'next',
-            date: new Date(nextYear, nextMonth, d),
-        });
-    }
 
     // Update parent onChange with selected date and current time
-    const commitValue = (
-        baseDate: Date,
-        h: number,
-        m: number,
-        period: 'AM' | 'PM',
-    ) => {
+    const commitValue = (baseDate: Date, h: number, m: number) => {
         const result = new Date(baseDate);
-        let actualHour = h % 12;
-        if (period === 'PM') actualHour += 12;
-        result.setHours(actualHour, m, 0, 0);
+        result.setHours(h, m, 0, 0);
         setSelectedDate(result);
-        setManualTimeInput(formatTimeText(h, m, period));
+        setActiveDate(result);
+        setManualTimeInput(formatTimeText(h, m));
         onChange(toLocalISOString(result, includeTime));
     };
 
     const handleSelectDay = (gridDate: Date) => {
-        commitValue(gridDate, hours, minutes, ampm);
-        if (!includeTime) {
-            closeAndRefocus();
-        }
+        focusDayRef.current = true;
+        // A time typed but not yet applied goes with the day.
+        const typed = parseTimeString(manualTimeInput);
+        commitValue(
+            gridDate,
+            typed?.hours ?? hours,
+            typed?.minutes ?? minutes,
+        );
     };
 
-    const handleTimeChange = (
-        newHour: number,
-        newMin: number,
-        newAmPm: 'AM' | 'PM',
-    ) => {
-        const clampedHour = Math.max(1, Math.min(12, newHour || 12));
+    const handleTimeChange = (newHour: number, newMin: number) => {
+        const clampedHour = Math.max(0, Math.min(23, newHour || 0));
         const clampedMin = Math.max(0, Math.min(59, newMin || 0));
         setHours(clampedHour);
         setMinutes(clampedMin);
-        setAmPm(newAmPm);
         const base = selectedDate || new Date();
-        commitValue(base, clampedHour, clampedMin, newAmPm);
+        commitValue(base, clampedHour, clampedMin);
     };
 
     /**
      * Applies typed time such as "14:30" or "2:30 pm" once typing is done. "2:30" is
      * already a valid time on the way to "2:30 PM", so it cannot be applied per key.
+     * Text that is no time stays in the box with an error beside it.
      */
-    const commitManualTime = () => {
+    const commitManualTime = (): 'applied' | 'unchanged' | 'invalid' => {
+        if (isLeavingRef.current) {
+            return 'unchanged';
+        }
+
         const currentText = selectedDate
-            ? formatTimeText(hours, minutes, ampm)
+            ? formatTimeText(hours, minutes)
             : '';
 
         if (manualTimeInput === currentText) {
-            return;
+            return 'unchanged';
         }
 
         const parsed = parseTimeString(manualTimeInput);
 
         if (!parsed) {
-            setManualTimeInput(currentText);
+            setIsTimeRejected(true);
 
-            return;
+            return 'invalid';
         }
 
-        handleTimeChange(parsed.hours, parsed.minutes, parsed.ampm);
+        handleTimeChange(parsed.hours, parsed.minutes);
+
+        return 'applied';
     };
 
-    // Quick Presets for Date + Time
+    /**
+     * Quick presets. A time on its own keeps the chosen day; only a preset that
+     * names a day (now, in an hour, tomorrow) changes it.
+     */
     const handlePreset = (
-        preset: 'now' | 'today-9' | 'today-17' | 'plus-1h' | 'tomorrow-9',
+        preset: 'now' | 'time-9' | 'time-17' | 'plus-1h' | 'tomorrow-9',
     ) => {
         const now = new Date();
         let target = new Date();
 
         if (preset === 'now') {
             target = now;
-        } else if (preset === 'today-9') {
+        } else if (preset === 'time-9') {
+            target = new Date(selectedDate ?? now);
             target.setHours(9, 0, 0, 0);
-        } else if (preset === 'today-17') {
+        } else if (preset === 'time-17') {
+            target = new Date(selectedDate ?? now);
             target.setHours(17, 0, 0, 0);
         } else if (preset === 'plus-1h') {
             target = new Date(now.getTime() + 60 * 60 * 1000);
@@ -390,17 +411,7 @@ export function useDateTimePicker({
             target.setHours(9, 0, 0, 0);
         }
 
-        setViewYear(target.getFullYear());
-        setViewMonth(target.getMonth());
-        setSelectedDate(target);
-        const h12 = target.getHours() % 12 || 12;
-        const m = target.getMinutes();
-        const period = target.getHours() >= 12 ? 'PM' : 'AM';
-        setHours(h12);
-        setMinutes(m);
-        setAmPm(period);
-        setManualTimeInput(formatTimeText(h12, m, period));
-
+        showDate(target);
         onChange(toLocalISOString(target, includeTime));
     };
 
@@ -408,14 +419,11 @@ export function useDateTimePicker({
         setSelectedDate(null);
         setManualTimeInput('');
         onChange('');
-        closeAndRefocus();
-    };
 
-    const todayDate = new Date();
-    const isSameDay = (d1: Date, d2: Date) =>
-        d1.getFullYear() === d2.getFullYear() &&
-        d1.getMonth() === d2.getMonth() &&
-        d1.getDate() === d2.getDate();
+        if (!isOpen) {
+            triggerRef.current?.focus();
+        }
+    };
 
     return {
         id,
@@ -431,49 +439,36 @@ export function useDateTimePicker({
         includeTime,
         showPresets,
         isOpen,
-        setIsOpen,
+        isNarrow,
+        openPicker,
         triggerRef,
         popoverRef,
+        bodyRef,
+        calendarRef,
+        monthLabelId,
         isMounted,
-        setIsMounted,
         coords,
-        setCoords,
-        parsedDate,
-        isValidDate,
-        currentDate,
-        viewYear,
-        setViewYear,
-        viewMonth,
-        setViewMonth,
+        activeDate,
         selectedDate,
-        setSelectedDate,
         hours,
-        setHours,
         minutes,
-        setMinutes,
-        ampm,
-        setAmPm,
         manualTimeInput,
         setManualTimeInput,
+        isTimeRejected,
+        timeInputRef,
+        timeErrorId,
         errorId,
-        updatePosition,
         handlePrevMonth,
         handleNextMonth,
-        daysInMonth,
-        firstDayOfWeek,
-        prevMonthDays,
-        calendarGrid,
-        remainingSlots,
-        commitValue,
+        moveToDay,
         handleSelectDay,
         handleTimeChange,
         commitManualTime,
-        closeAndRefocus,
+        applyAndClose,
+        cancelAndRefocus,
         handlePopoverKeyDown,
         handlePreset,
         handleClear,
-        todayDate,
-        isSameDay,
     };
 }
 

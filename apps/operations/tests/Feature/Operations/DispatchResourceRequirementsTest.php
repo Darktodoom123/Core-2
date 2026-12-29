@@ -124,3 +124,18 @@ test('manual requirement updates validate types and reject users without dispatc
         'resource_requirements' => ['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]],
     ])->assertForbidden();
 });
+
+test('a requirement that is not a number is refused when booking and when editing', function (): void {
+    $job = requirementJob($this, $this->manager, ['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]]);
+    $wrong = ['personnel' => ['driver' => true], 'assets' => ['truck' => true]];
+    $fields = ['resource_requirements.personnel.driver', 'resource_requirements.assets.truck'];
+
+    $this->actingAs($this->manager)->postJson('/operations/dispatch-jobs', [
+        'client' => 'Test Client', 'title' => 'Wrong counts', 'site' => 'Batangas Port',
+        'scheduled_start' => now()->addDay()->toIso8601String(), 'scheduled_end' => now()->addDay()->addHours(4)->toIso8601String(),
+        'priority' => 'routine', 'requirements' => [], 'resource_requirements' => $wrong,
+    ])->assertUnprocessable()->assertJsonValidationErrors($fields);
+    $this->patchJson("/operations/dispatch-jobs/{$job->id}/resource-requirements", ['version' => $job->version, 'resource_requirements' => $wrong])
+        ->assertUnprocessable()->assertJsonValidationErrors($fields);
+    expect($job->refresh()->resource_requirements)->toBe(['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]]);
+});

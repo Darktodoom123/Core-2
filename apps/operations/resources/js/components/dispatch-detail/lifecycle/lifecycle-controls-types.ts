@@ -38,4 +38,9 @@ export interface LifecycleControlsPanelProps {
     /** Increment to open the Reopen as Draft form from an external button (e.g. cancelled header banner). */
     reopenRequestKey?: number;
     onReopenRequestHandled?: () => void;
+    /** Increment to open the Cancel dispatch dialog from the page's More menu. */
+    cancelRequestKey?: number;
+    onCancelRequestHandled?: () => void;
+    /** The page already offers "Cancel dispatch…" in its More menu, so the card is left out. */
+    hideCancelCard?: boolean;
 }

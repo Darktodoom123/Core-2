@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DispatchAlertBanners } from '@/components/dispatch-detail/dispatch-alert-banners';
 
 describe('DispatchAlertBanners', () => {
@@ -17,6 +17,25 @@ describe('DispatchAlertBanners', () => {
         expect(
             container.querySelector('[class*="lucide"][class*="check"]'),
         ).toBe(null);
+    });
+
+    it('brings a success message into view, as the page keeps its scroll', async () => {
+        const scrollIntoView = vi.fn();
+        HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+        render(
+            <DispatchAlertBanners
+                flash={{ tone: 'success', message: 'DSP-1 was activated.' }}
+                conflictMessage={null}
+            />,
+        );
+
+        await vi.waitFor(() =>
+            expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' }),
+        );
+        expect(scrollIntoView.mock.instances[0]).toBe(
+            screen.getByRole('status'),
+        );
     });
 
     it.each([

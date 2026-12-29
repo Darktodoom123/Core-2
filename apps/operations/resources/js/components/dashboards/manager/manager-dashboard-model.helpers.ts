@@ -1,7 +1,7 @@
 import { isOnlyInUse } from '@/components/workspace/fleet/fleet-readiness';
 import { isUnreviewedAnomaly } from '@/components/workspace/fuel/fuel-helpers';
 import { parseScheduleDate } from '@/lib/date-utils';
-import { humanize } from '@/lib/formatters';
+import { clockTime, formatDay, humanize } from '@/lib/formatters';
 import type {
     ApprovalViewModel,
     AssetViewModel,
@@ -116,10 +116,7 @@ export function formatClockTime(value: string | Date | null): string {
         return '';
     }
 
-    return new Intl.DateTimeFormat(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date);
+    return clockTime(date);
 }
 
 function formatStartLabel(value: string | null, now: number): string | null {
@@ -133,12 +130,7 @@ function formatStartLabel(value: string | null, now: number): string | null {
         return `starts ${formatClockTime(date)}`;
     }
 
-    return `starts ${new Intl.DateTimeFormat(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date)}`;
+    return `starts ${formatDay(date)}, ${clockTime(date)}`;
 }
 
 function plural(count: number, singular: string, pluralForm?: string): string {
@@ -266,13 +258,36 @@ export function criticalDefectCount(asset: AssetViewModel): number {
     );
 }
 
+const DEFECT_HEADING = /^Critical DVIR Defect Flagged \([^)]*\):\s*/i;
+
+/** The defects of an automatic lockout in plain words, without the record text. */
+function plainReason(reason: string, isCritical: boolean): string {
+    const text = reason
+        .replace(DEFECT_HEADING, '')
+        .split(/\n|•/)
+        .map((line) => line.replace(/^\s*\[[A-Z_ ]+\]\s*/, '').trim())
+        .filter(Boolean)
+        // A line that already ends a sentence needs no separator of its own.
+        .reduce(
+            (joined, line) =>
+                joined === ''
+                    ? line
+                    : `${joined}${/[.!?;:]$/.test(joined) ? ' ' : '; '}${line}`,
+            '',
+        );
+
+    return isCritical && !/^critical/i.test(text)
+        ? `Critical defect: ${text}`
+        : text;
+}
+
 export function blockedAssetItem(asset: AssetViewModel): ManagerQueueItem {
     const order = blockingOrderFor(asset);
     const critical = criticalDefectCount(asset) > 0;
     const reason =
         asset.lockout?.lockout_reason ??
         order?.defect ??
-        'Dispatch-blocking maintenance is open';
+        'Repair work is still open';
     const since =
         order?.created_at ??
         (critical ? (asset.latest_dvir?.completed_at ?? null) : null) ??
@@ -286,9 +301,9 @@ export function blockedAssetItem(asset: AssetViewModel): ManagerQueueItem {
         group: 'act_now',
         asset,
         title: `${asset.code} blocked from dispatch`,
-        detail: critical ? `Critical DVIR defect · ${reason}` : reason,
+        detail: plainReason(reason, critical),
         subject: `${asset.code} · ${asset.name}`,
-        subjectDetail: `${plural(asset.blocking_work_orders_count, 'dispatch-blocking work order')} open`,
+        subjectDetail: `${plural(asset.blocking_work_orders_count, 'blocking work order')} open`,
         since,
         sinceLabel: 'since reported',
     };

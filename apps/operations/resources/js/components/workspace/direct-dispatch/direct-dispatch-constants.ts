@@ -8,18 +8,3 @@ export const PRIORITIES: Array<[DirectDispatchFormData['priority'], string]> = [
     ['priority', 'Priority'],
     ['emergency', 'Emergency'],
 ];
-
-export const WORKFLOW: Array<[string, string]> = [
-    [
-        '1. Save Draft',
-        'A draft may be saved incomplete; activation needs a complete resource plan.',
-    ],
-    [
-        '2. Assign crew & equipment',
-        'Pick eligible operators and units with live credential and overlap checks.',
-    ],
-    [
-        '3. Activate to field',
-        'Server rechecks inspections, permits, and maintenance before notifying crew.',
-    ],
-];

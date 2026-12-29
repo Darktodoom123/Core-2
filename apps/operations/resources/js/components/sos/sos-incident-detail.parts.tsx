@@ -1,12 +1,12 @@
 import type { UserRound } from 'lucide-react';
 import { AlarmClock, MapPin } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type {
     PlaceViewModel,
     SosEscalationContactSummary,
     SosIncidentViewModel,
 } from '@/types/workspace';
+import { useSosNow } from './sos-clock';
 import {
     escalationSecondsUntilDue,
     formatSosAge,
@@ -77,20 +77,8 @@ export function firstName(name: string): string {
     return name.trim().split(/\s+/)[0] || 'worker';
 }
 
-function useNow(intervalMs = 1000): number {
-    const [now, setNow] = useState(() => Date.now());
-
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), intervalMs);
-
-        return () => clearInterval(timer);
-    }, [intervalMs]);
-
-    return now;
-}
-
 export function LiveAge({ value }: { value: string }) {
-    const now = useNow();
+    const now = useSosNow();
 
     return <span>{formatSosAge(value, now)}</span>;
 }
@@ -102,7 +90,7 @@ export function AcknowledgementCountdown({
     dueAt: string | null;
     escalatedAt: string | null;
 }) {
-    const now = useNow();
+    const now = useSosNow();
     const due = dueAt ? new Date(dueAt).getTime() : Number.NaN;
 
     if (Number.isNaN(due)) {

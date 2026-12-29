@@ -1,7 +1,5 @@
-import type { CancelToken } from '@inertiajs/core';
-import { router } from '@inertiajs/react';
 import { AlertTriangle, Ban, Clock, Search } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -9,13 +7,30 @@ import type {
     CandidatePageViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { CandidateDay } from './candidate-day';
 import {
     CandidateGroup,
     CandidateStateChip,
     EmptyCategories,
     RowTag,
 } from './candidate-list';
+import { CandidateSearchFailed } from './candidate-search-failed';
+import { hourLimitLabel } from './crew-caution';
+import { CREW_ROLES } from './crew-need';
+import type { CrewRole } from './crew-need';
+import { DeclinedThisJobNote } from './declined-crew';
 import { ConflictDetails, credentialSummary } from './dispatch-detail-helpers';
+import {
+    isCredentialExpiringSoon,
+    personnelHasCaution,
+} from './resource-picker.helpers';
+import type { ReviewCandidates } from './use-assignment-draft';
+import {
+    CANDIDATE_SEARCH_MAX,
+    candidateFilterKey,
+    useCandidateSearch,
+} from './use-candidate-search';
+import type { CandidateFilters } from './use-candidate-search';
 
 export function PersonnelCandidates({
     candidates,
@@ -24,6 +39,9 @@ export function PersonnelCandidates({
     canAssign,
     onToggle,
     page,
+    onFreshList,
+    roleOrder = CREW_ROLES,
+    initialRole = null,
 }: {
     candidates: PersonnelCandidateViewModel[];
     onCandidatesSeen: (candidates: PersonnelCandidateViewModel[]) => void;
@@ -31,32 +49,27 @@ export function PersonnelCandidates({
     canAssign: boolean;
     onToggle: (candidate: PersonnelCandidateViewModel) => void;
     page?: CandidatePageViewModel<PersonnelCandidateViewModel>;
+    /** Set after choices came back: asks for a fresh list once and hands it over. */
+    onFreshList?: ReviewCandidates<PersonnelCandidateViewModel>;
+    /** The role the job still needs comes first. */
+    roleOrder?: readonly CrewRole[];
+    /** The one role the job still needs; the list opens filtered to it. */
+    initialRole?: CrewRole | null;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [showEligibleOnly, setShowEligibleOnly] = useState(false);
     const [typeFilter, setTypeFilter] = useState<
         'all' | PersonnelCandidateViewModel['assignment_type']
-    >('all');
+    >(initialRole ?? 'all');
     const [currentPage, setCurrentPage] = useState(1);
     const initialLoad = useRef(true);
-    const candidateVisit = useRef<{
-        id: number;
-        cancel: CancelToken['cancel'];
-    } | null>(null);
-    const candidateVisitSequence = useRef(0);
+    const { loading, failed, answeredKey, load, cancel } =
+        useCandidateSearch('personnel');
 
-    const cancelCandidateVisit = React.useCallback(() => {
-        candidateVisit.current?.cancel();
-        candidateVisit.current = null;
-    }, []);
-
-    const groups: Array<{
-        type: PersonnelCandidateViewModel['assignment_type'];
-        label: string;
-    }> = [
-        { type: 'driver', label: 'Drivers' },
-        { type: 'crane_operator', label: 'Crane operators' },
-    ];
+    const groups = roleOrder.map((type) => ({
+        type,
+        label: type === 'driver' ? 'Drivers' : 'Crane operators',
+    }));
 
     useEffect(() => {
         onCandidatesSeen(candidates);
@@ -64,54 +77,52 @@ export function PersonnelCandidates({
 
     const eligibleCount = candidates.filter((c) => c.eligible).length;
 
+    const filters = useMemo<CandidateFilters>(
+        () => ({
+            type: typeFilter,
+            search: searchQuery,
+            page: currentPage,
+            eligibleOnly: showEligibleOnly,
+        }),
+        [currentPage, searchQuery, showEligibleOnly, typeFilter],
+    );
+    const search = useCallback(() => load(filters), [filters, load]);
+    const needsFreshList = useRef(onFreshList !== undefined);
+
+    useEffect(() => {
+        if (
+            !onFreshList ||
+            !needsFreshList.current ||
+            answeredKey !== candidateFilterKey(filters)
+        ) {
+            return;
+        }
+
+        needsFreshList.current = false;
+        const isWholeList =
+            !filters.search.trim() &&
+            !filters.eligibleOnly &&
+            page?.pagination.last_page === 1;
+        onFreshList(candidates, isWholeList ? filters.type : null);
+    }, [answeredKey, candidates, filters, onFreshList, page]);
+
     useEffect(() => {
         if (initialLoad.current) {
             initialLoad.current = false;
 
-            return;
+            // The page on hand holds every role.
+            if (typeFilter === 'all' && !needsFreshList.current) {
+                return;
+            }
         }
 
-        const timeout = window.setTimeout(() => {
-            cancelCandidateVisit();
-            const visitId = ++candidateVisitSequence.current;
-
-            router.reload({
-                only: ['personnel_candidates'],
-                data: {
-                    resource: 'personnel',
-                    type: typeFilter === 'all' ? undefined : typeFilter,
-                    search: searchQuery.trim() || undefined,
-                    page: currentPage,
-                    per_page: 25,
-                    eligible_only: showEligibleOnly,
-                },
-                preserveUrl: true,
-                preserveErrors: true,
-                onCancelToken: (cancelToken) => {
-                    candidateVisit.current = {
-                        id: visitId,
-                        cancel: cancelToken.cancel,
-                    };
-                },
-                onFinish: () => {
-                    if (candidateVisit.current?.id === visitId) {
-                        candidateVisit.current = null;
-                    }
-                },
-            });
-        }, 275);
+        const timeout = window.setTimeout(search, 275);
 
         return () => {
             window.clearTimeout(timeout);
-            cancelCandidateVisit();
+            cancel();
         };
-    }, [
-        cancelCandidateVisit,
-        currentPage,
-        searchQuery,
-        showEligibleOnly,
-        typeFilter,
-    ]);
+    }, [cancel, search, typeFilter]);
 
     const visibleGroups = groups.filter(
         (group) =>
@@ -161,7 +172,8 @@ export function PersonnelCandidates({
                     />
                     <input
                         type="text"
-                        placeholder="Search by name or role"
+                        maxLength={CANDIDATE_SEARCH_MAX}
+                        placeholder="Search by name"
                         value={searchQuery}
                         onChange={(e) => {
                             setCurrentPage(1);
@@ -191,7 +203,10 @@ export function PersonnelCandidates({
                     <input
                         type="checkbox"
                         checked={showEligibleOnly}
-                        onChange={(e) => setShowEligibleOnly(e.target.checked)}
+                        onChange={(e) => {
+                            setCurrentPage(1);
+                            setShowEligibleOnly(e.target.checked);
+                        }}
                         className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
@@ -216,6 +231,13 @@ export function PersonnelCandidates({
                     </button>{' '}
                     to evaluate driver licences for this schedule.
                 </p>
+            )}
+            {failed && (
+                <CandidateSearchFailed
+                    onRetry={search}
+                    retrying={loading}
+                    className="border-b border-line px-4 py-2"
+                />
             )}
             <div className="divide-y divide-line">
                 {visibleGroups
@@ -248,7 +270,10 @@ export function PersonnelCandidates({
                         );
                     })}
             </div>
-            <EmptyCategories labels={emptyGroups.map((group) => group.label)} />
+            <EmptyCategories
+                labels={emptyGroups.map((group) => group.label)}
+                filtered={searchQuery.trim() !== '' || showEligibleOnly}
+            />
             {page?.error && (
                 <p
                     className="mx-4 my-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
@@ -257,13 +282,12 @@ export function PersonnelCandidates({
                     {page.error}
                 </p>
             )}
-            {page && (
+            {page && !failed && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-ink-soft">
                     <p aria-live="polite">
-                        Showing {page.pagination.from ?? 0}–
-                        {page.pagination.to ?? 0} of {page.pagination.total}{' '}
-                        personnel · checked{' '}
-                        {clockTime(new Date(page.evaluated_at))}
+                        {loading
+                            ? 'Searching…'
+                            : `Showing ${page.pagination.from ?? 0}–${page.pagination.to ?? 0} of ${page.pagination.total} personnel · checked ${clockTime(new Date(page.evaluated_at))}`}
                     </p>
                     {page.pagination.last_page > 1 && (
                         <div className="flex gap-2">
@@ -319,26 +343,28 @@ export function PersonnelCandidate({
     const inputId = `personnel-${candidate.id}-select`;
     const hos = candidate.hos_summary ?? null;
     const warnings = candidate.warnings ?? [];
-    const credentialExpiresSoon =
-        candidate.credential.status === 'valid' &&
-        Boolean(candidate.credential.expires_soon);
-    const hasHosCaution = Boolean(
-        hos && (hos.dole_limit_reached || hos.dole_warning),
-    );
-    const hasCaution =
+    const credentialExpiresSoon = isCredentialExpiringSoon(candidate);
+    // The warning line already gives the hours; hours of today say nothing
+    // about a job on another day.
+    const saysHours =
         candidate.eligible &&
-        (warnings.length > 0 || hasHosCaution || credentialExpiresSoon);
-    const rowState = candidate.eligible
-        ? hasCaution
+        warnings.some(({ code }) => code.startsWith('hos_'));
+    const hoursCount = candidate.hos_applies_to_job !== false;
+    const hourLimit = hourLimitLabel(candidate);
+    const hasCaution = personnelHasCaution(candidate);
+    const rowState = !candidate.eligible
+        ? 'blocked'
+        : hourLimit
+          ? 'danger'
+          : hasCaution
             ? 'warning'
-            : 'eligible'
-        : 'blocked';
+            : 'eligible';
 
     return (
         <li
             data-candidate-state={rowState}
             className={cn(
-                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
+                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch max-sm:flex-wrap',
                 selected
                     ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                     : 'hover:bg-surface-subtle/60',
@@ -391,7 +417,7 @@ export function PersonnelCandidate({
                     <div className="flex flex-wrap items-center gap-1.5">
                         <span
                             className={cn(
-                                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium',
                                 credentialExpiresSoon
                                     ? 'border-warning/35 bg-warning-soft text-warning-strong'
                                     : candidate.credential.status === 'valid'
@@ -438,28 +464,30 @@ export function PersonnelCandidate({
                             {credentialSummary(candidate)}
                             {credentialExpiresSoon && ' · Expiring soon'}
                         </span>
-                        <span
-                            className={cn(
-                                'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                                candidate.availability.value === 'available'
-                                    ? 'border-line bg-surface-subtle text-ink'
-                                    : 'border-warning/35 bg-warning-soft text-warning-strong',
-                            )}
-                        >
-                            Availability: {candidate.availability.label}
-                        </span>
-                        {hos && (
+                        {!candidate.on_job_now && (
                             <span
                                 className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums',
-                                    hos.dole_limit_reached
+                                    'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
+                                    candidate.availability.value === 'available'
+                                        ? 'border-line bg-surface-subtle text-ink'
+                                        : 'border-warning/35 bg-warning-soft text-warning-strong',
+                                )}
+                            >
+                                Availability: {candidate.availability.label}
+                            </span>
+                        )}
+                        {hos && !saysHours && (
+                            <span
+                                className={cn(
+                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums',
+                                    hoursCount && hos.dole_limit_reached
                                         ? 'border-danger/30 bg-danger-soft text-danger-strong'
-                                        : hos.dole_warning
+                                        : hoursCount && hos.dole_warning
                                           ? 'border-warning/35 bg-warning-soft text-warning-strong'
                                           : 'border-line bg-surface-subtle text-ink',
                                 )}
                             >
-                                {hos.dole_limit_reached ? (
+                                {hoursCount && hos.dole_limit_reached ? (
                                     <Ban
                                         className="h-3 w-3 shrink-0"
                                         aria-hidden="true"
@@ -472,16 +500,20 @@ export function PersonnelCandidate({
                                 )}
                                 {hos.hours_elapsed.toFixed(1)} /{' '}
                                 {hos.limit_cap_hours} h today
-                                {hos.dole_limit_reached
+                                {hoursCount && hos.dole_limit_reached
                                     ? ' · 10 h cap'
-                                    : hos.dole_warning
+                                    : hoursCount && hos.dole_warning
                                       ? ' · 9 h warning'
                                       : ''}
                             </span>
                         )}
                     </div>
+                    <CandidateDay candidate={candidate} />
+                    <DeclinedThisJobNote
+                        declined={candidate.declined_this_job}
+                    />
                     {hasCaution && warnings.length > 0 && (
-                        <ul className="space-y-0.5 text-[11px] leading-4">
+                        <ul className="space-y-0.5 text-xs leading-4">
                             {warnings.map((warning) => (
                                 <li
                                     key={warning.code}
@@ -509,12 +541,13 @@ export function PersonnelCandidate({
                     )}
                 </div>
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5 max-sm:w-full max-sm:flex-row max-sm:flex-wrap max-sm:pl-7.5">
                 <ActiveSosMark workerId={candidate.id} />
                 <CandidateStateChip
                     eligible={candidate.eligible}
                     warning={hasCaution}
                     warningNote={hasCaution ? 'Caution' : undefined}
+                    hourLimit={hourLimit}
                 />
                 {selected && <RowTag state="selected" />}
                 {candidate.already_assigned && !selected && (

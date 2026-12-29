@@ -2,14 +2,15 @@ import { Siren } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { SosIncidentViewModel } from '@/types/workspace';
+import { useSosNow } from './sos-clock';
 import {
     describeSosEscalation,
     describeSosStrip,
-    sosSubject,
     sosWhere,
     SOS_ESCALATED_STRIP_SHORT,
 } from './sos-helpers';
 import { useSosAnnouncement } from './use-sos-announcement';
+import { useSosStripOffset } from './use-sos-strip-offset';
 
 interface SosTopStripProps {
     incidents: SosIncidentViewModel[];
@@ -50,9 +51,22 @@ function capitalise(text: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The job, then the unit the phone named or else the units on that job. */
+function jobAndUnit(incident: SosIncidentViewModel): string | null {
+    const units = (incident.dispatch?.units ?? [])
+        .map((unit) => unit.code)
+        .join(', ');
+
+    return (
+        [incident.dispatch?.reference, incident.asset?.code ?? units]
+            .filter(Boolean)
+            .join(' · ') || null
+    );
+}
+
 /**
- * Structured countdown-first strip slots: time-critical state + countdown/action cue
- * stay pinned (`shrink-0`) while middle subject/category/site context truncates cleanly.
+ * Structured countdown-first strip slots: state and countdown/action cue stay
+ * whole; person, job and unit wrap on a phone and are never cut there.
  */
 export function stripSegments(
     incidents: ReadonlyArray<SosIncidentViewModel>,
@@ -66,11 +80,14 @@ export function stripSegments(
         return null;
     }
 
-    const subject = sosSubject(lead);
+    const subject = jobAndUnit(lead);
 
     if (allAcknowledged) {
-        // What and what next come first: a phone shows only the start of this.
-        const primaryContext = [subject ?? 'SOS', 'resolve it in the incident']
+        const primaryContext = [
+            lead.worker.name,
+            subject ?? 'SOS',
+            'resolve it in the incident',
+        ]
             .filter(Boolean)
             .join(' · ');
         const secondaryContext = lead.acknowledged_by
@@ -164,12 +181,19 @@ export function SosTopStrip({
     nowOverride,
     onOpenHidden = false,
 }: SosTopStripProps) {
-    const [now, setNow] = useState(() => Date.now());
+    const now = useSosNow({
+        serverNow: incidents[0]?.server_now,
+        ticking: incidents.length > 0 && nowOverride === undefined,
+    });
     const allAcknowledged =
         incidents.length > 0 &&
         incidents.every((incident) => incident.status.value === 'acknowledged');
     const effectiveNow = nowOverride ?? now;
     const hasTopStrip = !compact && sosStripHeight(incidents) !== '0px';
+    const [stripElement, setStripElement] = useState<HTMLDivElement | null>(
+        null,
+    );
+    useSosStripOffset(stripElement);
 
     // Mirror active top-strip state onto <html> so mobile CSS overrides
     // (--sos-strip-offset: 44px) and fixed popovers (e.g. DateTimePicker) stay clear of SOS.
@@ -185,18 +209,6 @@ export function SosTopStrip({
             delete root.dataset.hasSos;
         };
     }, [hasTopStrip]);
-
-    // Tick every second while counting down escalation, or every 15s once acknowledged.
-    useEffect(() => {
-        if (incidents.length === 0 || nowOverride !== undefined) {
-            return;
-        }
-
-        const intervalMs = allAcknowledged ? 15_000 : 1_000;
-        const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-
-        return () => window.clearInterval(timer);
-    }, [allAcknowledged, incidents.length, nowOverride]);
 
     // Alt+S jumps straight to SOS without ever being blocked by form guards.
     useEffect(() => {
@@ -315,6 +327,7 @@ export function SosTopStrip({
 
             {strip && !compact && escalation && segments && (
                 <div
+                    ref={setStripElement}
                     id="sos-alert-strip"
                     role="region"
                     aria-label={regionLabel}
@@ -322,17 +335,17 @@ export function SosTopStrip({
                     data-sos-state={allAcknowledged ? 'acknowledged' : 'active'}
                     data-sos-phase={escalation.phase}
                     className={cn(
-                        'fixed inset-x-0 top-0 z-(--z-sos) flex items-center justify-between gap-3 pr-4 pl-4 text-xs text-white',
+                        'fixed inset-x-0 top-0 z-(--z-sos) flex items-center justify-between gap-3 px-4 py-1 text-xs text-white min-[840px]:py-0',
                         escalation.phase === 'final-30s'
                             ? 'bg-sos-final ring-2 ring-white ring-inset'
                             : 'bg-danger-solid',
                         allAcknowledged
-                            ? 'h-11 min-[840px]:h-6'
-                            : 'h-11 min-[840px]:h-10',
+                            ? 'min-h-11 min-[840px]:h-6 min-[840px]:min-h-6'
+                            : 'min-h-11 min-[840px]:h-10 min-[840px]:min-h-10',
                     )}
                 >
                     <div
-                        className="flex min-w-0 flex-1 items-center gap-2.5"
+                        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 min-[840px]:flex-nowrap min-[840px]:gap-2.5"
                         title={segments.fullMessage}
                     >
                         <span className="inline-flex shrink-0 items-center gap-2 font-bold whitespace-nowrap">
@@ -357,7 +370,10 @@ export function SosTopStrip({
                         )}
                         <span
                             className={cn(
-                                'min-w-0 flex-1 truncate',
+                                // A phone gives this two lines of its own, under
+                                // the state line. The one-line desktop bar cuts at
+                                // a whole word.
+                                'order-last min-w-0 basis-full leading-4 break-words max-[840px]:line-clamp-2 min-[840px]:order-none min-[840px]:h-4 min-[840px]:flex-1 min-[840px]:basis-0 min-[840px]:overflow-hidden',
                                 allAcknowledged
                                     ? 'font-medium'
                                     : 'font-semibold',
@@ -365,13 +381,20 @@ export function SosTopStrip({
                         >
                             {segments.primaryContext}
                             {segments.secondaryContext && (
-                                <span className="hidden min-[840px]:inline">
+                                <span
+                                    className={cn(
+                                        // Acknowledged, it is who took it:
+                                        // a phone leaves that to the incident.
+                                        allAcknowledged &&
+                                            'hidden min-[840px]:inline',
+                                    )}
+                                >
                                     {' · '}
                                     {segments.secondaryContext}
                                 </span>
                             )}
                             {segments.locationContext && (
-                                <span className="hidden xl:inline">
+                                <span className="min-[840px]:hidden xl:inline">
                                     {' · '}
                                     {segments.locationContext}
                                 </span>

@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import React, { useState } from 'react';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
@@ -17,7 +18,7 @@ export function ReassignmentModal({
     assetCandidates,
     personnelPage,
     assetPage,
-    onClose,
+    onClose: onDone,
 }: {
     job: DispatchDetailPageProps['job'];
     target: ReassignmentTarget;
@@ -28,12 +29,20 @@ export function ReassignmentModal({
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     onClose: () => void;
 }) {
-    const [reason, setReason] = useState('');
+    const [reason, setReason] = useKeptDraft(
+        `dispatch-reassign:${job.id}/${target.kind}-${target.id}`,
+        '',
+    );
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [selectedCandidate, setSelectedCandidate] = useState<
         PersonnelCandidateViewModel | AssetCandidateViewModel | null
     >(advicePrefill?.action === 'reassign' ? advicePrefill.candidate : null);
+
+    const onClose = () => {
+        setReason('');
+        onDone();
+    };
 
     const handleSelection = (
         candidate: PersonnelCandidateViewModel | AssetCandidateViewModel,
@@ -71,7 +80,10 @@ export function ReassignmentModal({
         };
 
         if (target.kind === 'personnel' && !('code' in selectedCandidate)) {
-            payload.end_personnel_assignment_ids = [target.id];
+            if (!target.declined) {
+                payload.end_personnel_assignment_ids = [target.id];
+            }
+
             payload.personnel = [
                 {
                     user_id: selectedCandidate.id,

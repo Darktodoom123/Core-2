@@ -4,7 +4,6 @@ namespace App\Modules\HoursOfService\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Modules\HoursOfService\Queries\ShiftHistoryQuery;
-use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,14 +16,7 @@ final class ShiftHistoryController extends Controller
         /** @var User $viewer */
         $viewer = $request->user();
 
-        // Same office audience as the current-shift view.
-        abort_unless(
-            $viewer->can(PermissionName::DispatchViewAll->value)
-            || $viewer->can(PermissionName::FleetViewAll->value)
-            || $viewer->can(PermissionName::EquipmentViewAll->value)
-            || $viewer->can(PermissionName::AssignmentsCreate->value),
-            403,
-        );
+        abort_unless(ShiftHistoryQuery::canView($viewer), 403);
 
         return response()->json($history->handle($request));
     }

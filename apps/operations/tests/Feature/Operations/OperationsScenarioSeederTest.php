@@ -12,6 +12,7 @@ use App\Modules\Fuel\Models\FuelRequest;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\OperatorHosSummaryBuilder;
 use App\Modules\Rental\Models\RentalReservation;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Models\User;
@@ -97,4 +98,23 @@ it('seeds the exploratory testing situations without touching the e2e fixture fi
         ->and(SosIncident::query()->unresolved()->count())->toBe(0)
         ->and(SosIncident::query()->where('status', SosIncidentStatus::Cancelled)->count())->toBe(1)
         ->and(SosIncident::query()->where('status', SosIncidentStatus::Resolved)->count())->toBe(4);
+});
+
+it('gives a running job one time for its crew acceptance, after it was assigned and activated', function (): void {
+    $this->seed(Scenario::class);
+
+    foreach ([Scenario::JOB_WORKING, Scenario::JOB_EN_ROUTE, Scenario::JOB_DELAYED, Scenario::JOB_DISPATCHED] as $reference) {
+        $job = DispatchJob::query()->where('reference', $reference)->sole();
+        $crew = $job->personnelAssignments()->sole();
+        $accepted = AuditEvent::query()
+            ->where('subject_type', $job->getMorphClass())->where('subject_id', $job->id)
+            ->where('action', 'dispatch.status_updated')->oldest('occurred_at')->first();
+
+        expect($crew->created_at->lessThan($job->activated_at))->toBeTrue($reference)
+            ->and($crew->responded_at->greaterThan($job->activated_at))->toBeTrue($reference);
+        if ($reference !== Scenario::JOB_DISPATCHED) {
+            expect($accepted->after['status'])->toBe('accepted')
+                ->and($crew->responded_at->toIso8601String())->toBe($accepted->occurred_at->toIso8601String(), $reference);
+        }
+    }
 });

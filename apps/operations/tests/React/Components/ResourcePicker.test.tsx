@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { PersonnelCandidate } from '@/components/dispatch-detail/personnel-candidates';
 import { ReassignmentModal } from '@/components/dispatch-detail/reassignment-modal';
 import { ResourcePicker } from '@/components/dispatch-detail/resource-picker';
 import { isCandidateEvaluationVisit } from '@/components/dispatch-detail/use-dispatch-assignment';
+import { ActiveSosContext } from '@/components/sos/active-sos';
 
 const { routerPost } = vi.hoisted(() => ({ routerPost: vi.fn() }));
 
@@ -12,6 +14,7 @@ vi.mock('@inertiajs/react', async () => {
 
     return {
         ...actual,
+        usePage: () => ({ props: { auth: { user: { id: 1 } } } }),
         router: {
             reload: vi.fn(),
             post: routerPost,
@@ -25,6 +28,7 @@ const job = {
     title: 'Harbor lift',
     scheduled_start: '2026-09-08T08:00:00+08:00',
     scheduled_end: '2026-09-08T16:00:00+08:00',
+    status: { value: 'draft', label: 'Draft' },
     version: 3,
     personnel_assignments: [],
     asset_assignments: [],
@@ -125,6 +129,110 @@ describe('resource picker', () => {
                 ],
             }),
             expect.any(Object),
+        );
+    });
+
+    it('marks a person who declined this job, keeps them selectable and the title in view', () => {
+        routerPost.mockReset();
+        render(
+            <ReassignmentModal
+                job={job}
+                target={{
+                    kind: 'personnel',
+                    id: 91,
+                    name: 'Noel Castillo',
+                    type: 'driver',
+                    declined: { reason: 'sick today', responded_at: null },
+                }}
+                personnelCandidates={[
+                    {
+                        ...personnelCandidate,
+                        declined_this_job: { reason: null, responded_at: null },
+                    },
+                ]}
+                assetCandidates={[]}
+                onClose={vi.fn()}
+            />,
+        );
+
+        const radio = screen.getByLabelText(/Select Jordan Cruz as Driver/);
+        const row = radio.closest('li');
+        expect(row).toHaveTextContent('Declined this job: no reason given');
+        expect(radio).toBeEnabled();
+        // Off-screen text inside a row must not make the dialog card scroll.
+        expect(row).toHaveClass('relative');
+        const title = screen.getByRole('heading', {
+            name: 'Replace Noel Castillo',
+        });
+        const card = title.closest('[tabindex="-1"]');
+        expect(card).toHaveClass('overflow-clip');
+        expect(card).not.toHaveClass('overflow-hidden');
+
+        fireEvent.click(radio);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Assign replacement' }),
+        );
+        expect(routerPost).toHaveBeenCalledTimes(1);
+        expect(routerPost.mock.calls[0][1]).toMatchObject({
+            personnel: [{ user_id: 7, assignment_type: 'driver' }],
+        });
+        expect(routerPost.mock.calls[0][1]).not.toHaveProperty(
+            'end_personnel_assignment_ids',
+        );
+    });
+
+    it('says that a person declined this job and keeps them selectable', () => {
+        const onToggle = vi.fn();
+        const { rerender } = render(
+            <PersonnelCandidate
+                candidate={{
+                    ...personnelCandidate,
+                    declined_this_job: {
+                        reason: 'sick today',
+                        responded_at: '2026-12-28T02:20:00Z',
+                    },
+                }}
+                selected={false}
+                canAssign
+                onToggle={onToggle}
+            />,
+        );
+        const row = screen.getByRole('listitem');
+
+        expect(row).toHaveAttribute('data-candidate-state', 'warning');
+        expect(row).toHaveTextContent('Declined this job: sick today');
+        expect(screen.getByRole('checkbox')).toBeEnabled();
+        fireEvent.click(screen.getByRole('checkbox'));
+        expect(onToggle).toHaveBeenCalledOnce();
+
+        rerender(
+            <PersonnelCandidate
+                candidate={{
+                    ...personnelCandidate,
+                    declined_this_job: { reason: null, responded_at: null },
+                }}
+                selected={false}
+                canAssign
+                onToggle={onToggle}
+            />,
+        );
+        expect(screen.getByRole('listitem')).toHaveTextContent(
+            'Declined this job: no reason given',
+        );
+
+        rerender(
+            <PersonnelCandidate
+                candidate={{
+                    ...personnelCandidate,
+                    declined_this_job: null,
+                }}
+                selected={false}
+                canAssign
+                onToggle={onToggle}
+            />,
+        );
+        expect(screen.getByRole('listitem')).not.toHaveTextContent(
+            'Declined this job',
         );
     });
 
@@ -269,4 +377,91 @@ describe('resource picker', () => {
             screen.getByRole('button', { name: 'Replace operator' }),
         ).toBeEnabled();
     });
+
+    it.each([
+        [
+            'draft',
+            'Not sent yet: the job goes to the crew when the dispatch is activated. A person you swap is told of the swap now.',
+        ],
+        [
+            'scheduled',
+            'Not sent yet: the job goes to the crew when the dispatch is activated. A person you swap is told of the swap now.',
+        ],
+        [
+            'en_route',
+            'Crew will be notified of the change immediately on the field app (no extra approval step).',
+        ],
+    ])('says what the crew is told for a %s dispatch', (value, line) => {
+        render(
+            <ReassignmentModal
+                job={{ ...job, status: { value, label: value } }}
+                target={{
+                    kind: 'personnel',
+                    id: 91,
+                    name: 'Current Driver',
+                    type: 'driver',
+                }}
+                personnelCandidates={[personnelCandidate]}
+                assetCandidates={[]}
+                onClose={vi.fn()}
+            />,
+        );
+
+        expect(screen.getAllByText(line).length).toBeGreaterThan(0);
+        expect(screen.queryAllByText(/immediately/).length > 0).toBe(
+            value === 'en_route',
+        );
+    });
+
+    it.each([
+        [
+            'would pass 10 h',
+            {
+                warnings: [
+                    {
+                        code: 'hos_would_pass_10h',
+                        severity: 'danger',
+                        message: 'This 3 h job would take them to 12.6 h.',
+                    },
+                ],
+            },
+            [],
+            'Jordan Cruz: This 3 h job would take them to 12.6 h.',
+        ],
+        [
+            'has an open SOS',
+            {},
+            [{ worker: { id: 7 } }],
+            'Jordan Cruz has an active SOS',
+        ],
+    ])(
+        'names the caution in Details when the person %s',
+        (_, extra, incidents, line) => {
+            render(
+                <ActiveSosContext.Provider value={incidents as any}>
+                    <ReassignmentModal
+                        job={job}
+                        target={{
+                            kind: 'personnel',
+                            id: 91,
+                            name: 'Current Driver',
+                            type: 'driver',
+                        }}
+                        personnelCandidates={[
+                            { ...personnelCandidate, ...extra },
+                        ]}
+                        assetCandidates={[]}
+                        onClose={vi.fn()}
+                    />
+                </ActiveSosContext.Provider>,
+            );
+
+            const details = screen
+                .getByLabelText(/Select Jordan Cruz as Driver/)
+                .closest('li')!
+                .querySelector('details')!;
+
+            expect(details).toHaveTextContent(line);
+        },
+    );
 });

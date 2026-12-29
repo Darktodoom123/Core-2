@@ -3,6 +3,10 @@ export type {
     DispatchPriorityValue,
     ServiceRequestStatusValue,
     DispatchAssignmentViewModel,
+    DeclinedAssignmentViewModel,
+    DispatchAttentionCause,
+    DispatchAvailabilityCount,
+    DispatchAvailabilityViewModel,
     DispatchAssetAssignmentViewModel,
     PlannedCraneSlotViewModel,
     DispatchSourceType,
@@ -29,6 +33,8 @@ export type {
     DispatchExecutionDelayViewModel,
     DispatchExecutionViewModel,
     DispatchTimelineEntry,
+    DispatchActivityEntry,
+    DispatchCrewCaution,
     SuggestionPrefillViewModel,
     DispatchDetailPageProps,
 } from './workspace-dispatch';
@@ -103,11 +109,13 @@ export type {
     PersonnelCandidateViewModel,
     AssetCandidateViewModel,
     CandidatePageViewModel,
+    CandidateDayJobViewModel,
 } from './workspace-planning';
 export type {
     ApprovalStatusValue,
     ReportExportStatusValue,
     CanonicalStatusValue,
+    DispatchNeedsActionBadge,
     StatusViewModel,
     ApprovalViewModel,
     AuditEventViewModel,

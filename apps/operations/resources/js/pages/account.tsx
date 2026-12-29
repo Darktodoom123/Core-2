@@ -51,7 +51,7 @@ export default function AccountSettings(props: AccountPageProps) {
                 stale={false}
                 refreshing={false}
                 title="Account"
-                pendingApprovalCount={badges?.pending_approvals ?? 0}
+                pendingApprovalCount={badges?.dispatch_needs_action?.total ?? 0}
                 pendingFuelCount={badges?.pending_fuel ?? 0}
                 blockingAssetCount={badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={badges?.blocking_assets_by_scope}

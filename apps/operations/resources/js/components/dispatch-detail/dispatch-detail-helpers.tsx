@@ -7,9 +7,10 @@ import {
     Wrench,
 } from 'lucide-react';
 import React from 'react';
-import { formatDateTime, humanize } from '@/lib/formatters';
+import { formatDate, formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
+    DispatchDetailPageProps,
     PersonnelCandidateViewModel,
     WorkspaceFlash,
 } from '@/types/workspace';
@@ -32,11 +33,44 @@ export function credentialSummary(candidate: PersonnelCandidateViewModel) {
         return 'Standard operational qualification checked';
     }
 
-    const expiry = candidate.credential.expires_at
-        ? ` · Expires ${candidate.credential.expires_at}`
+    const { credential } = candidate;
+    const name = credential.name ?? credential.kind_label ?? credential.label;
+    const expiredSinceStart = (candidate.warnings ?? []).some(
+        ({ code }) => code === 'credential_expired_since_start',
+    );
+
+    if (expiredSinceStart) {
+        return `Credential: ${name} (valid at the scheduled start)`;
+    }
+
+    const expiry = credential.expires_at
+        ? ` · Expires ${formatDate(credential.expires_at)}`
         : '';
 
-    return `Credential: ${candidate.credential.label} (${humanize(candidate.credential.status)})${expiry}`;
+    return `Credential: ${name} (${humanize(credential.status)})${expiry}`;
+}
+
+/** The certificate of someone already saved on the job, judged at its start. */
+export function savedCredentialText(
+    credential: NonNullable<
+        DispatchDetailPageProps['job']['personnel_assignments'][number]['credential']
+    >,
+): string {
+    const name = credential.name ?? credential.label;
+
+    if (credential.expires_at === null) {
+        return `${name}: ${humanize(credential.status)}`;
+    }
+
+    const isPast =
+        new Date(`${credential.expires_at}T23:59:59+08:00`).getTime() <
+        Date.now();
+    const status =
+        isPast && credential.status === 'valid'
+            ? 'valid at the scheduled start'
+            : humanize(credential.status);
+
+    return `${name}: ${status} · ${isPast ? 'Expired' : 'Expires'} ${formatDate(credential.expires_at)}`;
 }
 
 export function formatResourceCounts(

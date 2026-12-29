@@ -227,17 +227,12 @@ export function summarizeSchedule(
         awaiting_approval: 0,
         needs_resources: 0,
     };
-    let delayReported = 0;
 
     for (const job of jobs) {
         counts[scheduleState(job)] += 1;
-
-        if (isExecutionJob(job) && job.latest_delay) {
-            delayReported += 1;
-        }
     }
 
-    return { total: jobs.length, counts, delayReported };
+    return { total: jobs.length, counts };
 }
 
 export function countBySource(
@@ -356,8 +351,10 @@ export function upcomingJobs(
         .slice(0, limit);
 }
 
+export const TODAY_URL = '/?view=overview';
+
 export function dispatchDetailHref(jobId: number): string {
-    const params = new URLSearchParams({ return_to: '/?view=overview' });
+    const params = new URLSearchParams({ return_to: TODAY_URL });
 
     return `/operations/dispatch-jobs/${jobId}?${params.toString()}`;
 }

@@ -1,4 +1,3 @@
-import { router } from '@inertiajs/react';
 import { AlertTriangle, CircleAlert, Search, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, Modal } from '@/components/ui';
@@ -7,6 +6,7 @@ import type {
     AssetCandidateViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { CandidateSearchFailed } from './candidate-search-failed';
 import {
     candidateFilterType,
     candidateLabel,
@@ -15,6 +15,7 @@ import {
     isCandidatePageStale,
     isCompatibleCandidate,
     replacementActionLabel,
+    replacementNotice,
     replacementTitle,
     titleCase,
 } from './resource-picker.helpers';
@@ -31,6 +32,12 @@ import {
     PersonnelPickerRow,
     ReviewAside,
 } from './resource-picker.parts';
+import {
+    CANDIDATE_SEARCH_MAX,
+    candidateFilterKey,
+    useCandidateSearch,
+} from './use-candidate-search';
+import type { CandidateFilters } from './use-candidate-search';
 export { isCompatibleCandidate } from './resource-picker.helpers';
 
 export function ResourcePicker({
@@ -61,12 +68,12 @@ export function ResourcePicker({
     const [searchQuery, setSearchQuery] = useState('');
     const [eligibleOnly, setEligibleOnly] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
-    const [loading, setLoading] = useState(false);
     const filterInitialized = useRef(false);
     const initialFetchRequested = useRef(false);
-    const requestSequence = useRef(0);
     const resourceTab = replacementTab;
     const resourceTypeFilter = candidateFilterType(target?.type);
+    const { loading, failed, answeredKey, load, cancel, restore } =
+        useCandidateSearch(resourceTab);
 
     const activePage =
         resourceTab === 'personnel'
@@ -112,42 +119,18 @@ export function ResourcePicker({
         [job.asset_assignments],
     );
 
-    const reloadCandidates = useCallback(() => {
-        const requestId = ++requestSequence.current;
-        setLoading(true);
+    const filters = useMemo<CandidateFilters>(
+        () => ({
+            type: resourceTypeFilter,
+            search: searchQuery,
+            page: currentPage,
+            eligibleOnly,
+        }),
+        [currentPage, eligibleOnly, resourceTypeFilter, searchQuery],
+    );
+    const reloadCandidates = useCallback(() => load(filters), [filters, load]);
 
-        router.reload({
-            only: [
-                resourceTab === 'personnel'
-                    ? 'personnel_candidates'
-                    : 'asset_candidates',
-            ],
-            data: {
-                resource: resourceTab,
-                type:
-                    resourceTypeFilter === 'all'
-                        ? undefined
-                        : resourceTypeFilter,
-                search: searchQuery.trim() || undefined,
-                page: currentPage,
-                per_page: 25,
-                eligible_only: eligibleOnly,
-            },
-            preserveUrl: true,
-            preserveErrors: true,
-            onFinish: () => {
-                if (requestSequence.current === requestId) {
-                    setLoading(false);
-                }
-            },
-        });
-    }, [
-        currentPage,
-        eligibleOnly,
-        resourceTab,
-        resourceTypeFilter,
-        searchQuery,
-    ]);
+    useEffect(() => cancel, [cancel]);
 
     useEffect(() => {
         if (!open) {
@@ -169,11 +152,11 @@ export function ResourcePicker({
     }, [open, reloadCandidates]);
 
     useEffect(() => {
+        // The page on hand may hold every type, or an earlier search.
         if (
             !open ||
             initialFetchRequested.current ||
-            activePage !== undefined ||
-            displayedCandidates.length > 0
+            (activePage === undefined && displayedCandidates.length > 0)
         ) {
             return;
         }
@@ -183,8 +166,11 @@ export function ResourcePicker({
     }, [activePage, displayedCandidates.length, open, reloadCandidates]);
 
     const hasActiveResults = displayedCandidates.length > 0;
+    // The server's total only describes this list once it answered these filters.
     const resultCount =
-        activePage?.pagination.total ?? displayedCandidates.length;
+        activePage && answeredKey === candidateFilterKey(filters)
+            ? activePage.pagination.total
+            : displayedCandidates.length;
     const selectedReplacementId =
         resourceTab === 'personnel'
             ? (selectedPersonnelIds[0] ?? null)
@@ -238,6 +224,14 @@ export function ResourcePicker({
         }
     };
 
+    const handleClose = () => {
+        if (answeredKey !== null || loading) {
+            restore();
+        }
+
+        onClose();
+    };
+
     const title = replacementTitle(target);
     const actionLabel = replacementActionLabel(target);
     const metadata = (
@@ -256,14 +250,15 @@ export function ResourcePicker({
     return (
         <Modal
             open={open}
-            onClose={onClose}
+            onClose={handleClose}
             title={title}
             description={metadata}
             icon={<UserCheck className="h-5 w-5" aria-hidden="true" />}
             iconTone="info"
             size="full"
             returnFocusTo={undefined}
-            className="!flex !max-h-[calc(100dvh-3rem)] !min-h-0 !max-w-[1080px] flex-col max-md:-m-4 max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-screen max-md:max-w-none max-md:rounded-none"
+            // overflow-clip: the card itself can never scroll, so its title always stays in view.
+            className="!flex !max-h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px))-3rem)] !min-h-0 !max-w-[1080px] flex-col overflow-clip max-md:-m-4 max-md:!h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] max-md:!max-h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] max-md:!w-screen max-md:max-w-none max-md:rounded-none"
             contentClassName="!flex min-h-0 flex-1 flex-col !overflow-hidden !p-0"
             closeOnBackdrop={!submitting}
             footer={
@@ -271,7 +266,7 @@ export function ResourcePicker({
                     <Button
                         type="button"
                         variant="quiet"
-                        onClick={onClose}
+                        onClick={handleClose}
                         disabled={submitting}
                         className="order-1 max-sm:order-2 max-sm:justify-self-start"
                     >
@@ -329,6 +324,7 @@ export function ResourcePicker({
                                 />
                                 <input
                                     type="search"
+                                    maxLength={CANDIDATE_SEARCH_MAX}
                                     value={searchQuery}
                                     onChange={(event) => {
                                         setSearchQuery(event.target.value);
@@ -399,6 +395,14 @@ export function ResourcePicker({
                         </div>
                     )}
 
+                    {failed && (
+                        <CandidateSearchFailed
+                            onRetry={reloadCandidates}
+                            retrying={loading}
+                            className="flex-none"
+                        />
+                    )}
+
                     <div className="grid min-h-0 flex-1 gap-5 max-md:flex max-md:flex-col max-md:overflow-y-auto max-md:overscroll-contain max-md:pr-1 lg:grid-cols-[minmax(0,1fr)_280px]">
                         <section
                             aria-labelledby="resource-picker-candidates-heading"
@@ -408,7 +412,7 @@ export function ResourcePicker({
                                 <div className="min-w-0">
                                     <h3
                                         id="resource-picker-candidates-heading"
-                                        className="text-xs font-semibold tracking-[0.14em] text-ink-soft uppercase"
+                                        className="text-xs font-semibold text-ink-soft"
                                     >
                                         {compatibleResourceLabel(target)}
                                     </h3>
@@ -593,6 +597,7 @@ export function ResourcePicker({
                         </section>
 
                         <ReviewAside
+                            notice={replacementNotice(job.status.value, target)}
                             target={target}
                             replacementCandidate={replacementCandidate}
                             reason={reason}

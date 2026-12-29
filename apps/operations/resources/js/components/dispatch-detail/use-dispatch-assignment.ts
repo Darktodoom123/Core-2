@@ -8,6 +8,8 @@ import type {
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
 import type { AssignmentRequestPayload } from './types';
+import { splitRestored, useAssignmentDraft } from './use-assignment-draft';
+import type { ReviewCandidates } from './use-assignment-draft';
 
 type CandidateSnapshotInputs = {
     personnel: PersonnelCandidateViewModel[];
@@ -46,6 +48,29 @@ function mergeCandidateDetails<T extends { id: number }>(
     return Array.from(byId.values());
 }
 
+function notListed(
+    kept: Array<{ id: number }>,
+    listed: Array<{ id: number }>,
+): number[] {
+    return kept
+        .filter(({ id }) => !listed.some((candidate) => candidate.id === id))
+        .map(({ id }) => id);
+}
+
+function personnelRow(candidate: PersonnelCandidateViewModel) {
+    return {
+        user_id: candidate.id,
+        assignment_type: candidate.assignment_type,
+    };
+}
+
+function assetRow(candidate: AssetCandidateViewModel) {
+    return {
+        operational_asset_id: candidate.id,
+        assignment_type: candidate.assignment_type,
+    };
+}
+
 export function useDispatchAssignment(
     jobId: number,
     candidates: CandidateSnapshotInputs,
@@ -53,6 +78,8 @@ export function useDispatchAssignment(
     jobVersion?: number,
     advicePrefill?: DispatchDetailPageProps['advice_prefill'],
     suggestionPrefill?: DispatchDetailPageProps['suggestion_prefill'],
+    canAssign = true,
+    saved?: { personnel: number[]; assets: number[] },
 ) {
     const advisedPersonnel =
         advicePrefill?.action === 'assign' &&
@@ -66,41 +93,35 @@ export function useDispatchAssignment(
         'code' in advicePrefill.candidate
             ? advicePrefill.candidate
             : null;
-    const initialPersonnel = advisedPersonnel
-        ? [
-              {
-                  user_id: advisedPersonnel.id,
-                  assignment_type: advisedPersonnel.assignment_type,
-              },
-          ]
-        : (suggestionPrefill?.personnel ?? []).map((candidate) => ({
-              user_id: candidate.id,
-              assignment_type: candidate.assignment_type,
-          }));
-    const initialAssets = advisedAsset
-        ? [
-              {
-                  operational_asset_id: advisedAsset.id,
-                  assignment_type: advisedAsset.assignment_type,
-              },
-          ]
-        : (suggestionPrefill?.assets ?? []).map((candidate) => ({
-              operational_asset_id: candidate.id,
-              assignment_type: candidate.assignment_type,
-          }));
+    const adviceId =
+        advicePrefill?.action === 'assign'
+            ? advicePrefill.advice_id
+            : suggestionPrefill?.advice_id;
+    const optionId =
+        advicePrefill?.action === 'assign'
+            ? advicePrefill.option_id
+            : undefined;
+    const draft = useAssignmentDraft(
+        jobId,
+        adviceId === undefined ? null : `${adviceId}:${optionId ?? ''}`,
+        canAssign,
+    );
+    const forgetDraft = draft.forget;
+    const initialPersonnel =
+        draft.restored.personnel ??
+        (advisedPersonnel
+            ? [advisedPersonnel]
+            : (suggestionPrefill?.personnel ?? []));
+    const initialAssets =
+        draft.restored.assets ??
+        (advisedAsset ? [advisedAsset] : (suggestionPrefill?.assets ?? []));
     const effectiveVersion = suggestionPrefill?.expected_version ?? jobVersion;
     const form = useForm<AssignmentRequestPayload>({
-        personnel: initialPersonnel,
-        assets: initialAssets,
+        personnel: initialPersonnel.map(personnelRow),
+        assets: initialAssets.map(assetRow),
         version: effectiveVersion,
-        advice_id:
-            advicePrefill?.action === 'assign'
-                ? advicePrefill.advice_id
-                : suggestionPrefill?.advice_id,
-        option_id:
-            advicePrefill?.action === 'assign'
-                ? advicePrefill.option_id
-                : undefined,
+        advice_id: adviceId,
+        option_id: optionId,
     });
     const [activeStep, setActiveStep] = useState<1 | 2 | 3>(
         advicePrefill?.action === 'assign' || suggestionPrefill
@@ -113,26 +134,37 @@ export function useDispatchAssignment(
     const bypassNavigationGuard = useRef(false);
     const [candidateSnapshots, setCandidateSnapshots] =
         useState<CandidateSnapshots>(() => ({
-            personnel: advisedPersonnel
-                ? { [advisedPersonnel.id]: advisedPersonnel }
-                : Object.fromEntries(
-                      (suggestionPrefill?.personnel ?? []).map((candidate) => [
-                          candidate.id,
-                          candidate,
-                      ]),
-                  ),
-            assets: advisedAsset
-                ? { [advisedAsset.id]: advisedAsset }
-                : Object.fromEntries(
-                      (suggestionPrefill?.assets ?? []).map((candidate) => [
-                          candidate.id,
-                          candidate,
-                      ]),
-                  ),
+            personnel: Object.fromEntries(
+                initialPersonnel.map((candidate) => [candidate.id, candidate]),
+            ),
+            assets: Object.fromEntries(
+                initialAssets.map((candidate) => [candidate.id, candidate]),
+            ),
         }));
+
+    const [savedCount, setSavedCount] = useState(0);
+    const [unchecked, setUnchecked] = useState<{
+        personnel: number[];
+        assets: number[];
+    }>({ personnel: [], assets: [] });
+    /** A later list that shows a restored choice has checked it again. */
+    const confirmSeen = useCallback(
+        (side: 'personnel' | 'assets', seen: Array<{ id: number }>) =>
+            setUnchecked((current) => {
+                const left = current[side].filter(
+                    (id) => !seen.some((candidate) => candidate.id === id),
+                );
+
+                return left.length === current[side].length
+                    ? current
+                    : { ...current, [side]: left };
+            }),
+        [],
+    );
 
     const rememberPersonnelCandidates = useCallback(
         (seenCandidates: PersonnelCandidateViewModel[]) => {
+            confirmSeen('personnel', seenCandidates);
             const selectedIds = new Set(
                 form.data.personnel.map((assignment) => assignment.user_id),
             );
@@ -154,10 +186,11 @@ export function useDispatchAssignment(
                 return { ...current, personnel };
             });
         },
-        [form.data.personnel],
+        [confirmSeen, form.data.personnel],
     );
     const rememberAssetCandidates = useCallback(
         (seenCandidates: AssetCandidateViewModel[]) => {
+            confirmSeen('assets', seenCandidates);
             const selectedIds = new Set(
                 form.data.assets.map(
                     (assignment) => assignment.operational_asset_id,
@@ -181,7 +214,7 @@ export function useDispatchAssignment(
                 return { ...current, assets };
             });
         },
-        [form.data.assets],
+        [confirmSeen, form.data.assets],
     );
 
     const selectedPersonnelCandidates = useMemo(
@@ -246,13 +279,14 @@ export function useDispatchAssignment(
                 ? form.data.personnel.filter(
                       (assignment) => assignment.user_id !== candidate.id,
                   )
-                : [
-                      ...form.data.personnel,
-                      {
-                          user_id: candidate.id,
-                          assignment_type: candidate.assignment_type,
-                      },
-                  ],
+                : [...form.data.personnel, personnelRow(candidate)],
+        );
+        draft.keepPersonnel(
+            selected
+                ? selectedPersonnelCandidates.filter(
+                      ({ id }) => id !== candidate.id,
+                  )
+                : [...selectedPersonnelCandidates, candidate],
         );
 
         setCandidateSnapshots((current) => {
@@ -281,13 +315,14 @@ export function useDispatchAssignment(
                       (assignment) =>
                           assignment.operational_asset_id !== candidate.id,
                   )
-                : [
-                      ...form.data.assets,
-                      {
-                          operational_asset_id: candidate.id,
-                          assignment_type: candidate.assignment_type,
-                      },
-                  ],
+                : [...form.data.assets, assetRow(candidate)],
+        );
+        draft.keepAssets(
+            selected
+                ? selectedAssetCandidates.filter(
+                      ({ id }) => id !== candidate.id,
+                  )
+                : [...selectedAssetCandidates, candidate],
         );
 
         setCandidateSnapshots((current) => {
@@ -305,8 +340,85 @@ export function useDispatchAssignment(
         });
     };
 
+    // Someone else may have saved what is ticked here; it must not count twice.
+    useEffect(() => {
+        const isSavedPerson = (id: number) =>
+            saved?.personnel.includes(id) ?? false;
+        const isSavedUnit = (id: number) => saved?.assets.includes(id) ?? false;
+
+        if (form.data.personnel.some((row) => isSavedPerson(row.user_id))) {
+            const kept = selectedPersonnelCandidates.filter(
+                ({ id }) => !isSavedPerson(id),
+            );
+            form.setData('personnel', kept.map(personnelRow));
+            draft.keepPersonnel(kept);
+        }
+
+        if (
+            form.data.assets.some((row) =>
+                isSavedUnit(row.operational_asset_id),
+            )
+        ) {
+            const kept = selectedAssetCandidates.filter(
+                ({ id }) => !isSavedUnit(id),
+            );
+            form.setData('assets', kept.map(assetRow));
+            draft.keepAssets(kept);
+        }
+    });
+
+    /** Restored choices the fresh list says can no longer be assigned are taken out. */
+    const reviewRestoredPersonnel: ReviewCandidates<
+        PersonnelCandidateViewModel
+    > = (listed, completeFor) => {
+        const { kept, gone } = splitRestored(
+            selectedPersonnelCandidates,
+            listed,
+            completeFor,
+        );
+
+        setUnchecked((current) => ({
+            ...current,
+            personnel: notListed(kept, listed),
+        }));
+
+        if (gone.length > 0) {
+            form.setData('personnel', kept.map(personnelRow));
+            draft.keepPersonnel(kept);
+            draft.addDropped(gone.map(({ name }) => name));
+        }
+    };
+    const reviewRestoredAssets: ReviewCandidates<AssetCandidateViewModel> = (
+        listed,
+        completeFor,
+    ) => {
+        const { kept, gone } = splitRestored(
+            selectedAssetCandidates,
+            listed,
+            completeFor,
+        );
+
+        setUnchecked((current) => ({
+            ...current,
+            assets: notListed(kept, listed),
+        }));
+
+        if (gone.length > 0) {
+            form.setData('assets', kept.map(assetRow));
+            draft.keepAssets(kept);
+            draft.addDropped(gone.map(({ code }) => code));
+        }
+    };
+
     const submit = (event: FormEvent) => {
         event.preventDefault();
+
+        // The refusal already brought the newer version: saving again before the
+        // refresh would add to somebody else's crew without showing it.
+        if (form.errors.version) {
+            return;
+        }
+
         bypassNavigationGuard.current = true;
 
         const submitVersion = suggestionPrefill?.expected_version ?? jobVersion;
@@ -318,6 +430,8 @@ export function useDispatchAssignment(
         form.post(`/operations/dispatch-jobs/${jobId}/assignments`, {
             preserveScroll: true,
             onSuccess: () => {
+                setSavedCount((count) => count + 1);
+                forgetDraft();
                 form.setData({
                     personnel: [],
                     assets: [],
@@ -342,12 +456,13 @@ export function useDispatchAssignment(
             )
         ) {
             skipNextNavigationGuard.current = true;
+            forgetDraft();
 
             return true;
         }
 
         return false;
-    }, [hasPendingSelections]);
+    }, [forgetDraft, hasPendingSelections]);
 
     const confirmLeave = (event: MouseEvent<Element>) => {
         if (!confirmPendingNavigation()) {
@@ -406,22 +521,27 @@ export function useDispatchAssignment(
     }, [confirmPendingNavigation, hasPendingSelections]);
 
     const clearSelections = useCallback(() => {
+        forgetDraft();
         form.setData({
             personnel: [],
             assets: [],
             version: jobVersion,
         });
         setCandidateSnapshots({ personnel: {}, assets: {} });
-    }, [form, jobVersion]);
+    }, [forgetDraft, form, jobVersion]);
 
-    const confirmAndLeave = useCallback((url: string) => {
-        bypassNavigationGuard.current = true;
-        router.visit(url, {
-            onFinish: () => {
-                bypassNavigationGuard.current = false;
-            },
-        });
-    }, []);
+    const confirmAndLeave = useCallback(
+        (url: string) => {
+            bypassNavigationGuard.current = true;
+            forgetDraft();
+            router.visit(url, {
+                onFinish: () => {
+                    bypassNavigationGuard.current = false;
+                },
+            });
+        },
+        [forgetDraft],
+    );
 
     return {
         form,
@@ -438,7 +558,14 @@ export function useDispatchAssignment(
         togglePersonnel,
         toggleAsset,
         submit,
+        isDraftRestored: draft.isRestored && hasPendingSelections,
+        droppedChoices: draft.dropped,
+        shouldReviewRestored: draft.isRestored,
+        reviewRestoredPersonnel,
+        reviewRestoredAssets,
         clearSelections,
+        unchecked,
+        savedCount,
         confirmLeave,
         confirmAndLeave,
         bypassNavigationGuard,

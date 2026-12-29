@@ -56,10 +56,10 @@ describe('ActiveSosMark', () => {
     it('marks the worker and every unit on the job when the phone named no unit', () => {
         const text = marks(null);
 
-        expect(text('worker')).toBe('Open SOS');
+        expect(text('worker')).toBe('SOS active');
         expect(text('other-worker')).toBe('');
-        expect(text('unit')).toBe('Open SOS on this job');
-        expect(text('picker-unit')).toBe('Open SOS on this job');
+        expect(text('unit')).toBe('SOS active on this job');
+        expect(text('picker-unit')).toBe('SOS active on this job');
         expect(text('idle-unit')).toBe('');
     });
 
@@ -67,7 +67,7 @@ describe('ActiveSosMark', () => {
         const text = marks({ id: 4, code: 'CRN-4', name: 'Crane' });
 
         expect(text('unit')).toBe('');
-        expect(text('idle-unit')).toBe('Open SOS');
+        expect(text('idle-unit')).toBe('SOS active');
     });
 
     it('marks the job on every Dispatch view', () => {

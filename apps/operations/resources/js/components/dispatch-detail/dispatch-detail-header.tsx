@@ -2,12 +2,16 @@ import { AlertTriangle } from 'lucide-react';
 import { JobSosMark } from '@/components/sos/active-sos';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import {
+    hasCause,
+    lateReason,
+} from '@/components/workspace/dispatch-desk/dispatch-attention';
 import { formatDateTime, formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { DispatchDetailPageProps } from '@/types/workspace';
 
 /**
- * v3 M14 identity card: status (and what is missing or blocked), priority,
+ * v3 M14 identity card: the page's one status and one schedule, priority,
  * title, one line of facts, and inline status banner for cancelled jobs (M14x).
  * Back and the reference live in the page header above it.
  */
@@ -25,17 +29,8 @@ export function DispatchDetailHeader({
         job.site,
         formatWorkWindow(job.scheduled_start, job.scheduled_end),
     ].filter((fact): fact is string => Boolean(fact));
-    const preparing = ['draft', 'pending_approval', 'scheduled'].includes(
-        job.status.value,
-    );
-    const missing = !preparing
-        ? null
-        : job.personnel_assignments.length === 0
-          ? 'Needs crew'
-          : job.asset_assignments.length === 0
-            ? 'Needs equipment'
-            : null;
     const isCancelled = job.status.value === 'cancelled';
+    const late = lateReason(job);
 
     return (
         <section
@@ -45,14 +40,24 @@ export function DispatchDetailHeader({
             <div className="flex flex-wrap items-center gap-1.5">
                 <CanonicalStatusBadge status={job.status} />
                 <JobSosMark jobId={job.id} />
+                {hasCause(job, 'delayed') && (
+                    <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
+                        Delayed
+                    </span>
+                )}
+                {late !== null && (
+                    <>
+                        <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2.5 text-xs font-semibold text-warning">
+                            Late
+                        </span>
+                        <span className="text-xs font-semibold text-warning tabular-nums">
+                            {late}
+                        </span>
+                    </>
+                )}
                 {activationBlocked && (
                     <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
                         Activation blocked
-                    </span>
-                )}
-                {missing && !activationBlocked && (
-                    <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
-                        {missing}
                     </span>
                 )}
                 {job.priority.value !== 'routine' && (
