@@ -4,6 +4,7 @@ namespace App\Modules\Rental\Actions;
 
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Rental\Enums\RentalOperatorType;
@@ -172,6 +173,7 @@ final class AssignRentalOperator
                 'operator_type' => $operatorType->value,
                 'active_from' => $start->toIso8601String(),
                 'active_until' => $end->toIso8601String(),
+                ...$this->craneTypeMismatch($operator, $operatorType, $asset, $start),
             ]);
 
             return $assignment->load([
@@ -179,5 +181,24 @@ final class AssignRentalOperator
                 'item.asset:id,code,name,kind',
             ]);
         });
+    }
+
+    /**
+     * Rentals never ask for a confirmation; the history keeps the fact (BR-ASG-009).
+     *
+     * @return array{crane_type_mismatch?: array{certificate_names: list<string>, certificate_types: list<string>, unit_crane_type: string}}
+     */
+    private function craneTypeMismatch(User $operator, RentalOperatorType $operatorType, OperationalAsset $asset, CarbonImmutable $start): array
+    {
+        $unitType = CraneTypeCheck::ofAsset($asset->kind, $asset->subtype);
+        $certificate = CraneTypeCheck::certificate($operator->personnelCredentials, $start);
+        if ($operatorType !== RentalOperatorType::CraneOperator || $unitType === null
+            || CraneTypeCheck::compare($certificate['types'], [$unitType]) !== 'mismatch') {
+            return [];
+        }
+
+        return ['crane_type_mismatch' => [
+            'certificate_names' => $certificate['names'], 'certificate_types' => $certificate['types'], 'unit_crane_type' => $unitType,
+        ]];
     }
 }

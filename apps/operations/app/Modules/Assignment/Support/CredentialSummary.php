@@ -84,6 +84,20 @@ final class CredentialSummary
         ];
     }
 
+    /**
+     * Every certificate of one kind that counts on the day of `$at`, not only the best one.
+     *
+     * @param  Collection<int, PersonnelCredential>  $credentials
+     * @return Collection<int, PersonnelCredential>
+     */
+    public static function validOfKind(Collection $credentials, string $kind, CarbonInterface $at): Collection
+    {
+        return $credentials
+            ->where('kind', $kind)
+            ->filter(static fn (PersonnelCredential $credential): bool => self::status($credential, $at) === 'valid')
+            ->values();
+    }
+
     /** @return CredentialLine */
     public static function of(PersonnelCredential $credential, CarbonInterface $at): array
     {

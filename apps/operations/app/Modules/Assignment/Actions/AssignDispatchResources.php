@@ -2,6 +2,7 @@
 
 namespace App\Modules\Assignment\Actions;
 
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
@@ -22,11 +23,13 @@ final class AssignDispatchResources
         private RecordAuditEvent $audit,
         private DispatchResourceEligibility $eligibility,
         private OperationalAssetAvailability $availability,
+        private CraneTypeConfirmations $craneTypes,
     ) {}
 
     /**
      * @param  list<array{user_id: int, assignment_type: string}>  $personnel
      * @param  list<array{operational_asset_id: int, assignment_type: string}>  $assets
+     * @param  list<array{user_id: int, crane_type: string}>  $craneTypeConfirmations
      */
     public function handle(
         User $actor,
@@ -34,13 +37,14 @@ final class AssignDispatchResources
         array $personnel,
         array $assets,
         ?int $version = null,
+        array $craneTypeConfirmations = [],
     ): DispatchJob {
         Gate::forUser($actor)->authorize('assignResources', $job);
         if (ProjectShift::query()->where('dispatch_job_id', $job->id)->exists()) {
             throw ValidationException::withMessages(['resources' => 'Use Fill coverage in the project plan to change this shift.']);
         }
 
-        return DB::transaction(function () use ($actor, $job, $personnel, $assets, $version): DispatchJob {
+        return DB::transaction(function () use ($actor, $job, $personnel, $assets, $version, $craneTypeConfirmations): DispatchJob {
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
             Gate::forUser($actor)->authorize('assignResources', $job);
 
@@ -69,9 +73,12 @@ final class AssignDispatchResources
                 ]);
             }
 
+            $confirmed = $this->craneTypes->assertSave($job, $this->craneTypes->afterSave($job, $personnel, $assets), $craneTypeConfirmations);
+
             $this->createAssignments($actor, $job, $personnel, $assets);
             $this->audit->handle($actor, $job, 'dispatch.resources_assigned', null, ['personnel' => $personnel, 'assets' => $assets]);
             $job->update(['version' => $job->version + 1]);
+            $this->craneTypes->recordConfirmed($actor, $job, $confirmed, 'assign');
 
             DB::afterCommit(function () use ($job, $personnel): void {
                 foreach ($personnel as $assignment) {

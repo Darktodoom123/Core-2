@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     SOS_WATCH_INTERVAL_MS,
+    SOS_WATCH_TIMEOUT_MS,
     useSosWatch,
 } from '@/components/sos/use-sos-watch';
 
@@ -67,6 +68,35 @@ describe('useSosWatch', () => {
         expect(reload).toHaveBeenCalledTimes(1);
 
         finish();
+        expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the page when a check fails, but lets a lost session through', () => {
+        renderHook(() => useSosWatch(true));
+        vi.advanceTimersByTime(SOS_WATCH_INTERVAL_MS);
+        const options = reload.mock.calls[0][0] as {
+            onHttpException: (response: { status: number }) => unknown;
+            onNetworkError: () => unknown;
+        };
+
+        for (const status of [403, 404, 429, 500, 503]) {
+            expect(options.onHttpException({ status })).toBe(false);
+        }
+
+        expect(options.onHttpException({ status: 401 })).not.toBe(false);
+        expect(options.onNetworkError()).toBe(false);
+    });
+
+    it('gives up a stuck check and asks again', () => {
+        renderHook(() => useSosWatch(true));
+        channel.changed?.();
+        const { onCancelToken } = reload.mock.calls[0][0] as {
+            onCancelToken: (token: { cancel: () => void }) => void;
+        };
+        onCancelToken({ cancel: finish });
+
+        vi.advanceTimersByTime(SOS_WATCH_TIMEOUT_MS);
+
         expect(reload).toHaveBeenCalledTimes(2);
     });
 

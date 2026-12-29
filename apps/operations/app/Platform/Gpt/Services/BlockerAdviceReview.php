@@ -2,7 +2,9 @@
 
 namespace App\Platform\Gpt\Services;
 
+use App\Modules\Assignment\Data\CraneTypeState;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
@@ -61,6 +63,7 @@ final class BlockerAdviceReview
                 'assignment_type' => $option['assignment_type'],
                 'assignment_label' => $this->eligibility->personnelAssignmentLabel($option['assignment_type']),
                 ...$assessment,
+                ...CraneTypeCheck::row($candidate, $option['assignment_type'], $job, CraneTypeState::typesOf($job)),
             ];
         } else {
             $candidate = OperationalAsset::query()->with(['maintenanceWorkOrders', 'inspections'])->find($option['candidate_id']);
@@ -81,6 +84,7 @@ final class BlockerAdviceReview
                 'id' => (int) $candidate->id,
                 'code' => $candidate->code,
                 'name' => $candidate->name,
+                'crane_type' => CraneTypeCheck::ofAsset($candidate->kind, $candidate->subtype),
                 'assignment_type' => $option['assignment_type'],
                 'assignment_label' => $this->eligibility->assetAssignmentLabel($option['assignment_type']),
                 ...$assessment,

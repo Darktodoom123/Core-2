@@ -17,7 +17,10 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * What to know about the saved crew before sending a job, and on a sent job until
  * that person accepts (FR-ASG-004). A caution never blocks: BR-HOS-002 warns from
- * 9 h and the phone stops the person at 10 h.
+ * 9 h and the phone stops the person at 10 h. A crane the certificates do not name
+ * stays shown after the person accepts (BR-ASG-009).
+ *
+ * @phpstan-import-type CraneTypeCaution from CraneTypeCautions
  *
  * @phpstan-type Caution array{user_id: int, name: string, code: string, severity: 'warning'|'danger', message: string, summary: string}
  */
@@ -35,11 +38,13 @@ final class SavedCrewCautions
         DispatchStatus::Dispatched, DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working,
     ];
 
+    public function __construct(private readonly CraneTypeCautions $craneTypes) {}
+
     /**
      * The crew is read from the loaded assignments, which hold only what the viewer may see.
      * What stops a person from working comes first.
      *
-     * @return list<Caution>
+     * @return list<Caution|CraneTypeCaution>
      */
     public function for(DispatchJob $job, User $viewer): array
     {
@@ -48,6 +53,12 @@ final class SavedCrewCautions
             return [];
         }
 
+        return [...$this->peopleToday($job, $viewer, $isSent), ...$this->craneTypes->for($job, $viewer)];
+    }
+
+    /** @return list<Caution> */
+    private function peopleToday(DispatchJob $job, User $viewer, bool $isSent): array
+    {
         $crew = $job->personnelAssignments
             ->whereNull('active_until')
             ->reject(static fn (DispatchPersonnelAssignment $assignment): bool => $isSent && $assignment->response_status === AssignmentResponse::Accepted)

@@ -3,10 +3,12 @@
 namespace App\Modules\Assignment\Queries;
 
 use App\Modules\Assignment\Data\CandidatePage;
+use App\Modules\Assignment\Data\CraneTypeState;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Assignment\Support\CredentialSummary;
 use App\Modules\Assignment\Support\OperatorDayState;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -21,7 +23,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
-/** @phpstan-import-type JobNow from OperatorDayState */
+/**
+ * @phpstan-import-type JobNow from OperatorDayState
+ * @phpstan-import-type CraneCertificateProp from CraneTypeCheck
+ */
 final class PersonnelCandidateQuery
 {
     public function __construct(
@@ -131,9 +136,10 @@ final class PersonnelCandidateQuery
         $booked = $this->commitments->besides($job, $userIds);
         $hosByUser = OperatorHosSummaryBuilder::forUsers($users);
         $declines = $this->declinesOf($users, $job);
+        $craneTypes = CraneTypeState::typesOf($job);
         $rows = [];
         foreach ($users as $user) {
-            $row = $this->assess($user, $job, $type, $hosByUser[(int) $user->getKey()] ?? null, $jobsNow[(int) $user->getKey()] ?? null);
+            $row = $this->assess($user, $job, $type, $hosByUser[(int) $user->getKey()] ?? null, $jobsNow[(int) $user->getKey()] ?? null, $craneTypes);
             if ($row !== null) {
                 if (isset($declinedToday[$row['id']])) {
                     $row['warnings'][] = ['code' => 'declined_today', 'severity' => 'warning', 'message' => $declinedToday[$row['id']]];
@@ -257,9 +263,10 @@ final class PersonnelCandidateQuery
     /**
      * @param  array<string, mixed>|null  $hosSummary
      * @param  JobNow|null  $jobNow
+     * @param  list<string>  $craneTypes  of the saved job
      * @return array<string, mixed>|null
      */
-    private function assess(User $user, DispatchJob $job, ?string $type, ?array $hosSummary, ?array $jobNow): ?array
+    private function assess(User $user, DispatchJob $job, ?string $type, ?array $hosSummary, ?array $jobNow, array $craneTypes): ?array
     {
         if ($type === null && $this->prefersDriver($job)) {
             $baseType = $this->eligibility->personnelAssignmentType($user);
@@ -290,6 +297,9 @@ final class PersonnelCandidateQuery
         }
 
         $hoursApply = SavedCrewCautions::hoursApplyTo($job);
+        $craneCertificate = CraneTypeCheck::operatesCrane($assignmentType)
+            ? CraneTypeCheck::prop($user->personnelCredentials, $job->scheduled_start ?? now(), $craneTypes)
+            : null;
 
         return [
             'id' => (int) $user->getKey(),
@@ -301,7 +311,11 @@ final class PersonnelCandidateQuery
             'on_job_now' => $jobNow,
             'hos_summary' => $hosSummary,
             'hos_applies_to_job' => $hoursApply,
-            'warnings' => $this->warnings($hoursApply ? $hosSummary : null, $evaluation['credential'], $job),
+            'crane_certificate' => $craneCertificate,
+            'warnings' => [
+                ...$this->warnings($hoursApply ? $hosSummary : null, $evaluation['credential'], $job),
+                ...CraneTypeCheck::warnings($craneCertificate, $craneTypes),
+            ],
         ];
     }
 

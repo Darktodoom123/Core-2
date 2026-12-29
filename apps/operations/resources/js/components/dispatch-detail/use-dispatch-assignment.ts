@@ -7,6 +7,7 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import type { CraneTypeConfirmation } from '@/types/workspace-planning';
 import type { AssignmentRequestPayload } from './types';
 import { splitRestored, useAssignmentDraft } from './use-assignment-draft';
 import type { ReviewCandidates } from './use-assignment-draft';
@@ -443,7 +444,14 @@ export function useDispatchAssignment(
         }
     };
 
-    const submit = (event: FormEvent) => {
+    const submit = (
+        event: FormEvent,
+        crane: {
+            confirmations?: CraneTypeConfirmation[];
+            /** The dispatch changed: ticks must be given again. */
+            onStale?: () => void;
+        } = {},
+    ) => {
         event.preventDefault();
 
         // The refusal already brought the newer version: saving again before the
@@ -456,9 +464,14 @@ export function useDispatchAssignment(
 
         const submitVersion = suggestionPrefill?.expected_version ?? jobVersion;
 
-        if (submitVersion !== undefined) {
-            form.transform((data) => ({ ...data, version: submitVersion }));
-        }
+        const confirmations = crane.confirmations ?? [];
+        form.transform((data) => ({
+            ...data,
+            ...(submitVersion !== undefined && { version: submitVersion }),
+            ...(confirmations.length > 0 && {
+                crane_type_confirmations: confirmations,
+            }),
+        }));
 
         form.post(`/operations/dispatch-jobs/${jobId}/assignments`, {
             preserveScroll: true,
@@ -471,6 +484,11 @@ export function useDispatchAssignment(
                     version: jobVersion,
                 });
                 setCandidateSnapshots({ personnel: {}, assets: {} });
+            },
+            onError: (errors) => {
+                if ('version' in errors) {
+                    crane.onStale?.();
+                }
             },
             onFinish: () => {
                 bypassNavigationGuard.current = false;

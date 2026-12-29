@@ -39,6 +39,11 @@ final class ShiftHistoryQuery
         ]);
     }
 
+    public static function canForceClose(User $viewer): bool
+    {
+        return $viewer->canAny([PermissionName::AssignmentsOverride->value, PermissionName::SystemConfigure->value]);
+    }
+
     /** @return array{data: list<array<string, mixed>>, meta: array<string, mixed>} */
     public function handle(Request $request): array
     {
@@ -76,10 +81,7 @@ final class ShiftHistoryQuery
             'warning_minutes' => DoleOperatingLimit::WARNING_MINUTES,
             'cap_minutes' => DoleOperatingLimit::CAP_MINUTES,
         ];
-        $page['meta']['can_force_close'] = $viewer instanceof User && (
-            $viewer->can(PermissionName::AssignmentsOverride->value)
-            || $viewer->can(PermissionName::SystemConfigure->value)
-        );
+        $page['meta']['can_force_close'] = $viewer instanceof User && self::canForceClose($viewer);
 
         return $page;
     }

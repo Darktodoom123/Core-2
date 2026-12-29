@@ -102,23 +102,23 @@ The operations routes implement the **5 core operational modules** and **2 inbou
 | --- | --- | --- | --- |
 | GET | `/operations/dispatch-jobs` | Dispatch view policy | Scoped, 25/page |
 | POST | `/operations/dispatch-jobs` | `dispatch.create` | Reference/schedule plus direct details or `service_request_id`; linked fields are derived from the request |
-| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data. Optional `personnel` (one user ID) and `assignment_type` return `personnel_prefill` `{person, notice}` with `assignments.view_all`; nothing is assigned |
+| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data. Optional `personnel` (one user ID) and `assignment_type` return `personnel_prefill` `{person, notice}` with `assignments.view_all`; nothing is assigned. Crane operators carry `crane_certificate` `{status, types, names}`, units `crane_type`, the job `crane_types`; `activation.warnings` may hold `crane_type_mismatch` and `crane_type_not_covered` (BR-ASG-009) |
 | GET | `/operations/dispatch-resources/operators` | `assignments.view_all` | Operator roster, 25/page: `search` (≤80), `state` (`all`, `ready`, `check`, `unavailable`, `blocked`), `date` (`Y-m-d`, Manila), `page`; returns `{data, meta, counts}` (`meta` repeats `search` and `state` and adds `roster_total`); invalid values are `422` |
 | GET | `/operations/dispatch-resources/operators/{user}/open-jobs` | `assignments.create` + `assignments.view_all` | Jobs short of crew for one Operator, at most 20: `{data, total}`; `404` when the user is not an Operator |
 | GET | `/operations/hos-shifts` | Any of `dispatch.view_all`, `fleet.view_all`, `equipment.view_all`, `assignments.create` | Duty log; `operator_id`, `flag`, `search`, `days` or `from`/`to`; `meta.operator` is `{id, name}` for the filtered Operator, else `null`; a list or non-number `operator_id`/`days` is `422` |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/site-coordinates` | `dispatch.update` | `site_latitude`, `site_longitude`; updates job site geocoordinates |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/crane-slots` | `dispatch.update` | `planned_crane_slots` JSON array for crane pad positioning |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/assets/{assetAssignment}/site-coordinates` | `dispatch.update` | Asset-specific `site_latitude`, `site_longitude` positioning |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/assignments` | `assignments.create` + job policy | `personnel[]`, `assets[]`; redirects to detail with typed flash or validation errors |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/reassign` | `assignments.reassign` + visible-job policy | `end_personnel_assignment_ids[]`, `end_asset_assignment_ids[]`, replacement resources, required `version`, optional `reason` |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/assignments` | `assignments.create` + job policy | `personnel[]`, `assets[]`, optional `crane_type_confirmations[]` `{user_id, crane_type}` (`mobile_cranes`, `tower_cranes`, `mobile_cranes+tower_cranes`; `version` is then required); a missing tick is the error `crane_type_confirmations.{user_id}.{crane_type}`; redirects to detail with typed flash or validation errors |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/reassign` | `assignments.reassign` + visible-job policy | `end_personnel_assignment_ids[]`, `end_asset_assignment_ids[]`, replacement resources, required `version`, optional `reason` and `crane_type_confirmations[]`; the flash may hold `open_shifts[]` `{user_id, name, hours_url, can_close}` (BR-HOS-007) |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/assignments/{assignment}/response` | Assigned worker + `dispatch.respond_own` | `response` (accepted/rejected), required `reason` on rejection, `version`; redirects to detail with typed flash |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/activate` | Activate policy | `version`; rechecks safety, locks resources, and redirects to dispatch detail |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/activate` | Activate policy | `version`, optional `crane_type_confirmations[]`; rechecks safety, locks resources, and redirects to dispatch detail |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/status` | Active assigned worker + status permission | `status`, `version`; redirects to detail with typed flash, validation error, or stale-version recovery |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/cancel` | `dispatch.cancel` or `dispatch.approve_cancel` | Required `reason` and `version`; closes active assignments, increments version, and redirects with typed flash |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/reopen` | `dispatch.approve_cancel` or `archive.manage` | Optional `reason` and `version`; only cancelled jobs return to `draft` |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/archive` | `archive.manage` | Optional `reason`; soft-deletes non-active-field jobs, closes active assignment intervals, and increments version |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/restore` | `archive.manage` | Optional `reason`; restores soft-deleted job while preserving lifecycle status |
-| POST | `/operations/approval-requests/{approvalRequest}/decision` | Approval permission + independent actor | `decision` (approved/rejected) and required `reason` |
+| POST | `/operations/approval-requests/{approvalRequest}/decision` | Approval permission + independent actor | `status` (approved/rejected) and required `reason`; the flash may hold `open_shifts[]` as for a reassignment |
 
 Assignment accepts operators, support equipment, trucks, cranes,
 and rigging gear. It rejects repeated resource IDs, role/type mismatches,
@@ -341,8 +341,8 @@ Long-term project phase allocation, equipment reservation, and weekly shift cove
 | GET | `/operations/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}` | `dispatch.view_all` | Preview allocation conflicts and affected dispatches |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}` | `dispatch.create` | Reserve crane/equipment asset for phase timeline |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/shifts` | `dispatch.create` | Generate linked daily shift dispatch jobs |
-| GET | `/operations/project-plans/{projectPlan}/shifts/{shift}/candidates` | `assignments.create` | Search eligible qualified crew candidates |
-| POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/roster` | `assignments.create` | Fill shift roster; creates exception within 24-hr lock |
+| GET | `/operations/project-plans/{projectPlan}/shifts/{shift}/candidates` | `assignments.create` | Search eligible qualified crew candidates, each with `crane_certificate` and `warnings` |
+| POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/roster` | `assignments.create` | Fill shift roster; creates exception within 24-hr lock; optional `crane_type_confirmations[]`; for a running shift the flash may hold `open_shifts[]` as for a reassignment |
 | POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/decision` | `assignments.approve` | Approve or reject 24-hour shift roster exception |
 
 ### Proactive GPT Advisory & Governance (`/operations/gpt-*`)

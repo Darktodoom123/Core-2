@@ -36,6 +36,8 @@ export function OperatorRoster({
     // Otherwise the rest of the list stands between the person and their details.
     const [focusPanel, setFocusPanel] = useState(false);
     const layoutRef = useRef<HTMLDivElement>(null);
+    /** This page added the step that Back would undo. */
+    const hasPushed = useRef(false);
 
     useEffect(() => {
         if (focusPanel && selectedId !== null) {
@@ -136,6 +138,7 @@ export function OperatorRoster({
 
                                         // Over the list it is a page of its own to Back.
                                         if (mode !== 'docked') {
+                                            hasPushed.current = true;
                                             router.push({
                                                 url: openPersonHref(
                                                     id,
@@ -167,7 +170,14 @@ export function OperatorRoster({
                             setSelectedId(null);
                             setIsDismissed(true);
 
-                            if (readOpenPerson(returnTo) !== null) {
+                            if (readOpenPerson(returnTo) === null) {
+                                return;
+                            }
+
+                            if (hasPushed.current) {
+                                hasPushed.current = false;
+                                window.history.back();
+                            } else {
                                 router.replace({
                                     url: openPersonHref(
                                         null,

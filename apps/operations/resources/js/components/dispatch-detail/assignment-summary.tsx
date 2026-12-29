@@ -1,6 +1,7 @@
 import { RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { CraneTypeNotStated } from '@/components/personnel/crane-type-confirmation';
 import { CredentialLine } from '@/components/personnel/credential-line';
 import {
     Button,
@@ -29,10 +30,11 @@ import type { useActivation } from './use-activation';
 
 type Activation = Omit<
     ReturnType<typeof useActivation>,
-    'dismiss' | 'blockers'
+    'dismiss' | 'blockers' | 'craneRefusal'
 > & {
     dismiss?: () => void;
     blockers?: string[];
+    craneRefusal?: ReturnType<typeof useActivation>['craneRefusal'];
 };
 
 /** The page's one primary action, shared by the summary card and the phone bar. */
@@ -145,6 +147,7 @@ function SelectedRows({
         title: string;
         meta: string;
         credential?: CredentialLineViewModel;
+        craneCertificate?: { status: string } | null;
     }>;
     onRemove: (id: number) => void;
 }) {
@@ -170,6 +173,9 @@ function SelectedRows({
                         {item.credential && (
                             <CredentialLine credential={item.credential} />
                         )}
+                        <CraneTypeNotStated
+                            certificate={item.craneCertificate}
+                        />
                     </span>
                     <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold text-warning-strong">
                         Selected
@@ -239,6 +245,7 @@ export function AssignmentSummary({
     staleSave,
     alreadySaved = [],
     onAddPlan,
+    craneChecks,
 }: {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
@@ -266,6 +273,8 @@ export function AssignmentSummary({
     alreadySaved?: string[];
     /** Set while activation waits for the resource plan; opens its editor. */
     onAddPlan?: () => void;
+    /** Ticks the save needs, read just above its button (BR-ASG-009). */
+    craneChecks?: ReactNode;
 }) {
     const [activateModalOpen, setActivateModalOpen] = useState(false);
     const checkIdPrefix = useId();
@@ -370,6 +379,9 @@ export function AssignmentSummary({
                                 className="mt-3"
                             />
                         )}
+                        {craneChecks && (
+                            <div className="mt-3">{craneChecks}</div>
+                        )}
                         <PrimaryAction
                             action={action}
                             formId={formId}
@@ -416,6 +428,7 @@ export function AssignmentSummary({
                             title: candidate.name,
                             meta: `${candidate.assignment_label}${unchecked?.personnel.includes(candidate.id) ? NOT_CHECKED : ''}`,
                             credential: toCredentialLine(candidate.credential),
+                            craneCertificate: candidate.crane_certificate,
                         }))}
                         onRemove={(id) => {
                             const candidate = selectedPersonnel.find(
@@ -460,12 +473,15 @@ export function AssignmentSummary({
                 open={activateModalOpen}
                 job={job}
                 cautions={cautions}
+                refusal={activation.craneRefusal}
                 processing={activation.processing}
                 onClose={() => setActivateModalOpen(false)}
-                onConfirm={() => {
-                    setActivateModalOpen(false);
-                    activation.activate();
-                }}
+                onConfirm={(confirmations) =>
+                    activation.activate({
+                        confirmations,
+                        onClose: () => setActivateModalOpen(false),
+                    })
+                }
             />
         </SectionCard>
     );

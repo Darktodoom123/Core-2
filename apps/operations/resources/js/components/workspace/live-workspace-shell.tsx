@@ -11,6 +11,7 @@ import { CommandPaletteModal } from '@/components/workspace/command-palette-moda
 import { dispatchNeedParts } from '@/components/workspace/dispatch-needs';
 import { HelpDrawer } from '@/components/workspace/help-drawer';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
+import { OpenShiftNotices } from '@/components/workspace/open-shift-notices';
 import { WorkspaceHeaderAction } from '@/components/workspace/workspace-header-action';
 import type { WorkspacePrimaryAction } from '@/components/workspace/workspace-header-action';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
@@ -642,6 +643,7 @@ export function LiveWorkspaceShell({
                             className="min-w-0"
                             tabIndex={-1}
                         >
+                            <OpenShiftNotices />
                             <ErrorBoundary name="Workspace Section">
                                 {children}
                             </ErrorBoundary>

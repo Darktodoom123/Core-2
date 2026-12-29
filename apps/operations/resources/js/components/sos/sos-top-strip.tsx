@@ -258,7 +258,9 @@ export function SosTopStrip({
         ? [
               strip.what,
               strip.detail,
-              escalation?.countdownLabel ?? strip.status,
+              // The state is said during the countdown too, not only after it.
+              strip.status,
+              escalation?.countdownLabel ?? '',
               escalation?.escalatedCopy ?? '',
               strip.more > 0 ? `+${strip.more} more` : '',
           ]

@@ -38,6 +38,7 @@ export interface ProjectPhaseViewModel {
         operational_asset_id: number;
         code: string;
         name: string;
+        crane_type?: CraneType | null;
         status: string;
         kind: 'reservation' | 'maintenance';
         starts_at: string;
@@ -63,13 +64,17 @@ export interface ProjectShiftViewModel {
         name: string;
         assignment_type: 'driver' | 'crane_operator';
         response: string;
+        crane_certificate?: CraneCertificateViewModel | null;
     }>;
     assets?: Array<{
         id: number;
         code: string;
         name: string;
+        crane_type?: CraneType | null;
         status: string;
     }>;
+    /** The shift's crane types once its crew is saved. */
+    crane_types?: CraneType[];
 }
 
 export interface AssignmentScheduleConflictViewModel {
@@ -77,6 +82,26 @@ export interface AssignmentScheduleConflictViewModel {
     reference: string;
     scheduled_start: string | null;
     scheduled_end: string | null;
+}
+
+/** The type of a crane; a unit with no or an unknown type has null. */
+export type CraneType = 'mobile_cranes' | 'tower_cranes';
+
+/** The job's crane types after the save, sorted and joined with "+". */
+export type CraneTypeKey = CraneType | 'mobile_cranes+tower_cranes';
+
+/** What a person's valid operator certificates name (BR-ASG-009). Compare `types` as sets; never read `names`. */
+export interface CraneCertificateViewModel {
+    /** Against the saved job, without what is picked on the page. */
+    status: 'match' | 'mismatch' | 'not_stated' | 'not_compared';
+    types: (CraneType | 'other_cranes')[];
+    names: string[];
+}
+
+/** One tick: "I checked that this person may operate this crane". */
+export interface CraneTypeConfirmation {
+    user_id: number;
+    crane_type: CraneTypeKey;
 }
 
 export interface PersonnelCandidateWarningViewModel {
@@ -139,6 +164,8 @@ export interface PersonnelCandidateViewModel {
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
     /** False when the job is on another day than the hours in `hos_summary`. */
     hos_applies_to_job?: boolean;
+    /** Null for a driver. */
+    crane_certificate?: CraneCertificateViewModel | null;
     warnings?: PersonnelCandidateWarningViewModel[];
     schedule_conflicts: AssignmentScheduleConflictViewModel[];
     already_assigned: boolean;
@@ -154,6 +181,7 @@ export interface AssetCandidateViewModel {
     code: string;
     name: string;
     subtype: string | null;
+    crane_type?: CraneType | null;
     capacity: string | null;
     assignment_type:
         | 'truck'

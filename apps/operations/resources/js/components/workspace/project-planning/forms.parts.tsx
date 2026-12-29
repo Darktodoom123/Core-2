@@ -1,4 +1,5 @@
 import { useId, useReducer, useRef, useState } from 'react';
+import { CraneTickList } from '@/components/personnel/crane-type-confirmation';
 import { Button, Input, Label, Select, Textarea } from '@/components/ui';
 import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
@@ -19,6 +20,7 @@ import {
     usePlanningMutation,
 } from './shared';
 import type { Allocation } from './shared';
+import { useSwapCraneTicks } from './use-shift-crane-ticks';
 
 export function ProjectForm({ onClose }: { onClose: () => void }) {
     const [data, setData] = useKeptDraft('planning:project', {
@@ -436,11 +438,14 @@ export function ShiftForm({
 export function SwapAssetForm({
     plan,
     shift,
+    allocations,
     assets,
     onClose,
 }: {
     plan: ProjectPlanViewModel;
     shift: ProjectShiftViewModel;
+    /** The phase's reservations, which say each unit's crane type. */
+    allocations: ProjectPhaseViewModel['allocations'];
     assets: AssetViewModel[];
     onClose: () => void;
 }) {
@@ -461,6 +466,13 @@ export function SwapAssetForm({
     const reasonErrorId = useId();
     const reasonRef = useRef<HTMLTextAreaElement | null>(null);
     const command = usePlanningMutation();
+    const craneTicks = useSwapCraneTicks({
+        shift,
+        allocations,
+        oldAssetId,
+        newAssetId,
+        refusal: command.craneRefusal,
+    });
 
     const replacementOptions = assets.filter(
         (asset) => asset.id !== oldAssetId,
@@ -493,6 +505,11 @@ export function SwapAssetForm({
                     }
 
                     setReasonError(null);
+
+                    if (!craneTicks.confirm()) {
+                        return;
+                    }
+
                     command.send(
                         `/operations/project-plans/${plan.id}/shifts/${shift.id}/swap-asset`,
                         {
@@ -501,8 +518,17 @@ export function SwapAssetForm({
                             old_asset_id: oldAssetId,
                             new_asset_id: newAssetId,
                             reason: trimmedReason,
+                            ...(craneTicks.confirmations.length > 0 && {
+                                crane_type_confirmations:
+                                    craneTicks.confirmations,
+                            }),
                         },
                         onClose,
+                        (messages) => {
+                            if (messages.version || messages.shift_version) {
+                                craneTicks.clear();
+                            }
+                        },
                     );
                 }}
                 className="space-y-4"
@@ -591,6 +617,7 @@ export function SwapAssetForm({
                 </div>
 
                 <Errors errors={command.errors} />
+                <CraneTickList ticks={craneTicks} />
                 <div className="flex justify-end gap-2 border-t border-divider pt-4">
                     <Button type="button" variant="secondary" onClick={onClose}>
                         Cancel

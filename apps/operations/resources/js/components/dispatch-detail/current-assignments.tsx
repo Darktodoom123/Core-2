@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { X } from 'lucide-react';
 import React, { useState } from 'react';
+import { CraneTypeNotStated } from '@/components/personnel/crane-type-confirmation';
 import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button, DestructiveDialog, Panel } from '@/components/ui';
 import { formatWhen, humanize } from '@/lib/formatters';
@@ -212,6 +213,7 @@ export function CurrentAssignments({
                       credential:
                           assignment.credential &&
                           toCredentialLine(assignment.credential),
+                      craneCertificate: assignment.crane_certificate,
                       target: {
                           kind: 'personnel' as const,
                           id: assignment.id,
@@ -224,6 +226,7 @@ export function CurrentAssignments({
                       title: assignment.code,
                       meta: assignment.name || humanize(assignment.type),
                       credential: null,
+                      craneCertificate: null,
                       target: {
                           kind: 'asset' as const,
                           id: assignment.id,
@@ -261,6 +264,9 @@ export function CurrentAssignments({
                                             credential={row.credential}
                                         />
                                     )}
+                                    <CraneTypeNotStated
+                                        certificate={row.craneCertificate}
+                                    />
                                 </span>
                                 <span className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-semibold text-ink">
                                     Saved
@@ -406,6 +412,11 @@ export function CurrentAssignments({
                                                         />
                                                     </p>
                                                 )}
+                                                <CraneTypeNotStated
+                                                    certificate={
+                                                        assignment.crane_certificate
+                                                    }
+                                                />
                                                 {assignment.response_reason && (
                                                     <p className="mt-1 text-xs text-ink-soft italic">
                                                         Reason:{' '}

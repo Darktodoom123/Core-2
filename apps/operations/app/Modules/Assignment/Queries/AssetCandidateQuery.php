@@ -5,6 +5,7 @@ namespace App\Modules\Assignment\Queries;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectAllocation;
@@ -382,6 +383,7 @@ final class AssetCandidateQuery
             'code' => $asset->code,
             'name' => $asset->name,
             'subtype' => $asset->subtype,
+            'crane_type' => CraneTypeCheck::ofAsset($asset->kind, $asset->subtype),
             'capacity' => $asset->rated_capacity !== null
                 ? trim(((float) $asset->rated_capacity).' '.$asset->capacity_unit)
                 : null,

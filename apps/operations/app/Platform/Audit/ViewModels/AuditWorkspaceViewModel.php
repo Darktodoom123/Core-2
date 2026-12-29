@@ -104,6 +104,8 @@ final class AuditWorkspaceViewModel
             'dispatch.status_updated' => 'Dispatch status changed',
             'dispatch.resources_assigned' => 'Crew and equipment assigned',
             'dispatch.resource_requirements_updated' => 'Resource needs changed',
+            'dispatch.crane_type_confirmed' => 'Crane certificate checked',
+            'dispatch.crane_type_unconfirmed' => 'Crane certificate not checked',
             'dispatch.cancelled' => 'Dispatch cancelled',
             'dispatch.reopened' => 'Dispatch reopened',
             'dispatch.archived' => 'Dispatch archived',

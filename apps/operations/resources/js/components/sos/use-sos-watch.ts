@@ -3,6 +3,10 @@ import { useEffect } from 'react';
 import { getEcho } from '@/echo';
 
 export const SOS_WATCH_INTERVAL_MS = 15_000;
+/** A stuck request must not hold back the next check. */
+export const SOS_WATCH_TIMEOUT_MS = 10_000;
+
+const UNAUTHENTICATED = 401;
 
 /**
  * Keeps the SOS strip current on pages that load nothing by themselves, such as
@@ -16,6 +20,7 @@ export function useSosWatch(enabled: boolean) {
 
         let asking = false;
         let askAgain = false;
+        let giveUp: number | undefined;
         const ask = () => {
             if (asking) {
                 askAgain = true;
@@ -29,7 +34,19 @@ export function useSosWatch(enabled: boolean) {
                 preserveUrl: true,
                 // A check every few seconds must not wipe a form's messages.
                 preserveErrors: true,
+                onCancelToken: ({ cancel }) => {
+                    giveUp = window.setTimeout(() => {
+                        askAgain = true;
+                        cancel();
+                    }, SOS_WATCH_TIMEOUT_MS);
+                },
+                // A failed check leaves the page, and unsaved work on it, alone.
+                // Only a lost session goes on, to the sign-in page.
+                onHttpException: ({ status }) =>
+                    status === UNAUTHENTICATED ? undefined : false,
+                onNetworkError: () => false,
                 onFinish: () => {
+                    window.clearTimeout(giveUp);
                     asking = false;
 
                     if (askAgain) {
@@ -51,6 +68,7 @@ export function useSosWatch(enabled: boolean) {
         return () => {
             askAgain = false;
             window.clearInterval(timer);
+            window.clearTimeout(giveUp);
             echo?.leave('operations.sos');
         };
     }, [enabled]);

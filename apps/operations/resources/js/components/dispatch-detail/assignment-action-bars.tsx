@@ -1,5 +1,6 @@
 import { ChevronUp, TriangleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { PrimaryAction } from './assignment-summary';
@@ -29,6 +30,7 @@ export function MobileAssignmentActionBar({
     alreadySaved = [],
     hasSavedResources = false,
     onAddPlan,
+    craneChecks,
 }: {
     action: NextAction;
     checks: ReadinessCheck[];
@@ -47,6 +49,8 @@ export function MobileAssignmentActionBar({
     hasSavedResources?: boolean;
     /** Set while activation waits for the resource plan; opens its editor. */
     onAddPlan?: () => void;
+    /** Ticks the save needs, read just above its button (BR-ASG-009). */
+    craneChecks?: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
     const id = useId();
@@ -142,6 +146,11 @@ export function MobileAssignmentActionBar({
                 >
                     Add the resource plan
                 </Button>
+            )}
+            {craneChecks && (
+                <div className="mx-auto mb-2 max-h-[35dvh] max-w-[96rem] overflow-y-auto overscroll-contain">
+                    {craneChecks}
+                </div>
             )}
             <div className="mx-auto flex max-w-[96rem] items-center gap-3">
                 <button

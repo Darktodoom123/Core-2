@@ -25,7 +25,10 @@ import type {
     FuelRequestViewModel,
 } from './workspace-fuel';
 import type { WorkspaceUserViewModel } from './workspace-personnel';
-import type { ProjectPlanningViewModel } from './workspace-planning';
+import type {
+    CraneTypeKey,
+    ProjectPlanningViewModel,
+} from './workspace-planning';
 import type {
     SosEscalationContactSummary,
     SosIncidentViewModel,
@@ -101,6 +104,13 @@ export interface ApprovalViewModel {
             code: string;
             name: string;
             assignment_type: string;
+        }>;
+        /** Crane certificate mismatches the requester said they checked. */
+        crane_type_confirmations?: Array<{
+            user_id: number;
+            name: string;
+            crane_type: CraneTypeKey;
+            certificate_names: string[];
         }>;
     };
     requested_version?: number | null;
@@ -295,9 +305,21 @@ export interface NotificationCategoryCounts {
     system: number;
 }
 
+/** A person just taken off a job whose shift still runs (BR-HOS-007). */
+export interface OpenShiftNotice {
+    user_id: number;
+    name: string;
+    /** Their hours in Reports; null for someone without that report. */
+    hours_url: string | null;
+    /** Whether this user may close the shift there. */
+    can_close: boolean;
+}
+
 export interface WorkspaceFlash {
     tone: 'success' | 'error' | 'warning' | 'info';
     message: string;
+    /** Only after a replacement, and only when a shift is really open. */
+    open_shifts?: OpenShiftNotice[];
 }
 
 export interface PaginationMeta {

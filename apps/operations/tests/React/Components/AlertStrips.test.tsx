@@ -329,6 +329,9 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         expect(strip).toHaveClass('bg-sos-final', 'ring-white');
         // v3 strip line capitalises the countdown: "… · Escalates in 0:15".
         expect(strip).toHaveTextContent('Escalates in 0:15');
+        expect(
+            screen.getByRole('button', { name: /^SOS:/ }),
+        ).toHaveAccessibleName(/not acknowledged · escalates in 0:15/);
     });
 
     it('opens SOS on Alt+S shortcut and supports compact header pill mode', () => {

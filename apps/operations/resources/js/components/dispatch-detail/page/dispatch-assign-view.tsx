@@ -28,6 +28,7 @@ import {
     lacksResourcePlan,
 } from '@/components/dispatch-detail/next-action';
 import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-candidates';
+import { CraneTickList } from '@/components/personnel/crane-type-confirmation';
 import { ActiveSosContext } from '@/components/sos/active-sos';
 import { Button, SectionCard, SectionCardHeader } from '@/components/ui';
 import { humanize } from '@/lib/formatters';
@@ -40,6 +41,7 @@ import {
     CandidateDeferredState,
     DeferredPanelFallback,
 } from './dispatch-detail-page-parts';
+import { useAssignCraneTicks } from './use-assign-crane-ticks';
 import type { DispatchDetailPageState } from './use-dispatch-detail-page';
 
 /** Where the keyboard goes while the main action is still locked. */
@@ -131,6 +133,17 @@ export function DispatchAssignView({
                   picked: { ...picked, dangers },
               })
             : readiness;
+    const craneTicks = useAssignCraneTicks({
+        job,
+        people: selectedPersonnelCandidates,
+        units: selectedAssetCandidates,
+        cautions: activation.warnings,
+        errors: form.errors,
+    });
+    const craneChecks =
+        craneTicks.rows.length > 0 ? (
+            <CraneTickList ticks={craneTicks} />
+        ) : null;
     const missing = nextAction.enabled ? undefined : firstOpenCheck(checks);
     const declined = job.declined_assignments ?? [];
     const roleFocus = crewRoleFocus(job);
@@ -259,7 +272,18 @@ export function DispatchAssignView({
                     ) : (
                         <form
                             id={ASSIGNMENT_FORM_ID}
-                            onSubmit={submit}
+                            onSubmit={(event) => {
+                                if (!craneTicks.confirm()) {
+                                    event.preventDefault();
+
+                                    return;
+                                }
+
+                                submit(event, {
+                                    confirmations: craneTicks.confirmations,
+                                    onStale: craneTicks.clear,
+                                });
+                            }}
                             onKeyDown={(event) => {
                                 // Enter in a search box or on a tick must not save.
                                 if (
@@ -465,9 +489,14 @@ export function DispatchAssignView({
                         staleSave={staleSave}
                         alreadySaved={alreadySaved}
                         onAddPlan={addPlan}
+                        craneChecks={craneChecks}
                     />
                 </aside>
             </div>
+            {/* The phone bar grows with the ticks; this keeps the end in reach. */}
+            {craneChecks && (
+                <div aria-hidden="true" className="h-48 lg:hidden" />
+            )}
             {showActionBar && (
                 <MobileAssignmentActionBar
                     action={nextAction}
@@ -485,17 +514,20 @@ export function DispatchAssignView({
                     alreadySaved={alreadySaved}
                     hasSavedResources={savedNames.length > 0}
                     onAddPlan={addPlan}
+                    craneChecks={craneChecks}
                 />
             )}
             <ActivateConfirmDialog
                 open={activateConfirmOpen}
                 job={job}
                 cautions={activation.warnings}
+                refusal={activationRequest.craneRefusal}
                 processing={activationRequest.processing}
                 onClose={() => setActivateConfirmOpen(false)}
-                onConfirm={() =>
+                onConfirm={(confirmations) =>
                     activationRequest.activate({
-                        onFinish: () => setActivateConfirmOpen(false),
+                        confirmations,
+                        onClose: () => setActivateConfirmOpen(false),
                     })
                 }
             />

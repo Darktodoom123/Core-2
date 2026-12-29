@@ -53,6 +53,7 @@ const SAYS_IT_ALL: ReadonlyArray<DispatchCrewCaution['code']> = [
     'open_sos',
     'extra_crew',
     'extra_equipment',
+    'crane_type_not_covered',
 ];
 
 /** One line that names the person and what will happen. */
@@ -61,8 +62,11 @@ export function cautionLine({
     name,
     message,
     summary,
+    confirmed_by,
 }: DispatchCrewCaution): string {
-    return SAYS_IT_ALL.includes(code) ? summary : `${name}: ${message}`;
+    const line = SAYS_IT_ALL.includes(code) ? summary : `${name}: ${message}`;
+
+    return confirmed_by ? `${line} Checked by ${confirmed_by.name}.` : line;
 }
 
 export function dangerCautions(

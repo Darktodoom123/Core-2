@@ -1,5 +1,6 @@
 import { AlertTriangle, Ban, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { CraneTypeNotStated } from '@/components/personnel/crane-type-confirmation';
 import { CredentialLine } from '@/components/personnel/credential-line';
 import { ActiveSosMark } from '@/components/sos/active-sos';
 import { cn } from '@/lib/utils';
@@ -193,6 +194,7 @@ function RowFacts({
                 )}
                 <HoursToday candidate={candidate} />
             </div>
+            <CraneTypeNotStated certificate={candidate.crane_certificate} />
             <CandidateDay candidate={candidate} />
             <DeclinedThisJobNote declined={candidate.declined_this_job} />
             {warnings.length > 0 && (

@@ -3,6 +3,9 @@ import type { CredentialLineViewModel } from './workspace-credential-line';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
+    CraneCertificateViewModel,
+    CraneType,
+    CraneTypeKey,
     PersonnelCandidateViewModel,
 } from './workspace-planning';
 import type {
@@ -43,6 +46,8 @@ export interface DispatchAssignmentViewModel {
         status: string;
         expires_at: string | null;
     } | null;
+    /** Null for a driver, and where the page did not load certificates. */
+    crane_certificate?: CraneCertificateViewModel | null;
 }
 
 /** A person who declined and has not been replaced; not part of the current crew. */
@@ -83,6 +88,7 @@ export interface DispatchAssetAssignmentViewModel {
     site_latitude?: number | null;
     site_longitude?: number | null;
     jib_length_meters?: number | null;
+    crane_type?: CraneType | null;
 }
 
 export interface PlannedCraneSlotViewModel {
@@ -148,6 +154,8 @@ export interface DispatchJobViewModel {
     cancellation_reason?: string | null;
     requirements: string[];
     resource_requirements?: DispatchResourceRequirements | null;
+    /** Of the saved cranes, and of typed plan cranes no unit fills yet; null in job lists. */
+    crane_types?: CraneType[] | null;
     version: number;
     project_coverage_url?: string | null;
     site_latitude?: number | null;
@@ -693,12 +701,21 @@ export interface DispatchCrewCaution {
         | 'hos_cap_reached_10h'
         | 'open_sos'
         | 'extra_crew'
-        | 'extra_equipment';
+        | 'extra_equipment'
+        | 'crane_type_mismatch'
+        | 'crane_type_not_covered';
     severity: 'warning' | 'danger';
     /** The picker's own words for this person. */
     message: string;
     /** One clause that names the person: "Arturo Domingo has 9.6 of 10 h today". */
     summary: string;
+    /** With the two crane codes only: what the activation sends to confirm it. */
+    crane_type?: CraneTypeKey;
+    certificate_names?: string[];
+    /** Null until a manager confirmed it; then activation does not ask again. */
+    confirmed_by?: { name: string; at: string | null } | null;
+    /** `crane_type_not_covered` only: a tick for any one of them is enough. */
+    people?: { user_id: number; name: string }[];
 }
 
 /** One recorded event on the v3 M14 "Timeline & audit" card. */

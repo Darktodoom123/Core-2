@@ -114,8 +114,47 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   are compared with the stored date of the scheduled start (BR-ASG-001). A
   certificate that was valid then and has expired since does not block a
   dispatch that is late; the row cautions "TESDA NC II expired 27 Dec 2026.".
-  No rule matches a certificate to a class of crane: the name is shown for the
-  manager to judge.
+  What the name says about crane types is compared with the job (BR-ASG-009).
+- **BR-ASG-009** · Implemented — **Crane type on the certificate.** For each
+  person whose assignment needs an operator certification (BR-ASG-002; a lead
+  or foreman may operate too, so they are included), the crane types named by
+  all their operator certifications valid at the scheduled start are compared
+  with the crane types of the job after the save: its open units plus the typed
+  plan's cranes no unit fills yet. It never blocks, never changes who is eligible or whether a job is
+  ready, and never ends a saved assignment. Drivers and trucks are not
+  checked. `CraneTypeCheck`, `CraneTypeConfirmations`
+  - *Match*: a named type is on the job. Nothing extra is shown, and nobody is
+    called qualified.
+  - *Mismatch*: types are named and none is on the job. The person's row warns.
+    A save that makes the pair (the person is added, or a crane is added beside
+    them) is refused until the manager ticks "I checked that this person may
+    operate this crane".
+  - *Not stated*: no valid certificate names a type. A note, no tick. An
+    unclear name is never read as a match: a type word that belongs to
+    something else ("Crane and Mobile Plant Operator"), a crane left out
+    ("excl. mobile"), work around a crane (rigger, banksman, mechanic,
+    inspector) or a trainee or pending certificate.
+  - A job without a known crane type (no crane, or a plan that only says
+    "crane") is not compared.
+  - Activation asks for each mismatch without a recorded confirmation for the
+    same job, person, crane types and certificate names. It also asks when a
+    crane type on the job is named by nobody and nobody's certificate is
+    unclear (a lead or foreman counts for this only when nobody else on the
+    job operates); so does adding a crane operator or a crane to a sent job.
+    Only ending an assignment never asks.
+  - A tick is asked in the web assignment, reassignment, AI suggestion,
+    project crew, project unit swap and activation. For a change that needs
+    approval the requester ticks, and the approver and the history see who and
+    which crane type was confirmed; if the certificates or cranes changed since,
+    the approval is refused and a new request is needed.
+  - The phone's handover and unit link, `/api/v2` dispatch and accepting an
+    offer on a job already sent do not ask and answer as before; a mismatch is
+    recorded as not checked and shown on the dispatch page, also after the
+    person accepted. A rental keeps the fact in its history only.
+  - Each tick is one audit event `dispatch.crane_type_confirmed` (person,
+    certificate names and types, crane types, units, path, version; never the
+    certificate number); a change nobody could tick is
+    `dispatch.crane_type_unconfirmed`.
 - **BR-ASG-003** · Implemented — An asset is assignable only when its status is
   `available` or `ready_for_service`, it has no unreleased dispatch-blocking
   maintenance, its required permits are valid through the dispatch window,
@@ -252,6 +291,13 @@ Code: `app/Modules/HoursOfService/`.
   job or unit already recorded on that shift or its duty logs while still
   rejecting unrelated IDs. `AssertShiftAssignment`, `shift_early_start_minutes`
   in `config/hours_of_service.php`
+- **BR-HOS-007** · Implemented — Taking a person off a job on the web, directly,
+  through an approved request or by changing the crew of a running project
+  shift, never ends or changes their shift. When that shift is still open, the
+  manager is told so, with a link to the person in Reports → **Hours** if they
+  may open it: the person ends the shift in the app, or a manager closes it
+  there (FR-HOS-007). It is not mentioned when it belongs to another open job
+  on which the person is still assigned. `OpenShiftsAfterReplacement`
 - **FR-HOS-002** · Implemented — Standby time may be marked as demurrage
   billable with a `standby_reason` (honored on shift start and duty
   transitions), and the clock shows when demurrage is accruing.

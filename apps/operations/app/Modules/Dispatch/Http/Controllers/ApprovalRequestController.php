@@ -7,6 +7,8 @@ use App\Modules\Dispatch\Actions\DecideApprovalRequest;
 use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Http\Requests\DecideApprovalRequestRequest;
 use App\Modules\Dispatch\Models\ApprovalRequest;
+use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\HoursOfService\Queries\OpenShiftsAfterReplacement;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,15 +21,21 @@ final class ApprovalRequestController extends Controller
         DecideApprovalRequestRequest $request,
         ApprovalRequest $approvalRequest,
         DecideApprovalRequest $action,
+        OpenShiftsAfterReplacement $openShifts,
     ): RedirectResponse {
         $status = ApprovalStatus::from($request->validated('status'));
         $reason = $request->validated('reason');
 
-        $action->handle($request->user(), $approvalRequest, $status, $reason);
+        $decided = $action->handle($request->user(), $approvalRequest, $status, $reason);
+        $job = $status === ApprovalStatus::Approved && $decided->kind === 'reassignment_override' ? $decided->subject : null;
+        $stillOnShift = $job instanceof DispatchJob
+            ? $openShifts->for($job, $decided->requested_changes['end_personnel_ids'] ?? [], $request->user())
+            : [];
 
         return back()->with('flash', [
             'tone' => 'success',
             'message' => "Approval request was {$status->value}.",
+            ...($stillOnShift === [] ? [] : ['open_shifts' => $stillOnShift]),
         ]);
     }
 

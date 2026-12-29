@@ -31,6 +31,8 @@ final class DispatchTimeline
         'dispatch.status_transition' => 'Status changed',
         'dispatch.status_updated' => 'Status changed',
         'dispatch.delay_reported' => 'Delay reported',
+        'dispatch.crane_type_confirmed' => 'Crane certificate checked',
+        'dispatch.crane_type_unconfirmed' => 'Crane certificate not checked',
         'dispatch.archived' => 'Archived',
         'dispatch.restored' => 'Restored',
         'service_request.converted' => 'Created from Core 1 handoff',

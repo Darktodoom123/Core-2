@@ -301,6 +301,7 @@ Rather than stamping every page with a permanent `400px` right column, Web v3 ma
 - Menus and dialogs escape clipping and restore focus on close (`useFocusTrap` returns focus to the trigger, or to `main[tabindex="-1"]`, never `<body>`).
 - Table rows never display inline solid-red `Delete` buttons beside `Edit`; destructive row actions live inside the WAI-ARIA APG `RowActions` (`...`) overflow menu (`components/ui/row-actions.tsx`) and open a Class B `DestructiveDialog`.
 - Confirmations name the record, consequence, and approval requirement.
+- **Crane type check (`CraneTypeConfirmation`, `components/personnel/crane-type-confirmation.tsx`, BR-ASG-009):** every place that saves or activates a crane operator on another crane type shows the same warning box with a labelled tick beside the save button; the button stays enabled and, without the tick, says what is missing and focuses it. A certificate that states no type gets only the grey note `Crane type not stated on certificate`.
 - `DateTimePicker` closes only on `Apply`, `Cancel` or `Escape`. A time shortcut keeps the chosen date; `Cancel` and `Escape` restore the value it opened with. Its backdrop stays below the SOS strip. The chosen value and the buttons stay in view while the calendar scrolls, and the popup never covers its field or the SOS strip. The calendar is an ARIA grid (arrows, `Home`/`End`, `Page Up`/`Page Down`). An empty `End` opens on the start's date, one hour later.
 
 ### Dialog classes (`components/ui/dialog-classes.tsx`)
@@ -324,6 +325,7 @@ Rather than stamping every page with a permanent `400px` right column, Web v3 ma
 
 - **List or form success (`SuccessToast`, `components/workspace/success-toast.tsx`):** Portaled to `document.body` inside `role="region" aria-label="Notifications"` at `--z-toast` (`45`) with `role="status"`. Top-right soft green one-line banner with Dismiss button; stays at least `5s + 60ms/word` (`10s` minimum with an action) and pauses on hover or focus (WCAG 2.2.1). Suppresses and pauses while any `[data-modal-dialog="true"]` is open so toasts never float over modal backdrops. Toast `Undo` is intentionally omitted on audited state-machine mutations ([BR-AUD-001](../srs/shared-services.md)). The updated row or status pill must also reflect the change so the toast is never the only feedback.
 - **Record detail pages & exports:** Use inline status banners under the header on dispatch detail pages; keep queued export status inline inside export dialogs/surfaces without nested modals. Errors and warnings always stay inline.
+- **Open shift after a replacement (`OpenShiftNotices`):** an inline, announced warning above the page content that stays until dismissed; never a toast and never over the SOS strip.
 
 ### Surface primitives (`components/ui/surface.tsx`, `table.tsx`, `stat.tsx`)
 

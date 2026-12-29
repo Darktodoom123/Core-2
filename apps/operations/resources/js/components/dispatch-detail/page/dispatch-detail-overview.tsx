@@ -368,11 +368,13 @@ export function DispatchDetailOverview({
                 open={activateConfirmOpen}
                 job={job}
                 cautions={activation.warnings}
+                refusal={activationRequest.craneRefusal}
                 processing={activationRequest.processing}
                 onClose={() => setActivateConfirmOpen(false)}
-                onConfirm={() =>
+                onConfirm={(confirmations) =>
                     activationRequest.activate({
-                        onFinish: () => setActivateConfirmOpen(false),
+                        confirmations,
+                        onClose: () => setActivateConfirmOpen(false),
                     })
                 }
             />

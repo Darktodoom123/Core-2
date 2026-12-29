@@ -5,7 +5,9 @@ namespace App\Modules\Assignment\Actions;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
@@ -46,6 +48,7 @@ final class ClaimEquipmentHandover
     public function __construct(
         private readonly RecordAuditEvent $audit,
         private readonly UnitLinkReleaser $unitLinks,
+        private readonly CraneTypeConfirmations $craneTypes,
         private readonly ?DispatchResourceEligibility $eligibility = null,
     ) {}
 
@@ -507,6 +510,10 @@ final class ClaimEquipmentHandover
             ['active_operator_id' => $lockedActor->id],
             'Equipment hot-seat handover completed with zero telemetry drop.'
         );
+        // The phone cannot ask, so the managers see it on the dispatch page.
+        if (CraneTypeCheck::operatesCrane($assignmentType)) {
+            $this->craneTypes->recordUnconfirmedUnit($lockedActor, $job, $asset, 'handover');
+        }
 
         return [
             'status' => 'transferred',

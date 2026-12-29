@@ -1,6 +1,8 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
+import { craneErrors } from '@/lib/crane-type';
 import type { DispatchDetailPageProps } from '@/types/workspace';
+import type { CraneTypeConfirmation } from '@/types/workspace-planning';
 import { firstErrorMessage } from './dispatch-detail-helpers';
 
 /**
@@ -49,17 +51,30 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
     };
 
     const activate = (options?: {
-        onFinish?: () => void;
-        onSuccess?: () => void;
-        onError?: () => void;
+        confirmations?: CraneTypeConfirmation[];
+        /** Closes the dialog; not called while it has a crane check to show. */
+        onClose?: () => void;
     }) => {
-        form.transform(() => ({ version: job.version }));
+        const confirmations = options?.confirmations ?? [];
+        let asksForCrane = false;
+
+        form.transform(() => ({
+            version: job.version,
+            ...(confirmations.length > 0 && {
+                crane_type_confirmations: confirmations,
+            }),
+        }));
         form.post(`/operations/dispatch-jobs/${job.id}/activate`, {
             preserveScroll: true,
             onStart: () => setAttempted(true),
-            onSuccess: () => options?.onSuccess?.(),
-            onError: () => options?.onError?.(),
-            onFinish: () => options?.onFinish?.(),
+            onError: (refused) => {
+                asksForCrane = craneErrors(refused).length > 0;
+            },
+            onFinish: () => {
+                if (!asksForCrane) {
+                    options?.onClose?.();
+                }
+            },
         });
     };
 
@@ -77,5 +92,6 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
         error,
         stale,
         blockers,
+        craneRefusal: attempted ? craneErrors(errors) : [],
     };
 }

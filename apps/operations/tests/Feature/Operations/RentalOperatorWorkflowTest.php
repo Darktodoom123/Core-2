@@ -10,6 +10,7 @@ use App\Modules\Rental\Enums\RentalOperatorType;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalOperatorAssignment;
 use App\Modules\Rental\Models\RentalReservation;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -334,3 +335,21 @@ it('excludes self-linked, completed, cancelled, and rejected dispatch assignment
         ->assertOk()
         ->assertJsonPath('data.user_id', $operator->id);
 });
+
+it('never asks about the crane type on a rental and keeps the fact in the history', function (string $certificate, bool $isMismatch): void {
+    $manager = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
+    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
+    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
+    $operator->personnelCredentials()->update(['credential_type' => $certificate]);
+    $reservation = rentalOperatorReservation($manager, rentalOperatorAsset('tower_crane'));
+
+    $response = $this->actingAs($manager)->postJson("/operations/rental-reservations/{$reservation->id}/operators", [
+        'rental_reservation_item_id' => $reservation->items->sole()->id, 'user_id' => $operator->id, 'operator_type' => 'crane_operator',
+    ])->assertOk();
+
+    $after = AuditEvent::query()->where('action', 'rental_operator.assigned')->sole()->after;
+    expect($response->getContent())->not->toContain('crane_type')
+        ->and($after['crane_type_mismatch'] ?? null)->toBe($isMismatch
+            ? ['certificate_names' => [$certificate], 'certificate_types' => ['mobile_cranes'], 'unit_crane_type' => 'tower_cranes']
+            : null);
+})->with([['Mobile crane', true], ['Tower crane', false], ['TESDA NC II', false]]);

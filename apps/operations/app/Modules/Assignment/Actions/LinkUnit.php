@@ -5,6 +5,8 @@ namespace App\Modules\Assignment\Actions;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Actions\RecordAuditEvent;
@@ -39,7 +41,10 @@ final class LinkUnit
         AssetStatus::Unavailable,
     ];
 
-    public function __construct(private readonly RecordAuditEvent $audit) {}
+    public function __construct(
+        private readonly RecordAuditEvent $audit,
+        private readonly CraneTypeConfirmations $craneTypes,
+    ) {}
 
     /**
      * @return array{link: UnitLink, created: bool}
@@ -114,6 +119,9 @@ final class LinkUnit
                 ['operator_id' => $actor->id, 'dispatch_job_id' => $job->id],
                 'Operator confirmed on site and linked the unit.',
             );
+            if ($job->personnelAssignments()->open()->where('user_id', $actor->id)->whereIn('assignment_type', CraneTypeCheck::OPERATING_TYPES)->exists()) {
+                $this->craneTypes->recordUnconfirmedUnit($actor, $job, $lockedAsset, 'link_unit');
+            }
 
             return ['link' => $link, 'created' => true];
         });

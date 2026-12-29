@@ -2,8 +2,10 @@
 
 namespace App\Modules\Dispatch\ViewModels;
 
+use App\Modules\Assignment\Data\CraneTypeState;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Assignment\Support\CredentialSummary;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
@@ -80,6 +82,7 @@ final class DispatchWorkspaceViewModel
     public static function job(DispatchJob $job): array
     {
         $projectShift = $job->relationLoaded('projectShift') ? $job->projectShift : null;
+        $craneTypes = self::knowsUnitKinds($job) ? CraneTypeState::typesOf($job) : null;
 
         return [
             'id' => (int) $job->getKey(),
@@ -107,11 +110,12 @@ final class DispatchWorkspaceViewModel
             'cancellation_reason' => $job->cancellation_reason,
             'requirements' => $job->requirements ?? [],
             'resource_requirements' => $job->resource_requirements,
+            'crane_types' => $craneTypes,
             'version' => $job->version,
             'project_coverage_url' => $projectShift === null ? null : '/?view=assign&assign_tab=coverage&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString(),
             'updated_at' => $job->updated_at?->toIso8601String(),
             'personnel_assignments' => $job->personnelAssignments
-                ->map(static function (DispatchPersonnelAssignment $assignment) use ($job): array {
+                ->map(static function (DispatchPersonnelAssignment $assignment) use ($job, $craneTypes): array {
                     return [
                         'id' => (int) $assignment->getKey(),
                         'user_id' => (int) $assignment->user_id,
@@ -124,6 +128,9 @@ final class DispatchWorkspaceViewModel
                         'responded_at' => $assignment->responded_at?->toIso8601String(),
                         'response_reason' => $assignment->response_reason,
                         'credential' => self::dispatchAssignmentCredential($assignment, $job),
+                        'crane_certificate' => CraneTypeCheck::operatesCrane($assignment->assignment_type) && $assignment->user->relationLoaded('personnelCredentials')
+                            ? CraneTypeCheck::prop($assignment->user->personnelCredentials, $job->scheduled_start ?? now(), $craneTypes ?? [])
+                            : null,
                     ];
                 })->values()->all(),
             ...self::declinedAssignments($job),
@@ -136,6 +143,7 @@ final class DispatchWorkspaceViewModel
                     'type' => $assignment->assignment_type,
                     'kind' => $assignment->asset->kind,
                     'subtype' => $assignment->asset->subtype,
+                    'crane_type' => $craneTypes === null ? null : CraneTypeCheck::ofAsset($assignment->asset->kind, $assignment->asset->subtype),
                     'capacity' => $assignment->asset->rated_capacity !== null
                         ? trim(((float) $assignment->asset->rated_capacity).' '.$assignment->asset->capacity_unit)
                         : null,
@@ -286,6 +294,7 @@ final class DispatchWorkspaceViewModel
                     'assets' => self::approvalAssetChanges($requestedChanges, $assetByOperationalAssetId),
                     'ended_personnel' => self::approvalEndedPersonnelChanges($requestedChanges, $personnelById),
                     'ended_assets' => self::approvalEndedAssetChanges($requestedChanges, $assetById),
+                    'crane_type_confirmations' => self::approvalCraneTypeConfirmations($requestedChanges),
                 ],
                 'requested_version' => $requestedVersion,
                 'is_version_stale' => $subject instanceof DispatchJob
@@ -313,6 +322,33 @@ final class DispatchWorkspaceViewModel
         return $assignment->user->relationLoaded('personnelCredentials')
             ? CredentialSummary::required($assignment->user->personnelCredentials, $assignment->assignment_type, $job->scheduled_start ?? now())
             : null;
+    }
+
+    /**
+     * What the requester says they checked (BR-ASG-009); none on older requests.
+     *
+     * @param  array<string, mixed>  $requestedChanges
+     * @return list<array{user_id: int, name: string, crane_type: string, certificate_names: list<string>}>
+     */
+    private static function approvalCraneTypeConfirmations(array $requestedChanges): array
+    {
+        $confirmations = $requestedChanges['crane_type_confirmations'] ?? [];
+
+        return array_values(array_map(static fn (array $confirmation): array => [
+            'user_id' => (int) $confirmation['user_id'],
+            'name' => (string) ($confirmation['name'] ?? "User #{$confirmation['user_id']}"),
+            'crane_type' => (string) $confirmation['crane_type'],
+            'certificate_names' => array_values((array) ($confirmation['certificate_names'] ?? [])),
+        ], array_filter(
+            is_array($confirmations) ? $confirmations : [],
+            static fn (mixed $confirmation): bool => is_array($confirmation) && isset($confirmation['user_id'], $confirmation['crane_type']),
+        )));
+    }
+
+    /** The job lists load only a unit's code and name; they show no crane types. */
+    private static function knowsUnitKinds(DispatchJob $job): bool
+    {
+        return $job->assetAssignments->every(static fn (DispatchAssetAssignment $assignment): bool => $assignment->asset->hasAttribute('kind'));
     }
 
     /** @return array<string, mixed>|null */

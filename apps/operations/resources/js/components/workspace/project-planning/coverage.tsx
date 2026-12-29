@@ -1,5 +1,6 @@
 import { Search, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import { CraneTickList } from '@/components/personnel/crane-type-confirmation';
 import { Button, Input, Textarea } from '@/components/ui';
 import { useKeptDraft } from '@/hooks/use-kept-draft';
 import { cn } from '@/lib/utils';
@@ -8,6 +9,11 @@ import type {
     ProjectPlanViewModel,
     ProjectShiftViewModel,
 } from '@/types/workspace';
+import type {
+    CraneCertificateViewModel,
+    PersonnelCandidateWarningViewModel,
+} from '@/types/workspace-planning';
+import { CandidateCraneNotes, CoverageReview } from './coverage-parts';
 import {
     crewCount,
     Dialog,
@@ -20,6 +26,7 @@ import {
     usePlanningMutation,
 } from './shared';
 import type { Role } from './shared';
+import { useRosterCraneTicks } from './use-shift-crane-ticks';
 
 type Candidate = {
     id: number;
@@ -27,6 +34,8 @@ type Candidate = {
     eligible: boolean;
     reasons: string[];
     commitments: Array<{ start: string; end: string; reference: string }>;
+    crane_certificate?: CraneCertificateViewModel | null;
+    warnings?: PersonnelCandidateWarningViewModel[];
 };
 type CandidatePage = {
     data: Candidate[];
@@ -84,6 +93,7 @@ export function CoverageForm({
                 user_id: p.user_id,
                 assignment_type: p.assignment_type,
                 name: p.name,
+                crane_certificate: p.crane_certificate,
             })),
     );
     const [role, setRole] = useState<Role>(
@@ -103,6 +113,11 @@ export function CoverageForm({
     const [review, setReview] = useState(false);
     const [reason, setReason] = useKeptDraft('planning:roster-reason', '');
     const command = usePlanningMutation();
+    const craneTicks = useRosterCraneTicks({
+        shift,
+        roster,
+        refusal: command.craneRefusal,
+    });
     const [lockedVersions, setLockedVersions] = useKeptDraft<{
         plan: number;
         shift: number;
@@ -247,6 +262,10 @@ export function CoverageForm({
                                 ? 'Available for this shift'
                                 : candidate.reasons.join(' · ')}
                         </p>
+                        <CandidateCraneNotes
+                            warnings={candidate.warnings}
+                            certificate={candidate.crane_certificate}
+                        />
                     </div>
                     <Button
                         type="button"
@@ -265,6 +284,8 @@ export function CoverageForm({
                                     user_id: candidate.id,
                                     name: candidate.name,
                                     assignment_type: role,
+                                    crane_certificate:
+                                        candidate.crane_certificate,
                                 },
                             ]);
                             setReview(false);
@@ -677,7 +698,7 @@ export function CoverageForm({
 
                     if (!review) {
                         setReview(true);
-                    } else {
+                    } else if (craneTicks.confirm()) {
                         command.send(
                             `/operations/project-plans/${plan.id}/shifts/${shift.id}/roster`,
                             {
@@ -690,8 +711,20 @@ export function CoverageForm({
                                     }),
                                 ),
                                 reason,
+                                ...(craneTicks.confirmations.length > 0 && {
+                                    crane_type_confirmations:
+                                        craneTicks.confirmations,
+                                }),
                             },
                             onClose,
+                            (messages) => {
+                                if (
+                                    messages.version ||
+                                    messages.shift_version
+                                ) {
+                                    craneTicks.clear();
+                                }
+                            },
                         );
                     }
                 }}
@@ -710,30 +743,15 @@ export function CoverageForm({
                     />
                 </Field>
                 {review && (
-                    <section className="mt-4 rounded-lg border border-line bg-surface-subtle p-4 text-sm">
-                        <h3 className="font-semibold text-ink">
-                            Review crew coverage change
-                        </h3>
-                        <p className="mt-2">
-                            Add: {added.map((p) => p.name).join(', ') || 'None'}
-                        </p>
-                        <p>
-                            Remove:{' '}
-                            {removed.map((p) => p.name).join(', ') || 'None'}
-                        </p>
-                        <p className="mt-2">
-                            {complete
-                                ? 'All required roles are covered.'
-                                : 'Coverage remains incomplete. This shift cannot dispatch until all required roles are filled.'}
-                        </p>
-                        <p className="mt-2">
-                            {shift.locked
-                                ? '24-hour lock: this change applies as soon as you save it, and the reason is recorded.'
-                                : 'This crew will be confirmed against the current baseline. Current eligibility is checked again when saving.'}
-                        </p>
-                    </section>
+                    <CoverageReview
+                        added={added}
+                        removed={removed}
+                        complete={complete}
+                        locked={shift.locked}
+                    />
                 )}
                 <Errors errors={command.errors} />
+                <CraneTickList ticks={craneTicks} className="mt-4" />
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
                     <p className="text-xs text-ink-soft tabular-nums">
                         {roster.length} / {requiredPerShift} covered on{' '}

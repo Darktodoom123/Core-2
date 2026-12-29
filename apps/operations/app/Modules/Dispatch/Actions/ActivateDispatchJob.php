@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Actions;
 
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -25,9 +26,11 @@ final class ActivateDispatchJob
         private DispatchResourceEligibility $eligibility,
         private OperationalAssetAvailability $availability,
         private DispatchResourceRequirements $resourceRequirements,
+        private CraneTypeConfirmations $craneTypes,
     ) {}
 
-    public function handle(User $actor, DispatchJob $job, int $version, ?DispatchExecutionAttempt $attempt = null): DispatchJob
+    /** @param  list<array{user_id: int, crane_type: string}>  $craneTypeConfirmations */
+    public function handle(User $actor, DispatchJob $job, int $version, ?DispatchExecutionAttempt $attempt = null, array $craneTypeConfirmations = []): DispatchJob
     {
         $this->audit->handle(
             $actor,
@@ -38,7 +41,7 @@ final class ActivateDispatchJob
         );
         Gate::forUser($actor)->authorize('activate', $job);
 
-        return DB::transaction(function () use ($actor, $job, $version, $attempt): DispatchJob {
+        return DB::transaction(function () use ($actor, $job, $version, $attempt, $craneTypeConfirmations): DispatchJob {
             $lockedAttempt = null;
             if ($attempt !== null) {
                 // Lock in canonical global order before ProjectPlan and DispatchJob.
@@ -153,6 +156,8 @@ final class ActivateDispatchJob
                 }
             }
 
+            $confirmed = $this->craneTypes->assertActivation($job, $this->craneTypes->current($job), $craneTypeConfirmations);
+
             $before = $job->only(['status', 'version']);
             $job->transitionTo(DispatchStatus::Dispatched, ['activated_by' => $actor->id, 'version' => $job->version + 1]);
             if ($lockedAttempt !== null) {
@@ -163,6 +168,7 @@ final class ActivateDispatchJob
                 ]);
             }
             $this->audit->handle($actor, $job, 'dispatch.activated', $before, $job->only(['status', 'version']));
+            $this->craneTypes->recordConfirmed($actor, $job, $confirmed, 'activate');
 
             return $job->refresh();
         });

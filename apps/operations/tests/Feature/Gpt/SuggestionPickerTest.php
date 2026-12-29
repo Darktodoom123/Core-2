@@ -255,3 +255,25 @@ test('review of a dispatch that cannot take new assignments says so', function (
             ->where('suggestion_prefill', null)
             ->where('advice_notice', 'Resources cannot be added to this dispatch from a suggestion now. Review its current assignments instead.'));
 });
+
+test('a suggested person whose certificate names other cranes is shown with a warning and saved only with a tick', function (): void {
+    $this->operator->personnelCredentials()->where('kind', 'operator_certification')->update(['credential_type' => 'Tower crane operation']);
+    $suggestion = pickerSuggestion($this->job, $this->operator, $this->crane);
+    $payload = pickerPayload($this->job, $suggestion, $this->operator, $this->crane);
+    $url = "/operations/dispatch-jobs/{$this->job->id}";
+
+    $this->actingAs($this->manager)->get("{$url}?advice_id={$suggestion->id}")
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('suggestion_prefill.personnel.0.eligible', true)
+            ->where('suggestion_prefill.personnel.0.crane_certificate', ['status' => 'mismatch', 'types' => ['tower_cranes'], 'names' => ['Tower crane operation']])
+            ->where('suggestion_prefill.personnel.0.warnings.0.code', 'crane_type_mismatch')
+            ->where('suggestion_prefill.assets.0.crane_type', 'mobile_cranes'));
+
+    $this->post("{$url}/assignments", $payload)->assertSessionHasErrors("crane_type_confirmations.{$this->operator->id}.mobile_cranes");
+    expect($suggestion->fresh()->status->value)->toBe('pending_review')
+        ->and($this->job->personnelAssignments()->count())->toBe(0);
+
+    $this->post("{$url}/assignments", [...$payload, 'crane_type_confirmations' => [['user_id' => $this->operator->id, 'crane_type' => 'mobile_cranes']]])->assertSessionHasNoErrors();
+    expect($suggestion->fresh()->status->value)->toBe('accepted')
+        ->and(AuditEvent::query()->where('action', 'dispatch.crane_type_confirmed')->count())->toBe(1);
+});

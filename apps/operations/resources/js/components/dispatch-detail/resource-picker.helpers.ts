@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { humanize } from '@/lib/formatters';
 import type {
     AssetCandidateViewModel,
@@ -107,6 +108,8 @@ export type ResourcePickerProps = {
     onToggleAsset: (candidate: AssetCandidateViewModel) => void;
     onClose: () => void;
     onConfirm: () => void;
+    /** Ticks the replacement needs, read just above its button. */
+    checks?: ReactNode;
     reason?: string;
     onReasonChange?: (reason: string) => void;
     submitting?: boolean;

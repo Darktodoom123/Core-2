@@ -609,3 +609,24 @@ it('enforces multi-asset selection, lockout, job state, credential, HoS cap, and
         ])
         ->assertUnprocessable();
 });
+
+it('hands a crane to someone whose certificate names another one with the same answer, and tells the office', function (string $certificate, int $events): void {
+    $fixture = durableHandoverFixture();
+    $fixture['relief']->personnelCredentials()->update(['credential_type' => $certificate]);
+    $pin = (string) $this->withToken($fixture['outgoing']->createToken('out')->plainTextToken)
+        ->postJson("/api/v1/dispatch-jobs/{$fixture['job']->id}/handover/initiate")->assertOk()->json('data.pin');
+    app('auth')->forgetGuards();
+
+    $claim = $this->withToken($fixture['relief']->createToken('in')->plainTextToken)
+        ->postJson('/api/v1/equipment-handovers/claim', ['asset_code' => 'DUR-CRN-01', 'pin' => $pin])->assertOk();
+
+    expect($claim->json('data'))->toBe([
+        'dispatch_job_id' => $fixture['job']->id, 'asset_code' => 'DUR-CRN-01', 'status' => 'transferred',
+        'previous_operator_id' => $fixture['outgoing']->id, 'active_operator_id' => $fixture['relief']->id, 'active_operator_name' => 'Relief Operator',
+    ]);
+    $audit = AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->get();
+    expect($audit)->toHaveCount($events);
+    if ($events === 1) {
+        expect($audit[0]->after)->toMatchArray(['user_id' => $fixture['relief']->id, 'path' => 'handover', 'job_crane_types' => ['mobile_cranes'], 'asset_codes' => ['DUR-CRN-01']]);
+    }
+})->with([['Tower crane', 1], ['Mobile crane', 0], ['TESDA', 0]]);

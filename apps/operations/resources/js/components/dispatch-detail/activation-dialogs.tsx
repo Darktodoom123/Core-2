@@ -1,22 +1,31 @@
 import { Link } from '@inertiajs/react';
 import { Check, TriangleAlert, Truck } from 'lucide-react';
 import { Fragment, useEffect, useRef } from 'react';
+import { CraneTickList } from '@/components/personnel/crane-type-confirmation';
 import { Button, Modal } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
+import type { CraneError } from '@/lib/crane-type';
 import { formatWorkWindow, humanize } from '@/lib/formatters';
 import type {
     DispatchCrewCaution,
     DispatchDetailPageProps,
 } from '@/types/workspace';
+import type { CraneTypeConfirmation } from '@/types/workspace-planning';
 import { CrewCautions, dangerCautions } from './crew-caution';
+import {
+    isCraneCaution,
+    useActivationCraneTicks,
+} from './use-activation-crane-ticks';
 
 type Job = DispatchDetailPageProps['job'];
+const NO_REFUSAL: CraneError[] = [];
 
 /** v3 F34: confirm before the job goes to the field; the server rechecks. */
 export function ActivateConfirmDialog({
     open,
     job,
     cautions = [],
+    refusal = NO_REFUSAL,
     processing,
     onClose,
     onConfirm,
@@ -25,10 +34,18 @@ export function ActivateConfirmDialog({
     job: Job;
     /** What to know about the saved crew first; none of it blocks. */
     cautions?: DispatchCrewCaution[];
+    /** Crane checks the server asked for when it refused. */
+    refusal?: CraneError[];
     processing: boolean;
     onClose: () => void;
-    onConfirm: () => void;
+    onConfirm: (confirmations: CraneTypeConfirmation[]) => void;
 }) {
+    const { ticks, choosePerson } = useActivationCraneTicks({
+        open,
+        job,
+        cautions,
+        refusal,
+    });
     const confirmLabel =
         dangerCautions(cautions).length > 0 ? 'Activate anyway' : 'Activate';
     const facts = [
@@ -75,7 +92,11 @@ export function ActivateConfirmDialog({
                         variant="primary"
                         size="lg"
                         disabled={processing}
-                        onClick={onConfirm}
+                        onClick={() => {
+                            if (ticks.confirm()) {
+                                onConfirm(ticks.confirmations);
+                            }
+                        }}
                     >
                         <Check className="h-4 w-4" aria-hidden="true" />
                         {processing ? 'Activating…' : confirmLabel}
@@ -83,7 +104,12 @@ export function ActivateConfirmDialog({
                 </>
             }
         >
-            <CrewCautions cautions={cautions} className="mb-4" />
+            <CrewCautions
+                cautions={cautions.filter(
+                    (caution) => !isCraneCaution(caution),
+                )}
+                className="mb-4"
+            />
             <p className="text-sm text-ink">
                 This goes to the crew&apos;s field app, where they can accept
                 it. Every check runs again first.
@@ -98,6 +124,12 @@ export function ActivateConfirmDialog({
                     </Fragment>
                 ))}
             </dl>
+            {/* Last, so it sits beside Activate. */}
+            <CraneTickList
+                ticks={ticks}
+                onPersonChange={choosePerson}
+                className="mt-4"
+            />
         </Modal>
     );
 }

@@ -140,7 +140,7 @@ it('counts handledToday by the Manila day, not the UTC day', function (): void {
 
 it('leaves sign-in and session events out of handledToday', function (): void {
     $manager = createUserWithRole(RoleName::OperationsManager, 'Mia Manager');
-    $todayStart = now()->startOfDay();
+    $todayStart = now('Asia/Manila')->startOfDay()->utc();
 
     recordAuditRow($manager, 'user.login', $todayStart->copy()->addMinutes(5), subjectId: (string) $manager->id);
     recordAuditRow($manager, 'user.logout', $todayStart->copy()->addMinutes(6), subjectId: (string) $manager->id);

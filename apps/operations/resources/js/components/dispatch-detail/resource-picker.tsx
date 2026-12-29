@@ -63,6 +63,7 @@ export function ResourcePicker({
     submitting = false,
     error = null,
     onRetry,
+    checks,
 }: ResourcePickerProps) {
     const replacementTab: ResourceTab =
         target?.kind === 'asset' ? 'assets' : 'personnel';
@@ -264,34 +265,41 @@ export function ResourcePicker({
             contentClassName="!flex min-h-0 flex-1 flex-col !overflow-hidden !p-0"
             closeOnBackdrop={!submitting}
             footer={
-                <div className="mobile-safe-bottom flex w-full items-center justify-between gap-3 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto]">
-                    <Button
-                        type="button"
-                        variant="quiet"
-                        onClick={handleClose}
-                        disabled={submitting}
-                        className="order-1 max-sm:order-2 max-sm:justify-self-start"
-                    >
-                        Cancel
-                    </Button>
-                    <p
-                        className="order-2 min-w-0 flex-1 text-center text-xs leading-5 font-medium text-ink-soft max-sm:order-1 max-sm:col-span-2"
-                        aria-live="polite"
-                    >
-                        {replacementCandidate
-                            ? `Replacement selected: ${candidateLabel(replacementCandidate)}`
-                            : 'Choose one eligible replacement to continue.'}
-                    </p>
-                    <Button
-                        type="button"
-                        variant="primary"
-                        onClick={onConfirm}
-                        disabled={!canConfirm}
-                        aria-busy={submitting}
-                        className="order-3 max-sm:order-2 max-sm:justify-self-end"
-                    >
-                        {submitting ? 'Saving…' : actionLabel}
-                    </Button>
+                <div className="w-full min-w-0">
+                    {checks && (
+                        <div className="mb-3 max-h-[30dvh] overflow-y-auto overscroll-contain">
+                            {checks}
+                        </div>
+                    )}
+                    <div className="mobile-safe-bottom flex w-full items-center justify-between gap-3 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <Button
+                            type="button"
+                            variant="quiet"
+                            onClick={handleClose}
+                            disabled={submitting}
+                            className="order-1 max-sm:order-2 max-sm:justify-self-start"
+                        >
+                            Cancel
+                        </Button>
+                        <p
+                            className="order-2 min-w-0 flex-1 text-center text-xs leading-5 font-medium text-ink-soft max-sm:order-1 max-sm:col-span-2"
+                            aria-live="polite"
+                        >
+                            {replacementCandidate
+                                ? `Replacement selected: ${candidateLabel(replacementCandidate)}`
+                                : 'Choose one eligible replacement to continue.'}
+                        </p>
+                        <Button
+                            type="button"
+                            variant="primary"
+                            onClick={onConfirm}
+                            disabled={!canConfirm}
+                            aria-busy={submitting}
+                            className="order-3 max-sm:order-2 max-sm:justify-self-end"
+                        >
+                            {submitting ? 'Saving…' : actionLabel}
+                        </Button>
+                    </div>
                 </div>
             }
         >
