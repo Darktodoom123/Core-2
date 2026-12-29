@@ -10,6 +10,7 @@ import type {
     DispatchJobViewModel,
     DispatchPriorityValue,
     DispatchResourceUserViewModel,
+    OperatorRosterViewModel,
     DispatchStatusValue,
     GptRecommendationViewModel,
     JobReportViewModel,
@@ -354,6 +355,8 @@ export interface WorkspacePageProps {
     approvals?: ApprovalViewModel[];
     users?: WorkspaceUserViewModel[];
     dispatchResourceUsers?: DispatchResourceUserViewModel[];
+    /** Assign's Operator roster; null without permission to see it. */
+    operators?: OperatorRosterViewModel | null;
     auditEvents?: AuditEventViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistory_pagination?: PaginationMeta;

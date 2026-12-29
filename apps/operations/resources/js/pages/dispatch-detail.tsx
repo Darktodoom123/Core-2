@@ -9,6 +9,7 @@ import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell'
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
 import type { DispatchDetailPageProps } from '@/types/workspace';
+import type { PersonnelPrefillViewModel } from '@/types/workspace-planning';
 import { DispatchAssignView } from '../components/dispatch-detail/page/dispatch-assign-view';
 import { DispatchDetailDialogs } from '../components/dispatch-detail/page/dispatch-detail-dialogs';
 import {
@@ -24,7 +25,11 @@ import {
 } from '../components/dispatch-detail/page/dispatch-detail-page-parts';
 import { useDispatchDetailPage } from '../components/dispatch-detail/page/use-dispatch-detail-page';
 
-export default function DispatchDetail(props: DispatchDetailPageProps) {
+export default function DispatchDetail(
+    props: DispatchDetailPageProps & {
+        personnel_prefill?: PersonnelPrefillViewModel | null;
+    },
+) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
 
@@ -35,6 +40,8 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
         project_context,
         advice_prefill,
         advice_notice,
+        arrival,
+        savedCount,
         pending_approval,
         navigation,
         badges,
@@ -261,6 +268,15 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                             className="rounded-lg border border-info/40 bg-info-soft p-3 text-sm text-info-strong"
                         >
                             {advice_notice}
+                        </p>
+                    )}
+
+                    {arrival?.notice && savedCount === 0 && (
+                        <p
+                            role="status"
+                            className="rounded-lg border border-info/40 bg-info-soft p-3 text-sm text-info-strong"
+                        >
+                            {arrival.notice}
                         </p>
                     )}
 

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { PersonnelCandidate } from '@/components/dispatch-detail/personnel-candidates';
+import { PersonnelCandidateRow as PersonnelCandidate } from '@/components/dispatch-detail/personnel-candidate-row';
 import { ReassignmentModal } from '@/components/dispatch-detail/reassignment-modal';
 import { ResourcePicker } from '@/components/dispatch-detail/resource-picker';
 import { isCandidateEvaluationVisit } from '@/components/dispatch-detail/use-dispatch-assignment';
@@ -426,17 +426,19 @@ describe('resource picker', () => {
                 ],
             },
             [],
-            'Jordan Cruz: This 3 h job would take them to 12.6 h.',
+            'This 3 h job would take them to 12.6 h.',
+            'This 3 h job would take them to 12.6 h.',
         ],
         [
             'has an open SOS',
             {},
             [{ worker: { id: 7 } }],
+            'SOS',
             'Jordan Cruz has an active SOS',
         ],
     ])(
-        'names the caution in Details when the person %s',
-        (_, extra, incidents, line) => {
+        'keeps the caution on the row and beside the choice when the person %s',
+        (_, extra, incidents, onRow, onReview) => {
             render(
                 <ActiveSosContext.Provider value={incidents as any}>
                     <ReassignmentModal
@@ -456,12 +458,15 @@ describe('resource picker', () => {
                 </ActiveSosContext.Provider>,
             );
 
-            const details = screen
-                .getByLabelText(/Select Jordan Cruz as Driver/)
-                .closest('li')!
-                .querySelector('details')!;
+            const radio = screen.getByLabelText(/Select Jordan Cruz as Driver/);
+            const row = radio.closest('li')!;
+            expect(row).toHaveTextContent(onRow);
+            fireEvent.click(radio);
 
-            expect(details).toHaveTextContent(line);
+            expect(screen.getByRole('complementary')).toHaveTextContent(
+                onReview,
+            );
+            expect(row).toHaveTextContent(onRow);
         },
     );
 });

@@ -168,6 +168,10 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   those units read "SOS active on this job"; every other mark reads
   "SOS active". The strip gives the position the phone reported;
   with none it gives the job's site, labelled "Job site".
+  Every signed-in web screen keeps itself current while nobody touches it: it
+  asks for open incidents every 15 seconds, and at once on an `operations.sos`
+  broadcast. On pages outside the workspace (a job, Account) this asks for the
+  strip only (`useSosWatch`), so unsaved work stays as it is.
 - **FR-SOS-003** · Implemented — A user with `sos.configure` (System
   Administrator) manages the company emergency contacts used for escalation on
   the **Users & access → SOS contacts** tab: name, role, phone in E.164 format

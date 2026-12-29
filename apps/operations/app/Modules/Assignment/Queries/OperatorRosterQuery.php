@@ -40,7 +40,7 @@ final class OperatorRosterQuery
     /**
      * @return array{
      *     data: list<array<string, mixed>>,
-     *     meta: array{current_page: int, last_page: int, per_page: int, total: int, from: int|null, to: int|null, date: string, is_today: bool},
+     *     meta: array{current_page: int, last_page: int, per_page: int, total: int, from: int|null, to: int|null, date: string, is_today: bool, search: string|null, state: string|null, roster_total: int},
      *     counts: array{all: int, ready: int, check: int, unavailable: int, blocked: int}
      * }
      */
@@ -86,6 +86,13 @@ final class OperatorRosterQuery
                 'to' => $shown->isEmpty() ? null : ($page - 1) * self::PER_PAGE + $shown->count(),
                 'date' => $filters->day->toDateString(),
                 'is_today' => $filters->isToday(),
+                // What this list answers, so the screen can drop a late answer for older filters.
+                'search' => $filters->search,
+                'state' => $filters->state,
+                // Everyone, whatever is searched, so "3 of 22" can be said.
+                'roster_total' => $filters->search === null
+                    ? count($ids)
+                    : User::query()->role(RoleName::CraneOperator->value)->count(),
             ],
             'counts' => $this->counts($readiness),
         ];

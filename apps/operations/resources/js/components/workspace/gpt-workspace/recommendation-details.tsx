@@ -1,10 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
 import { AlertCircle, Clock } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { Auth } from '@/types/auth';
 import type { GptRecommendationViewModel } from '@/types/workspace';
+import type { WithCandidateCredential } from '@/types/workspace-planning';
 import { isProposalContentHidden } from './gpt-recommendation-helpers';
 
 export function RecommendationDetails({
@@ -49,8 +51,20 @@ export function RecommendationDetails({
                     >
                         <p className="font-medium text-ink">
                             {option.candidate_name ??
-                                `Resource #${option.candidate_id}`}
+                                option.candidate_code ??
+                                (option.resource_kind === 'personnel'
+                                    ? 'Crew member (name not recorded)'
+                                    : 'Equipment (name not recorded)')}
                         </p>
+                        {(option as WithCandidateCredential)
+                            .candidate_credential && (
+                            <CredentialLine
+                                credential={
+                                    (option as WithCandidateCredential)
+                                        .candidate_credential!
+                                }
+                            />
+                        )}
                         <p>{option.explanation}</p>
                         {rec.status === 'pending_review' &&
                             !rec.is_expired &&
@@ -143,7 +157,7 @@ export function RecommendationDetails({
             {/* Collapsible Telemetry & Cost Section (Admin / Developer Audit Only) */}
             {isAdmin && (
                 <details className="group border-t border-line/60 pt-2">
-                    <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-ink-soft hover:text-ink">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-ink-soft hover:text-ink">
                         <span className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-ink">
                                 Admin telemetry:
@@ -158,11 +172,11 @@ export function RecommendationDetails({
                                 </span>
                             )}
                         </span>
-                        <span className="text-[10px] text-ink-soft transition-transform group-open:rotate-180">
+                        <span className="text-xs text-ink-soft transition-transform group-open:rotate-180">
                             ▼
                         </span>
                     </summary>
-                    <div className="mt-2.5 grid gap-2 border-t border-line/40 pt-2 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="mt-2.5 grid gap-2 border-t border-line/40 pt-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
                         <div>
                             <span className="font-semibold text-ink">
                                 Freshness:
@@ -208,7 +222,7 @@ export function RecommendationDetails({
                                     ? `$${rec.cost_usd.toFixed(4)}`
                                     : 'N/A'}
                             </span>{' '}
-                            <span className="text-[10px] text-ink-soft">
+                            <span className="text-xs text-ink-soft">
                                 ($0.05 ceiling per proposal)
                             </span>
                         </div>

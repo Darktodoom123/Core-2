@@ -28,3 +28,10 @@ export function focusCardHeading(cardId: string): void {
         heading.scrollIntoView?.({ block: 'nearest' });
     }
 }
+
+export const EQUIPMENT_SEARCH_ID = 'equipment-candidates-search';
+
+/** Past the rest of the people, to where equipment is searched. */
+export function focusEquipmentSearch(): void {
+    document.getElementById(EQUIPMENT_SEARCH_ID)?.focus();
+}

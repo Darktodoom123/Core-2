@@ -1,4 +1,5 @@
 import type { AssetStatusValue } from './workspace-assets';
+import type { CredentialLineViewModel } from './workspace-credential-line';
 import type { DispatchResourceHosSummaryViewModel } from './workspace-dispatch';
 import type { StatusViewModel } from './workspace-shell';
 
@@ -185,4 +186,20 @@ export interface CandidatePageViewModel<T> {
     job_version: number;
     schedule_fingerprint: string;
     error: string | null;
+}
+
+/** Who "Assign to a job" sends to the picker, or why nobody is ticked. */
+export interface PersonnelPrefillViewModel {
+    person: PersonnelCandidateViewModel | null;
+    notice: string | null;
+}
+
+/** The certificate the server adds to each suggested crew member. */
+export interface WithCredential {
+    credential?: CredentialLineViewModel | null;
+}
+
+/** The certificate the server adds to each option for a blocked resource. */
+export interface WithCandidateCredential {
+    candidate_credential?: CredentialLineViewModel | null;
 }

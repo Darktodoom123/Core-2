@@ -23,7 +23,6 @@ use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 final class DispatchResourceEligibility
@@ -362,7 +361,10 @@ final class DispatchResourceEligibility
 
         return match ($credential['status']) {
             'missing' => "No {$name} recorded",
-            'expired' => ucfirst($name).' expired '.Carbon::parse((string) $credential['expires_at'])->format('j M Y'),
+            // Judged for a later day, it may only be ending, not yet expired.
+            'expired' => ucfirst($name)
+                .($credential['expires_at'] < now('Asia/Manila')->toDateString() ? ' expired ' : ' ends ')
+                .CredentialSummary::date((string) $credential['expires_at']),
             'not_yet_valid' => ucfirst($name).' is not valid yet',
             default => ucfirst($name).' is not active',
         };

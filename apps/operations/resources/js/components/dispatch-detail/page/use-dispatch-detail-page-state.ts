@@ -8,6 +8,7 @@ import type {
     GptRecommendationViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { usePersonnelArrival } from '../use-personnel-arrival';
 import {
     ASSIGN_HASHES,
     candidateData,
@@ -27,6 +28,7 @@ export function useDispatchDetailPageState({
     execution,
     advice_prefill,
     suggestion_prefill,
+    personnel_prefill,
 }: DispatchDetailPageInputs) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
@@ -72,6 +74,7 @@ export function useDispatchDetailPageState({
         candidatePageError(personnelCandidatePage) ??
         candidatePageError(assetCandidatePage);
 
+    const arrival = usePersonnelArrival(personnel_prefill, candidatesReady);
     const {
         form,
         hasPendingSelections,
@@ -112,6 +115,7 @@ export function useDispatchDetailPageState({
                 ({ operational_asset_id }) => operational_asset_id,
             ),
         },
+        arrival?.person,
     );
     const [leaveTarget, setLeaveTarget] = useState<
         'origin' | 'overview' | null
@@ -130,6 +134,7 @@ export function useDispatchDetailPageState({
             isDraftRestored ||
             Boolean(advice_prefill) ||
             Boolean(suggestion_prefill) ||
+            Boolean(arrival?.person) ||
             ASSIGN_HASHES.includes(extractHash(pageUrl)),
     );
     const [prevJobId, setPrevJobId] = useState(job.id);
@@ -234,6 +239,7 @@ export function useDispatchDetailPageState({
     const anotherEndId = useId();
 
     return {
+        arrival,
         flash,
         errors,
         auth,

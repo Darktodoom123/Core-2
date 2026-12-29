@@ -70,15 +70,21 @@ describe('notificationTarget', () => {
         ).toEqual({ section: 'fuel' });
     });
 
-    it('opens Assign hours history for an HoS cap alert', () => {
+    it('opens that operator in the Reports hours log for an HoS cap alert', () => {
         expect(
             notificationTarget(
                 notification('safety.hos_cap_reached', { operator_id: 5 }),
             ),
-        ).toEqual({ section: 'assign', params: { assign_tab: 'hours' } });
+        ).toEqual({
+            section: 'reports',
+            params: { report: 'hours', operator_id: '5' },
+        });
+        expect(
+            notificationTarget(notification('safety.hos_cap_reached')),
+        ).toEqual({ section: 'reports', params: { report: 'hours' } });
     });
 
-    it('avoids hidden assign section for HoS cap alerts when user lacks assign navigation', () => {
+    it('avoids hidden sections for HoS cap alerts when user lacks reports navigation', () => {
         expect(
             notificationTarget(
                 notification('safety.hos_cap_reached', { operator_id: 5 }),

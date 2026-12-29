@@ -41,7 +41,7 @@ final class OperationsWorkspaceController extends Controller
         'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'assets_pagination', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday', 'crewStanding'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'dispatch_desk_counts', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
-        'assign' => ['operators', 'jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
+        'assign' => ['operators', 'jobs', 'assets', 'assets_total', 'projectPlanning'],
         'assets' => ['assets', 'assets_total', 'assets_pagination', 'selectedAsset', 'locations'],
         'tracking' => ['assets', 'assets_total', 'assets_pagination', 'selectedAsset', 'locations'],
         'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'fuel_config', 'assets', 'assets_total', 'reportExports'],
@@ -107,9 +107,12 @@ final class OperationsWorkspaceController extends Controller
             'selected_id' => $request->integer('fuel_request') ?: null,
         ];
 
+        // On the hours report `search` is an operator's name, not a job report search.
+        $isHoursReport = $request->query('report') === 'hours';
+
         /** @var array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $reportFilters */
         $reportFilters = [
-            'search' => $request->query('report_search') ?? ($initialSection === 'reports' ? ($request->query('search') ?? $request->query('q')) : null),
+            'search' => $request->query('report_search') ?? ($initialSection === 'reports' && ! $isHoursReport ? ($request->query('search') ?? $request->query('q')) : null),
             'job_id' => $request->integer('job_id') ?: ($request->integer('dispatch_id') ?: null),
             'meter_flagged' => $request->boolean('report_meter_flagged') || $request->boolean('meter_flagged'),
             'page' => $request->integer('report_page') ?: ($initialSection === 'reports' ? $request->integer('page', 1) : 1),
@@ -361,9 +364,6 @@ final class OperationsWorkspaceController extends Controller
 
                 if ($wants('jobs')) {
                     $data['jobs'] = OperationsWorkspaceViewModel::jobs($this->recordData->fetchJobs($user, $canViewAllAssignments));
-                }
-                if ($wants('dispatchResourceUsers')) {
-                    $data['dispatchResourceUsers'] = OperationsWorkspaceViewModel::dispatchResourceUsers($this->recordData->fetchDispatchResourceUsers($user));
                 }
 
                 return $data;

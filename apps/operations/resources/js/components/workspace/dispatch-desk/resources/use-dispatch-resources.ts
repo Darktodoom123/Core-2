@@ -5,8 +5,6 @@ import {
     capitalize,
     hasResourceOverlap,
     isOnJobNow,
-    NOT_ASSIGNABLE_GROUPS,
-    operatorGroupOf,
     resourceCommitments,
 } from './dispatch-resources-helpers';
 import type {
@@ -24,13 +22,13 @@ export function useDispatchResources({
     refreshing,
     selectedJob,
     onSelectJob,
-    controlledKind,
     fullPage = false,
 }: DispatchResourcesProps) {
     const [internalKind, setInternalKind] = useState<'people' | 'assets'>(
         'people',
     );
-    const kind = controlledKind ?? internalKind;
+    // The full page is equipment; operators have their own roster on Assign.
+    const kind = fullPage ? 'assets' : internalKind;
     const [query, setQuery] = useState(initialQuery);
     const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
 
@@ -39,12 +37,8 @@ export function useDispatchResources({
         setQuery(initialQuery);
     }
 
-    const [quickFilter, setQuickFilter] = useState<
-        'all' | 'attention' | 'free'
-    >('all');
     const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
     const [inspectorDismissed, setInspectorDismissed] = useState(false);
-    const [openFullOperator, setOpenFullOperator] = useState(false);
     const jobDate = selectedJob?.scheduled_start
         ? localDateKey(new Date(selectedJob.scheduled_start))
         : null;
@@ -118,7 +112,6 @@ export function useDispatchResources({
                     onJobNow && isFreeByRecord ? 'On a job now' : row.status,
                 commitments,
                 hasOverlap,
-                onJobNow,
             };
         });
 
@@ -126,62 +119,26 @@ export function useDispatchResources({
             return mapped;
         }
 
-        const rank = { blocked: 0, ready: 1, check: 2, leave: 3 };
+        const needsAttention = (row: ResourceRow) =>
+            row.hasOverlap || row.warning;
 
         return [...mapped].sort(
             (left, right) =>
-                rank[operatorGroupOf(left)] - rank[operatorGroupOf(right)],
+                Number(needsAttention(right)) - Number(needsAttention(left)),
         );
     }, [assets, users, jobs, kind, date, fullPage]);
-
-    const attentionCount = useMemo(
-        () =>
-            allRows.filter((row) =>
-                NOT_ASSIGNABLE_GROUPS.includes(operatorGroupOf(row)),
-            ).length,
-        [allRows],
-    );
-    const freeAllDayCount = useMemo(
-        () =>
-            allRows.filter(
-                (row) =>
-                    operatorGroupOf(row) === 'ready' &&
-                    row.commitments.length === 0,
-            ).length,
-        [allRows],
-    );
 
     const rows = useMemo<ResourceRow[]>(() => {
         const term = query.trim().toLowerCase();
 
-        return allRows.filter((row) => {
-            if (
-                fullPage &&
-                kind === 'people' &&
-                quickFilter === 'attention' &&
-                !NOT_ASSIGNABLE_GROUPS.includes(operatorGroupOf(row))
-            ) {
-                return false;
-            }
-
-            if (
-                fullPage &&
-                kind === 'people' &&
-                quickFilter === 'free' &&
-                (operatorGroupOf(row) !== 'ready' || row.commitments.length > 0)
-            ) {
-                return false;
-            }
-
-            if (!term) {
-                return true;
-            }
-
-            return `${row.name} #EMP-${row.id} ${row.detail} ${row.status}`
-                .toLowerCase()
-                .includes(term);
-        });
-    }, [allRows, fullPage, kind, query, quickFilter]);
+        return allRows.filter(
+            (row) =>
+                !term ||
+                `${row.name} ${row.detail} ${row.status}`
+                    .toLowerCase()
+                    .includes(term),
+        );
+    }, [allRows, query]);
 
     const selectedRow = useMemo(() => {
         if (!fullPage || rows.length === 0 || inspectorDismissed) {
@@ -195,16 +152,6 @@ export function useDispatchResources({
         return matched ?? rows[0];
     }, [fullPage, rows, kind, selectedRowKey, inspectorDismissed]);
 
-    const firstOpenDraft = useMemo(
-        () =>
-            jobs.find((job) =>
-                ['draft', 'scheduled', 'pending_approval'].includes(
-                    job.status.value,
-                ),
-            ) ?? null,
-        [jobs],
-    );
-
     return {
         users,
         assets,
@@ -215,7 +162,6 @@ export function useDispatchResources({
         refreshing,
         selectedJob,
         onSelectJob,
-        controlledKind,
         fullPage,
         internalKind,
         setInternalKind,
@@ -224,14 +170,10 @@ export function useDispatchResources({
         setQuery,
         prevInitialQuery,
         setPrevInitialQuery,
-        quickFilter,
-        setQuickFilter,
         selectedRowKey,
         setSelectedRowKey,
         inspectorDismissed,
         setInspectorDismissed,
-        openFullOperator,
-        setOpenFullOperator,
         jobDate,
         defaultDate,
         dateContext,
@@ -239,11 +181,8 @@ export function useDispatchResources({
         setDateSelection,
         date,
         allRows,
-        attentionCount,
-        freeAllDayCount,
         rows,
         selectedRow,
-        firstOpenDraft,
     };
 }
 

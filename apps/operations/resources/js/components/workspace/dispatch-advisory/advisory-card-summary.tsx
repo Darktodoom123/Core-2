@@ -52,7 +52,7 @@ export function AdvisoryCardSummary({
                         </p>
                     </div>
                     {rec && (rec.generated_at || rec.expires_at) && (
-                        <p className="mt-2 text-[11px] text-ink-soft tabular-nums">
+                        <p className="mt-2 text-xs text-ink-soft tabular-nums">
                             {rec.generated_at
                                 ? `Generated ${formatDateTime(rec.generated_at)}`
                                 : 'Generation time unavailable'}

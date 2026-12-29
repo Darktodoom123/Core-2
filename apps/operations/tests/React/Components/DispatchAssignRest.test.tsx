@@ -643,7 +643,9 @@ describe('replacing shows the same state as the assign list', () => {
         });
 
         expect(screen.getByText('Would pass 10 h today')).toBeInTheDocument();
-        expect(screen.getByText(message)).toHaveClass('text-danger-strong');
+        expect(screen.getByText(message).parentElement).toHaveClass(
+            'text-danger-strong',
+        );
         expect(screen.queryByText(/Can assign/)).toBeNull();
     });
 

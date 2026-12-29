@@ -11,10 +11,8 @@ import type {
     NextAction,
     ReadinessCheck,
 } from '@/components/dispatch-detail/next-action';
-import {
-    PersonnelCandidate,
-    PersonnelCandidates,
-} from '@/components/dispatch-detail/personnel-candidates';
+import { PersonnelCandidateRow as PersonnelCandidate } from '@/components/dispatch-detail/personnel-candidate-row';
+import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-candidates';
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
 import type {
     AssetCandidateViewModel,
@@ -24,6 +22,7 @@ import type {
 
 vi.mock('@inertiajs/react', () => ({
     router: { post: vi.fn(), reload: vi.fn() },
+    usePage: () => ({ props: {} }),
     Link: ({ children, href, ...props }: React.ComponentProps<'a'>) => (
         <a href={href} {...props}>
             {children}
@@ -655,7 +654,7 @@ describe('candidate type filtering', () => {
                         kind: 'operator_certification',
                         label: 'Operator certification',
                         status: 'valid',
-                        expires_at: '2026-12-02',
+                        expires_at: '2099-12-02',
                         expires_soon: true,
                     },
                     hos_summary: {
@@ -679,7 +678,7 @@ describe('candidate type filtering', () => {
                             code: 'credential_expiring_soon',
                             severity: 'warning',
                             message:
-                                'Operator certification expires 2026-12-02 (within 30 days).',
+                                'Operator certification expires 2099-12-02 (within 30 days).',
                         },
                     ],
                 })}
@@ -693,7 +692,7 @@ describe('candidate type filtering', () => {
         expect(row).toHaveTextContent('Over 10 h today');
         expect(row).not.toHaveTextContent('Can assign');
         expect(row?.textContent?.match(/12\.2/g)).toHaveLength(1);
-        expect(row).toHaveTextContent(/Expiring soon/);
+        expect(row).toHaveTextContent(/expires soon, /);
         expect(
             screen.getByText(
                 '12.2 of 10 h today: the phone will not let them start work.',

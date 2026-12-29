@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { X } from 'lucide-react';
 import React, { useState } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button, DestructiveDialog, Panel } from '@/components/ui';
 import { formatWhen, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -10,7 +11,7 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-import { ResourceIcon, savedCredentialText } from './dispatch-detail-helpers';
+import { ResourceIcon, toCredentialLine } from './dispatch-detail-helpers';
 import { ReassignmentModal } from './reassignment-modal';
 
 export function CurrentAssignments({
@@ -208,6 +209,9 @@ export function CurrentAssignments({
                       id: assignment.id,
                       title: assignment.name,
                       meta: `${humanize(assignment.type)} · ${assignment.response_status.label}`,
+                      credential:
+                          assignment.credential &&
+                          toCredentialLine(assignment.credential),
                       target: {
                           kind: 'personnel' as const,
                           id: assignment.id,
@@ -219,6 +223,7 @@ export function CurrentAssignments({
                       id: assignment.id,
                       title: assignment.code,
                       meta: assignment.name || humanize(assignment.type),
+                      credential: null,
                       target: {
                           kind: 'asset' as const,
                           id: assignment.id,
@@ -251,6 +256,11 @@ export function CurrentAssignments({
                                     <span className="block text-xs break-words text-ink-soft">
                                         {row.meta}
                                     </span>
+                                    {row.credential && (
+                                        <CredentialLine
+                                            credential={row.credential}
+                                        />
+                                    )}
                                 </span>
                                 <span className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-semibold text-ink">
                                     Saved
@@ -388,20 +398,12 @@ export function CurrentAssignments({
                                                         ` ${formatWhen(assignment.responded_at)}`}
                                                 </p>
                                                 {assignment.credential && (
-                                                    <p
-                                                        className={cn(
-                                                            'mt-1 text-xs',
-                                                            assignment
-                                                                .credential
-                                                                .status ===
-                                                                'valid'
-                                                                ? 'text-success-strong'
-                                                                : 'font-medium text-warning-strong',
-                                                        )}
-                                                    >
-                                                        {savedCredentialText(
-                                                            assignment.credential,
-                                                        )}
+                                                    <p className="mt-1">
+                                                        <CredentialLine
+                                                            credential={toCredentialLine(
+                                                                assignment.credential,
+                                                            )}
+                                                        />
                                                     </p>
                                                 )}
                                                 {assignment.response_reason && (

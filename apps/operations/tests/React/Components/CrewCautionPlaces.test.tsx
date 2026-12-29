@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
 import { MobileAssignmentActionBar } from '@/components/dispatch-detail/assignment-action-bars';
-import { savedCredentialText } from '@/components/dispatch-detail/dispatch-detail-helpers';
+import { toCredentialLine } from '@/components/dispatch-detail/dispatch-detail-helpers';
+import { credentialText } from '@/components/personnel/credential-line';
 
 const DANGER =
     'Arturo Domingo: 12.2 of 10 h today: the phone will not let them start work.';
@@ -50,20 +51,20 @@ it('says the danger beside the button on a phone, and points the button to it', 
 it('says how a saved certificate stands, in words', () => {
     vi.useFakeTimers({ now: new Date('2026-12-28T09:00:00+08:00') });
     const text = (status: string, expires_at: string | null) =>
-        savedCredentialText({
-            label: 'Operator certificate',
-            name: 'TESDA NC II',
-            status,
-            expires_at,
-        });
+        credentialText(
+            toCredentialLine({
+                label: 'Operator certificate',
+                name: 'TESDA NC II',
+                status,
+                expires_at,
+            }),
+        ).text;
 
-    expect(text('valid', '2027-12-27')).toMatch(
-        /^TESDA NC II: valid · Expires /,
-    );
-    expect(text('valid', '2026-12-28')).toMatch(/: valid · Expires /);
+    expect(text('valid', '2027-12-27')).toMatch(/^TESDA NC II · valid until /);
+    expect(text('valid', '2026-12-28')).toMatch(/· valid until /);
     expect(text('valid', '2026-12-27')).toMatch(
-        /^TESDA NC II: valid at the scheduled start · Expired /,
+        /^TESDA NC II · expired .*, valid at the scheduled start$/,
     );
-    expect(text('missing', null)).toBe('TESDA NC II: missing');
+    expect(text('missing', null)).toBe('No certificate recorded');
     vi.useRealTimers();
 });

@@ -1,5 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button } from '@/components/ui';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type {
@@ -7,6 +8,7 @@ import type {
     GptRecommendationViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import type { WithCandidateCredential } from '@/types/workspace-planning';
 
 interface BlockerAdvisoryState {
     requesting: boolean;
@@ -315,8 +317,15 @@ export function DispatchBlockerAdvisory({
                                             const candidateName =
                                                 option.candidate_name ??
                                                 option.candidate_code ??
-                                                `Resource #${option.candidate_id}`;
+                                                (option.resource_kind ===
+                                                'personnel'
+                                                    ? 'Crew member (name not recorded)'
+                                                    : 'Equipment (name not recorded)');
                                             const evidence = option.evidence;
+                                            const certificate = (
+                                                option as typeof option &
+                                                    WithCandidateCredential
+                                            ).candidate_credential;
 
                                             return (
                                                 <li
@@ -358,17 +367,32 @@ export function DispatchBlockerAdvisory({
                                                                         )}
                                                                     </dd>
                                                                 </div>
-                                                                <div>
-                                                                    <dt className="inline font-medium text-ink">
-                                                                        Credential:{' '}
-                                                                    </dt>
-                                                                    <dd className="inline">
-                                                                        {humanize(
-                                                                            evidence?.credential ??
-                                                                                'not recorded',
-                                                                        )}
-                                                                    </dd>
-                                                                </div>
+                                                                {certificate ? (
+                                                                    <div className="sm:col-span-2">
+                                                                        <dt className="sr-only">
+                                                                            Certificate
+                                                                        </dt>
+                                                                        <dd>
+                                                                            <CredentialLine
+                                                                                credential={
+                                                                                    certificate
+                                                                                }
+                                                                            />
+                                                                        </dd>
+                                                                    </div>
+                                                                ) : (
+                                                                    <div>
+                                                                        <dt className="inline font-medium text-ink">
+                                                                            Credential:{' '}
+                                                                        </dt>
+                                                                        <dd className="inline">
+                                                                            {humanize(
+                                                                                evidence?.credential ??
+                                                                                    'not recorded',
+                                                                            )}
+                                                                        </dd>
+                                                                    </div>
+                                                                )}
                                                             </>
                                                         ) : (
                                                             <div>

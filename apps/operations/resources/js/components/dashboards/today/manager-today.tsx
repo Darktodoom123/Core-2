@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     formatClockTime,
@@ -535,6 +536,12 @@ function HosSummaryModal({
         hos?.limit_warning_minutes ?? currentLookup?.warningMinutes ?? 540;
     const capMinutes =
         hos?.limit_cap_minutes ?? currentLookup?.capMinutes ?? 600;
+    // The last job the shift was recorded on; replacing its operator starts there.
+    const shiftJobId =
+        [...(hos?.duty_history ?? [])]
+            .reverse()
+            .find((entry) => entry.dispatch_job_id != null)?.dispatch_job_id ??
+        null;
     const dutyHistory = (hos?.duty_history ?? []).slice(-6).reverse();
     const limitMinutes = hos?.limit_counter_minutes ?? hos?.operating_minutes;
     const breakdown: Array<[string, number | null | undefined]> = hos
@@ -556,6 +563,18 @@ function HosSummaryModal({
             contentClassName="overscroll-contain space-y-4"
             footer={
                 <>
+                    {shiftJobId !== null && (
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                router.visit(
+                                    `/operations/dispatch-jobs/${shiftJobId}?return_to=%2F`,
+                                )
+                            }
+                        >
+                            Open job
+                        </Button>
+                    )}
                     {asset && canOpenAssets && (
                         <Button
                             variant="secondary"

@@ -6,6 +6,7 @@ import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ActiveSosContext } from '@/components/sos/active-sos';
 import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
+import { useSosWatch } from '@/components/sos/use-sos-watch';
 import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
 import { dispatchNeedParts } from '@/components/workspace/dispatch-needs';
 import { HelpDrawer } from '@/components/workspace/help-drawer';
@@ -151,6 +152,12 @@ export function LiveWorkspaceShell({
         sosIncidentsProp ??
         (page.props.sos_strip as SosIncidentViewModel[] | undefined) ??
         EMPTY_SOS;
+    // The workspace sections refresh themselves; every other page is watched here.
+    useSosWatch(
+        sosIncidentsProp === undefined &&
+            page.component !== 'error' &&
+            Boolean(page.props.auth?.permissions?.includes('sos.view')),
+    );
     const [mobileOpen, setMobileOpen] = useState(false);
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);

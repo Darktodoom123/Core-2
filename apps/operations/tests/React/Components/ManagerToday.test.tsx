@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import {
     fireEvent,
     render,
@@ -58,6 +59,7 @@ const hosAsset: AssetViewModel = {
                 new_duty_status_label: 'Operating',
                 duration_minutes: 120,
                 occurred_at: '2026-11-19T05:30:00Z',
+                dispatch_job_id: 77,
             },
         ],
     },
@@ -117,6 +119,15 @@ describe('ManagerToday HoS modal', () => {
         expect(
             within(dialog).getByText('Standby → Operating'),
         ).toBeInTheDocument();
+
+        const visit = vi.spyOn(router, 'visit').mockImplementation(() => {});
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Open job' }),
+        );
+        expect(visit).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/77?return_to=%2F',
+        );
+        visit.mockRestore();
 
         const closeButton = within(dialog).getByRole('button', {
             name: 'Close',

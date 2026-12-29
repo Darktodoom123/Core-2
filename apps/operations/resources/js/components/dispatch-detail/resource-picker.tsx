@@ -7,6 +7,7 @@ import type {
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
 import { CandidateSearchFailed } from './candidate-search-failed';
+import { PersonnelCandidateRow } from './personnel-candidate-row';
 import {
     candidateFilterType,
     candidateLabel,
@@ -29,7 +30,6 @@ import {
     AssetPickerRow,
     CandidatePagination,
     CandidateSkeleton,
-    PersonnelPickerRow,
     ReviewAside,
 } from './resource-picker.parts';
 import {
@@ -38,6 +38,7 @@ import {
     useCandidateSearch,
 } from './use-candidate-search';
 import type { CandidateFilters } from './use-candidate-search';
+import { useReapplyAfterRefresh } from './use-reapply-after-refresh';
 export { isCompatibleCandidate } from './resource-picker.helpers';
 
 export function ResourcePicker({
@@ -129,6 +130,7 @@ export function ResourcePicker({
         [currentPage, eligibleOnly, resourceTypeFilter, searchQuery],
     );
     const reloadCandidates = useCallback(() => load(filters), [filters, load]);
+    useReapplyAfterRefresh(resourceTab, reloadCandidates, open);
 
     useEffect(() => cancel, [cancel]);
 
@@ -503,32 +505,36 @@ export function ResourcePicker({
                                                       ),
                                                   )
                                                   .map((candidate) => (
-                                                      <PersonnelPickerRow
+                                                      <PersonnelCandidateRow
                                                           key={candidate.id}
+                                                          control="radio"
+                                                          canAssign
                                                           candidate={candidate}
-                                                          selected={selectedPersonnelIds.includes(
-                                                              candidate.id,
-                                                          )}
-                                                          selectable={
-                                                              canSelect &&
-                                                              !activePageStale &&
-                                                              isCompatibleCandidate(
-                                                                  candidate,
-                                                                  target?.type,
-                                                              )
-                                                          }
-                                                          assigned={assignedPersonnelIds.has(
-                                                              candidate.id,
-                                                          )}
-                                                          replacement
-                                                          replacementSelected={
+                                                          selected={
                                                               selectedReplacementId ===
                                                               candidate.id
                                                           }
-                                                          onToggle={() =>
-                                                              handleReplacementSelection(
+                                                          disabled={
+                                                              !canSelect ||
+                                                              activePageStale ||
+                                                              !isCompatibleCandidate(
                                                                   candidate,
+                                                                  target?.type,
+                                                              ) ||
+                                                              !candidate.eligible ||
+                                                              candidate.already_assigned ||
+                                                              assignedPersonnelIds.has(
+                                                                  candidate.id,
                                                               )
+                                                          }
+                                                          assigned={
+                                                              candidate.already_assigned ||
+                                                              assignedPersonnelIds.has(
+                                                                  candidate.id,
+                                                              )
+                                                          }
+                                                          onToggle={
+                                                              handleReplacementSelection
                                                           }
                                                       />
                                                   ))

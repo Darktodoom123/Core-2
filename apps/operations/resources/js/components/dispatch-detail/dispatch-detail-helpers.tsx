@@ -7,13 +7,13 @@ import {
     Wrench,
 } from 'lucide-react';
 import React from 'react';
-import { formatDate, formatDateTime, humanize } from '@/lib/formatters';
+import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
-    DispatchDetailPageProps,
     PersonnelCandidateViewModel,
     WorkspaceFlash,
 } from '@/types/workspace';
+import type { CredentialLineViewModel } from '@/types/workspace-credential-line';
 
 export function ResourceIcon({ icon }: { icon: 'personnel' | 'asset' }) {
     const Icon = icon === 'personnel' ? HardHat : Wrench;
@@ -25,52 +25,23 @@ export function ResourceIcon({ icon }: { icon: 'personnel' | 'asset' }) {
     );
 }
 
-export function credentialSummary(candidate: PersonnelCandidateViewModel) {
-    if (
-        !candidate.credential.kind ||
-        candidate.credential.status === 'not_required'
-    ) {
-        return 'Standard operational qualification checked';
-    }
-
-    const { credential } = candidate;
-    const name = credential.name ?? credential.kind_label ?? credential.label;
-    const expiredSinceStart = (candidate.warnings ?? []).some(
-        ({ code }) => code === 'credential_expired_since_start',
-    );
-
-    if (expiredSinceStart) {
-        return `Credential: ${name} (valid at the scheduled start)`;
-    }
-
-    const expiry = credential.expires_at
-        ? ` · Expires ${formatDate(credential.expires_at)}`
-        : '';
-
-    return `Credential: ${name} (${humanize(credential.status)})${expiry}`;
-}
-
-/** The certificate of someone already saved on the job, judged at its start. */
-export function savedCredentialText(
-    credential: NonNullable<
-        DispatchDetailPageProps['job']['personnel_assignments'][number]['credential']
-    >,
-): string {
-    const name = credential.name ?? credential.label;
-
-    if (credential.expires_at === null) {
-        return `${name}: ${humanize(credential.status)}`;
-    }
-
-    const isPast =
-        new Date(`${credential.expires_at}T23:59:59+08:00`).getTime() <
-        Date.now();
-    const status =
-        isPast && credential.status === 'valid'
-            ? 'valid at the scheduled start'
-            : humanize(credential.status);
-
-    return `${name}: ${status} · ${isPast ? 'Expired' : 'Expires'} ${formatDate(credential.expires_at)}`;
+/** A candidate or saved certificate in the shape `CredentialLine` reads. */
+export function toCredentialLine(credential: {
+    kind?: string | null;
+    label: string;
+    name?: string | null;
+    kind_label?: string;
+    status: CredentialLineViewModel['status'];
+    expires_at: string | null;
+    expires_soon?: boolean;
+}): CredentialLineViewModel {
+    return {
+        name: credential.name ?? null,
+        kind_label: credential.kind_label ?? credential.label,
+        status: credential.kind === null ? 'not_required' : credential.status,
+        expires_at: credential.expires_at,
+        expires_soon: Boolean(credential.expires_soon),
+    };
 }
 
 export function formatResourceCounts(

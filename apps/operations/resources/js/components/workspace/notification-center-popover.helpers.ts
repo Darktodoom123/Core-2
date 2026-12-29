@@ -129,8 +129,18 @@ export function notificationTarget(
             );
         case 'assets':
             return withParam('asset_search', stringValue(data.asset_code));
-        case 'assign':
-            return { section, params: { assign_tab: 'hours' } };
+        case 'reports': {
+            // Only hours-of-service alerts open Reports.
+            const operatorId = positiveIdParam(data.operator_id);
+
+            return {
+                section,
+                params: {
+                    report: 'hours',
+                    ...(operatorId ? { operator_id: operatorId } : {}),
+                },
+            };
+        }
         default:
             return { section };
     }
@@ -156,8 +166,8 @@ export function notificationDestination(
     }
 
     if (event.startsWith('safety.hos')) {
-        if (canOpen('assign')) {
-            return 'assign';
+        if (canOpen('reports')) {
+            return 'reports';
         }
 
         if (

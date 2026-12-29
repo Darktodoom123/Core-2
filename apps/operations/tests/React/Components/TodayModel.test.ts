@@ -203,7 +203,7 @@ describe('manager Do now', () => {
         expect(items[2].title).toBe('Ben Cruz is booked twice');
         expect(items[2].facts).toBe('DSP-3 and DSP-4 run at the same time.');
         expect(items[3].title).toBe('Operator past 9 h DOLE-OSHC warning');
-        expect(items[3].facts).toBe('Ben Cruz · 9.2 h of 10 h · CRN-9');
+        expect(items[3].facts).toBe('Ben Cruz · 9.2 h of 10 h · shift open on CRN-9');
         expect(items[3].action).toEqual({
             kind: 'hos',
             label: 'View hours',

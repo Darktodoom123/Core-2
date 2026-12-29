@@ -70,6 +70,7 @@ export function DispatchAssignView({
 
     const {
         job,
+        arrival,
         capabilities,
         activation,
         advice_prefill,
@@ -230,6 +231,12 @@ export function DispatchAssignView({
             )}
             <KeptChoicesNotice
                 isRestored={isDraftRestored}
+                kept={[
+                    ...selectedPersonnelCandidates
+                        .filter(({ id }) => id !== arrival?.person?.id)
+                        .map(({ name }) => name),
+                    ...selectedAssetCandidates.map(({ code }) => code),
+                ]}
                 dropped={droppedChoices}
                 onClear={() => {
                     focusCardHeading('crew-candidates');
@@ -315,6 +322,23 @@ export function DispatchAssignView({
                                             </div>
                                         )}
                                         <PersonnelCandidates
+                                            pinned={
+                                                // Once saved they are crew, not a choice.
+                                                job.personnel_assignments.some(
+                                                    ({ user_id }) =>
+                                                        user_id ===
+                                                        arrival?.person?.id,
+                                                )
+                                                    ? null
+                                                    : // An earlier unsaved choice may hold them in another role.
+                                                      (selectedPersonnelCandidates.find(
+                                                          ({ id }) =>
+                                                              id ===
+                                                              arrival?.person
+                                                                  ?.id,
+                                                      ) ?? arrival?.person)
+                                            }
+                                            draftKey={`dispatch-assign:${job.id}/filters-people`}
                                             roleOrder={roleFocus.order}
                                             initialRole={roleFocus.only}
                                             candidates={personnelCandidates}
@@ -347,6 +371,7 @@ export function DispatchAssignView({
                                             )}
                                         />
                                         <AssetCandidates
+                                            draftKey={`dispatch-assign:${job.id}/filters-units`}
                                             kindOrder={kindFocus.order}
                                             initialKind={kindFocus.only}
                                             candidates={assetCandidates}

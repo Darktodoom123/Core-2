@@ -1,4 +1,5 @@
 import type { PlaceViewModel } from './workspace-assets';
+import type { CredentialLineViewModel } from './workspace-credential-line';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
@@ -305,6 +306,85 @@ export interface DispatchResourceUserViewModel {
     credential_summaries?: DispatchResourceCredentialSummaryViewModel[];
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
     readiness: DispatchResourceReadinessViewModel;
+}
+
+/** One open assignment touching the chosen day; times are null until scheduled. */
+export interface OperatorCommitmentViewModel {
+    job_id: number;
+    reference: string;
+    title: string;
+    site: string | null;
+    starts_at: string | null;
+    ends_at: string | null;
+    status: { value: string; label: string };
+    assignment_type: string;
+    assignment_label: string;
+    response: { value: string; label: string };
+}
+
+export type OperatorAvailabilityValue =
+    | 'available'
+    | 'assigned'
+    | 'on_job_now'
+    | 'unavailable'
+    | 'on_leave'
+    | 'not_recorded'
+    | (string & {});
+
+export interface OperatorRosterRowViewModel extends DispatchResourceUserViewModel {
+    availability: { value: OperatorAvailabilityValue; label: string };
+    on_job_now: {
+        id: number;
+        reference: string;
+        title: string;
+        status: { value: string; label: string };
+    } | null;
+    credential_summaries: (DispatchResourceCredentialSummaryViewModel &
+        CredentialLineViewModel)[];
+    commitments: OperatorCommitmentViewModel[];
+    has_overlap: boolean;
+}
+
+export type OperatorStateFilter =
+    'all' | DispatchResourceReadinessViewModel['state'];
+
+/** GET /operations/dispatch-resources/operators, and the `operators` page prop. */
+export interface OperatorRosterViewModel {
+    data: OperatorRosterRowViewModel[];
+    meta: {
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+        from: number | null;
+        to: number | null;
+        date: string;
+        is_today: boolean;
+        search: string | null;
+        state: DispatchResourceReadinessViewModel['state'] | null;
+        /** Every operator, whatever the search and filter. */
+        roster_total: number;
+    };
+    /** Follow the search, ignore the state filter. */
+    counts: Record<OperatorStateFilter, number>;
+}
+
+/** GET /operations/dispatch-resources/operators/{user}/open-jobs. */
+export interface OperatorOpenJobsViewModel {
+    data: {
+        id: number;
+        reference: string;
+        title: string;
+        client: string | null;
+        site: string | null;
+        starts_at: string;
+        ends_at: string;
+        needs: string;
+        eligible: boolean;
+        reason: string | null;
+        assignment_type: string;
+    }[];
+    total: number;
 }
 
 export interface JobReportMeterFlagViewModel {

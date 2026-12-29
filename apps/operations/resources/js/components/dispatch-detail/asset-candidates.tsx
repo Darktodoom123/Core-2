@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -18,13 +18,15 @@ import { CandidateSearchFailed } from './candidate-search-failed';
 import { ASSET_KINDS } from './crew-need';
 import type { AssetKind } from './crew-need';
 import { ConflictDetails } from './dispatch-detail-helpers';
-import type { ReviewCandidates } from './use-assignment-draft';
 import {
-    CANDIDATE_SEARCH_MAX,
-    candidateFilterKey,
-    useCandidateSearch,
-} from './use-candidate-search';
-import type { CandidateFilters } from './use-candidate-search';
+    EQUIPMENT_SEARCH_ID,
+    focusCardHeading,
+    focusPrimaryAction,
+} from './focus-targets';
+import { KeyboardSkipLink } from './keyboard-skip-link';
+import type { ReviewCandidates } from './use-assignment-draft';
+import { CANDIDATE_SEARCH_MAX } from './use-candidate-search';
+import { useListSearch } from './use-list-search';
 
 const KIND_LABELS: Record<AssetKind, string> = {
     truck: 'Trucks',
@@ -46,6 +48,7 @@ export function AssetCandidates({
     onFreshList,
     kindOrder = ASSET_KINDS,
     initialKind = null,
+    draftKey,
 }: {
     candidates: AssetCandidateViewModel[];
     onCandidatesSeen: (candidates: AssetCandidateViewModel[]) => void;
@@ -63,16 +66,23 @@ export function AssetCandidates({
     kindOrder?: readonly AssetKind[];
     /** The one kind the job still needs; the list opens filtered to it. */
     initialKind?: AssetKind | null;
+    /** Keeps the filters while the list is loaded anew. */
+    draftKey?: string;
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [showEligibleOnly, setShowEligibleOnly] = useState(false);
-    const [typeFilter, setTypeFilter] = useState<
-        'all' | AssetCandidateViewModel['assignment_type']
-    >(initialKind ?? 'all');
-    const [currentPage, setCurrentPage] = useState(1);
-    const initialLoad = useRef(true);
-    const { loading, failed, answeredKey, load, cancel } =
-        useCandidateSearch('assets');
+    const { filters, change, loading, failed, search } = useListSearch({
+        resource: 'assets',
+        draftKey,
+        initialType: initialKind ?? 'all',
+        candidates,
+        page,
+        onFreshList,
+    });
+    const {
+        type: typeFilter,
+        search: searchQuery,
+        page: currentPage,
+        eligibleOnly: showEligibleOnly,
+    } = filters;
 
     const groups = kindOrder.map((type) => ({
         type,
@@ -84,53 +94,6 @@ export function AssetCandidates({
     }, [candidates, onCandidatesSeen]);
 
     const eligibleCount = candidates.filter((c) => c.eligible).length;
-
-    const filters = useMemo<CandidateFilters>(
-        () => ({
-            type: typeFilter,
-            search: searchQuery,
-            page: currentPage,
-            eligibleOnly: showEligibleOnly,
-        }),
-        [currentPage, searchQuery, showEligibleOnly, typeFilter],
-    );
-    const search = useCallback(() => load(filters), [filters, load]);
-    const needsFreshList = useRef(onFreshList !== undefined);
-
-    useEffect(() => {
-        if (
-            !onFreshList ||
-            !needsFreshList.current ||
-            answeredKey !== candidateFilterKey(filters)
-        ) {
-            return;
-        }
-
-        needsFreshList.current = false;
-        const isWholeList =
-            !filters.search.trim() &&
-            !filters.eligibleOnly &&
-            page?.pagination.last_page === 1;
-        onFreshList(candidates, isWholeList ? filters.type : null);
-    }, [answeredKey, candidates, filters, onFreshList, page]);
-
-    useEffect(() => {
-        if (initialLoad.current) {
-            initialLoad.current = false;
-
-            // The page on hand holds every kind.
-            if (typeFilter === 'all' && !needsFreshList.current) {
-                return;
-            }
-        }
-
-        const timeout = window.setTimeout(search, 275);
-
-        return () => {
-            window.clearTimeout(timeout);
-            cancel();
-        };
-    }, [cancel, search, typeFilter]);
 
     const visibleGroups = groups.filter(
         (group) =>
@@ -190,14 +153,12 @@ export function AssetCandidates({
                         aria-hidden="true"
                     />
                     <input
+                        id={EQUIPMENT_SEARCH_ID}
                         type="text"
                         maxLength={CANDIDATE_SEARCH_MAX}
                         placeholder="Search by code or name"
                         value={searchQuery}
-                        onChange={(e) => {
-                            setCurrentPage(1);
-                            setSearchQuery(e.target.value);
-                        }}
+                        onChange={(e) => change({ search: e.target.value })}
                         className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search asset candidates"
                     />
@@ -208,10 +169,7 @@ export function AssetCandidates({
                 <select
                     id="asset-type-filter"
                     value={typeFilter}
-                    onChange={(event) => {
-                        setCurrentPage(1);
-                        setTypeFilter(event.target.value as typeof typeFilter);
-                    }}
+                    onChange={(event) => change({ type: event.target.value })}
                     className="min-h-9 rounded-lg border border-border-control bg-surface px-2.5 text-sm text-ink focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     <option value="all">All types</option>
@@ -226,10 +184,9 @@ export function AssetCandidates({
                     <input
                         type="checkbox"
                         checked={showEligibleOnly}
-                        onChange={(e) => {
-                            setCurrentPage(1);
-                            setShowEligibleOnly(e.target.checked);
-                        }}
+                        onChange={(e) =>
+                            change({ eligibleOnly: e.target.checked })
+                        }
                         className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
@@ -314,9 +271,7 @@ export function AssetCandidates({
                                 className="min-h-9 rounded-md border border-line px-3 font-medium disabled:opacity-50"
                                 disabled={currentPage <= 1}
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.max(1, current - 1),
-                                    )
+                                    change({ page: currentPage - 1 })
                                 }
                             >
                                 Previous
@@ -328,12 +283,7 @@ export function AssetCandidates({
                                     currentPage >= page.pagination.last_page
                                 }
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.min(
-                                            page.pagination.last_page,
-                                            current + 1,
-                                        ),
-                                    )
+                                    change({ page: currentPage + 1 })
                                 }
                             >
                                 Next
@@ -344,6 +294,15 @@ export function AssetCandidates({
             )}
         </div>
     );
+}
+
+/** The Save button seen at this width, or else the card that holds it. */
+function focusSave(): void {
+    focusPrimaryAction('save');
+
+    if (!document.activeElement?.matches('[data-primary-action="save"]')) {
+        focusCardHeading('assignment-summary');
+    }
 }
 
 export function AssetCandidate({
@@ -390,7 +349,7 @@ export function AssetCandidate({
             )}
         >
             {canAssign && (
-                <span className="flex min-h-6 shrink-0 items-center">
+                <span className="relative flex min-h-6 shrink-0 items-center">
                     <input
                         id={inputId}
                         type="checkbox"
@@ -400,6 +359,14 @@ export function AssetCandidate({
                         aria-describedby={detailsId}
                         className="h-5 w-5 cursor-pointer accent-[var(--color-ink)] disabled:cursor-not-allowed"
                     />
+                    {selected && (
+                        <KeyboardSkipLink
+                            text="Go to save"
+                            after={candidate.code}
+                            targetId="assignment-summary"
+                            onFollow={focusSave}
+                        />
+                    )}
                 </span>
             )}
             <div className="min-w-0 flex-1">

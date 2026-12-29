@@ -6,6 +6,25 @@ import {
     shiftHistoryParams,
 } from '@/components/workspace/assign/shift-history-log';
 
+const replace = vi.fn();
+let pageUrl = '/?view=reports&report=hours';
+
+vi.mock('@inertiajs/react', () => ({
+    router: { replace: (...args: unknown[]) => replace(...args) },
+    usePage: () => ({ url: pageUrl, props: {} }),
+}));
+
+function goTo(url: string) {
+    pageUrl = url;
+    window.history.replaceState({}, '', url);
+}
+
+const writtenAddress = () =>
+    new URL(
+        (replace.mock.calls.at(-1) as [{ url: string }])[0].url,
+        'http://localhost',
+    ).searchParams;
+
 function shift(
     id: number,
     name: string,
@@ -38,6 +57,8 @@ describe('ShiftHistoryLog', () => {
     let fetchMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
+        replace.mockReset();
+        goTo('/?view=reports&report=hours');
         fetchMock = vi.fn(async () => ({
             ok: true,
             json: async () => ({
@@ -110,12 +131,79 @@ describe('ShiftHistoryLog', () => {
         );
     });
 
+    it('reads the operator, flag, period and name from the address', async () => {
+        goTo(
+            '/?view=reports&report=hours&operator_id=10&flag=open&days=90&search=Ana',
+        );
+        fetchMock.mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                data: [shift(1, 'Ana Operator')],
+                meta: {
+                    total: 1,
+                    has_more: false,
+                    next: null,
+                    operator: { id: 10, name: 'Ana Operator' },
+                },
+            }),
+        });
+        render(<ShiftHistoryLog />);
+
+        expect(await screen.findByText('Operator: Ana Operator')).toBeVisible();
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/operations/hos-shifts?limit=20&flag=open&days=90&search=Ana&operator_id=10',
+            expect.anything(),
+        );
+        expect(screen.getByLabelText('Operator name')).toHaveValue('Ana');
+        expect(screen.getByLabelText('Period')).toHaveValue('90');
+        expect(
+            screen.getByRole('button', { name: 'Open now' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Remove operator filter' }),
+        );
+
+        expect(writtenAddress().has('operator_id')).toBe(false);
+        expect(writtenAddress().get('report')).toBe('hours');
+        expect(writtenAddress().get('flag')).toBe('open');
+        await waitFor(() =>
+            expect(fetchMock).toHaveBeenLastCalledWith(
+                '/operations/hos-shifts?limit=20&flag=open&days=90&search=Ana',
+                expect.anything(),
+            ),
+        );
+        expect(screen.queryByText(/^Operator:/)).not.toBeInTheDocument();
+    });
+
+    it('writes chosen filters to the address and ignores unusable ones', async () => {
+        goTo('/?view=reports&report=hours&operator_id=abc&flag=nope&days=12');
+        render(<ShiftHistoryLog />);
+        await screen.findByText('Ana Operator');
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/operations/hos-shifts?limit=20&days=30',
+            expect.anything(),
+        );
+        expect(screen.queryByText(/^Operator:/)).not.toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Period'), {
+            target: { value: 'all' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+        expect(writtenAddress().get('days')).toBe('all');
+        expect(writtenAddress().has('flag')).toBe(false);
+        expect(writtenAddress().has('operator_id')).toBe(false);
+    });
+
     it('builds params without defaults', () => {
         expect(
             shiftHistoryParams({
                 flag: 'all',
                 range: 'all',
                 search: ' ',
+                operatorId: null,
             }).toString(),
         ).toBe('limit=20');
     });

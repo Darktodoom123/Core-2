@@ -1,5 +1,4 @@
 import {
-    AlertTriangle,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
@@ -7,6 +6,7 @@ import {
     ShieldCheck,
 } from 'lucide-react';
 import React, { useContext } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { ActiveSosContext, ActiveSosMark } from '@/components/sos/active-sos';
 import { Button, Skeleton } from '@/components/ui';
 import { formatDateTime, humanize } from '@/lib/formatters';
@@ -16,15 +16,12 @@ import type {
     CandidatePageViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-import { CandidateDay } from './candidate-day';
 import { CandidateStateChip } from './candidate-list';
 import { hourLimitLabel, pickedDangers } from './crew-caution';
-import { DeclinedThisJobNote, declineSentence } from './declined-crew';
-import { credentialSummary, ResourceIcon } from './dispatch-detail-helpers';
+import { declineSentence } from './declined-crew';
+import { ResourceIcon, toCredentialLine } from './dispatch-detail-helpers';
 import {
     candidateLabel,
-    getInitials,
-    isCredentialExpiringSoon,
     personnelHasCaution,
     titleCase,
 } from './resource-picker.helpers';
@@ -241,6 +238,35 @@ function CandidateStatus({
     );
 }
 
+/** The certificate, cautions and open SOS of the chosen person. */
+function ChosenPersonFacts({
+    candidate,
+}: {
+    candidate: PersonnelCandidateViewModel;
+}) {
+    const sos = pickedDangers(
+        [{ ...candidate, warnings: [] }],
+        useContext(ActiveSosContext),
+    );
+
+    return (
+        <div className="mt-1 space-y-1">
+            <CredentialLine
+                credential={toCredentialLine(candidate.credential)}
+            />
+            {sos.map((line) => (
+                <p
+                    key={line}
+                    className="text-xs leading-5 font-medium break-words text-danger-strong"
+                >
+                    {line}
+                </p>
+            ))}
+            <CandidateWarnings candidate={candidate} />
+        </div>
+    );
+}
+
 /** The server's cautions about someone who can still be chosen. */
 function CandidateWarnings({
     candidate,
@@ -267,139 +293,6 @@ function CandidateWarnings({
                 </li>
             ))}
         </ul>
-    );
-}
-
-export function PersonnelPickerRow({
-    candidate,
-    selected,
-    selectable,
-    assigned,
-    replacement,
-    replacementSelected,
-    onToggle,
-}: {
-    candidate: PersonnelCandidateViewModel;
-    selected: boolean;
-    selectable: boolean;
-    assigned: boolean;
-    replacement: boolean;
-    replacementSelected: boolean;
-    onToggle: () => void;
-}) {
-    const detailsId = `picker-personnel-${candidate.id}-details`;
-    const inputId = `picker-personnel-${candidate.id}`;
-    const chosen = replacement ? replacementSelected : selected;
-    const alreadyAssigned = assigned || candidate.already_assigned;
-    const disabled = !selectable || alreadyAssigned || !candidate.eligible;
-    const cautions = pickedDangers([candidate], useContext(ActiveSosContext));
-
-    return (
-        <CandidateRowShell
-            selected={chosen}
-            assigned={alreadyAssigned}
-            eligible={candidate.eligible}
-            selectable={selectable}
-            onToggle={onToggle}
-            detailsId={detailsId}
-        >
-            <ChoiceControl
-                id={inputId}
-                selected={chosen}
-                disabled={disabled}
-                replacement={replacement}
-                label={`${chosen ? 'Deselect' : 'Select'} ${candidate.name} as ${candidate.assignment_label}`}
-                describedBy={detailsId}
-                onChange={onToggle}
-            />
-            <div className="flex min-w-0 flex-1 gap-3">
-                <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-xs font-bold text-ink"
-                    aria-hidden="true"
-                >
-                    {getInitials(candidate.name)}
-                </div>
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                        <div className="min-w-0">
-                            <p className="font-semibold break-words text-ink">
-                                {candidate.name}
-                            </p>
-                            <p className="mt-0.5 text-xs break-words text-ink-soft">
-                                {candidate.assignment_label}
-                                {!candidate.on_job_now &&
-                                    ` · ${candidate.availability.label}`}
-                            </p>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
-                            <ActiveSosMark workerId={candidate.id} />
-                            <CandidateStatus
-                                candidate={candidate}
-                                assigned={alreadyAssigned}
-                            />
-                        </div>
-                    </div>
-                    <CandidateWarnings candidate={candidate} />
-                    {candidate.eligible &&
-                        isCredentialExpiringSoon(candidate) && (
-                            <p className="mt-1 text-xs leading-5 font-medium break-words text-warning-strong">
-                                {credentialSummary(candidate)} · Expiring soon
-                            </p>
-                        )}
-                    <CandidateDay candidate={candidate} />
-                    <DeclinedThisJobNote
-                        declined={candidate.declined_this_job}
-                    />
-                    {candidate.reasons[0] && (
-                        <p className="mt-1 text-xs leading-5 font-medium break-words text-danger">
-                            {candidate.reasons[0]}
-                        </p>
-                    )}
-                    <CandidateDetails>
-                        <p>Account: {candidate.account_status.label}</p>
-                        <p>{credentialSummary(candidate)}</p>
-                        {cautions.map((line) => (
-                            <p
-                                key={line}
-                                className="flex items-start gap-1.5 font-medium text-danger-strong"
-                            >
-                                <AlertTriangle
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                {line}
-                            </p>
-                        ))}
-                        {candidate.reasons.length > 0 ? (
-                            <ul className="space-y-1 text-danger">
-                                {candidate.reasons.map((reason) => (
-                                    <li key={reason}>{reason}</li>
-                                ))}
-                            </ul>
-                        ) : candidate.schedule_conflicts.length === 0 ? (
-                            <p
-                                className={cn(
-                                    'flex items-start gap-1.5 font-medium',
-                                    // Green would read as all clear beside a caution.
-                                    cautions.length === 0 &&
-                                        'text-success-strong',
-                                )}
-                            >
-                                <ShieldCheck
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                No blocking conflict at this schedule.
-                            </p>
-                        ) : null}
-                        <ScheduleConflicts
-                            candidateId={candidate.id}
-                            conflicts={candidate.schedule_conflicts}
-                        />
-                    </CandidateDetails>
-                </div>
-            </div>
-        </CandidateRowShell>
     );
 }
 
@@ -683,8 +576,8 @@ function ReplacementReview({
                                 assigned={false}
                             />
                         </div>
-                        {'warnings' in candidate && (
-                            <CandidateWarnings candidate={candidate} />
+                        {!('code' in candidate) && (
+                            <ChosenPersonFacts candidate={candidate} />
                         )}
                     </div>
                 ) : (

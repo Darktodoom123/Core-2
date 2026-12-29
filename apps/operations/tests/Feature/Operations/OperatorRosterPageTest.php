@@ -50,6 +50,7 @@ it('lists every operator once across pages, blocked first, then ready, check and
         ->and(array_unique($ids))->toHaveCount(29)
         ->and($first->json('meta'))->toBe([
             'current_page' => 1, 'last_page' => 2, 'per_page' => 25, 'total' => 29, 'from' => 1, 'to' => 25, 'date' => '2026-12-28', 'is_today' => true,
+            'search' => null, 'state' => null, 'roster_total' => 29,
         ])
         ->and($first->json('counts'))->toBe(['all' => 29, 'ready' => 26, 'check' => 1, 'unavailable' => 1, 'blocked' => 1]);
 });
@@ -71,6 +72,27 @@ it('filters by state without changing the counts, and counts follow the search',
         ->assertJsonPath('counts', ['all' => 3, 'ready' => 2, 'check' => 0, 'unavailable' => 1, 'blocked' => 0]);
     $this->getJson(ROSTER_URL.'?search=ana')->assertOk()
         ->assertJsonPath('counts', ['all' => 2, 'ready' => 1, 'check' => 0, 'unavailable' => 1, 'blocked' => 0]);
+});
+
+it('says which filters it answered and how many operators there are in all', function (): void {
+    Fix::operator('Ana Ready');
+    Fix::operator('Ana Leave', 'on_leave');
+    Fix::operator('Bob Ready');
+
+    $this->getJson(ROSTER_URL.'?search=%20ana%20&state=unavailable')->assertOk()
+        ->assertJsonPath('meta.search', 'ana')
+        ->assertJsonPath('meta.state', 'unavailable')
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('meta.roster_total', 3);
+    $this->getJson(ROSTER_URL.'?state=all')->assertOk()->assertJsonPath('meta.state', null);
+});
+
+it('does not call a certificate expired while it only ends before the chosen day', function (): void {
+    Fix::operator('Ends Friday', 'available', ['operator_certification' => ['expires_at' => '2027-01-01']]);
+    Fix::operator('Ended Already', 'available', ['operator_certification' => ['expires_at' => '2026-12-20']]);
+
+    expect(rosterRow('Ends Friday', '?date=2027-01-02')['readiness']['reason'])->toBe('Operator certification ends 1 Jan 2027')
+        ->and(rosterRow('Ended Already')['readiness']['reason'])->toBe('Operator certification expired 20 Dec 2026');
 });
 
 it('searches names and certificates literally', function (): void {

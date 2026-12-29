@@ -6,6 +6,7 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Reporting\Models\JobReport;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -39,6 +40,28 @@ it('searches the operator name literally', function (): void {
     }
 
     $this->getJson('/operations/hos-shifts?search=%25')->assertOk()->assertJsonPath('data.*.operator.name', ['Percent 100% Person']);
+});
+
+it('keeps the hours name search away from the job reports', function (): void {
+    foreach (['Needle', 'Other'] as $name) {
+        JobReport::query()->create([
+            'dispatch_job_id' => Fix::job($this->manager, "DSP-{$name}")->id,
+            'author_id' => $this->manager->id,
+            'work_summary' => "{$name} summary",
+            'submitted_at' => now(),
+        ]);
+    }
+
+    $manifest = public_path('build/manifest.json');
+    $total = fn (string $url): int => $this->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => file_exists($manifest) ? hash_file('xxh128', $manifest) : '',
+        'X-Inertia-Partial-Component' => 'workspace',
+        'X-Inertia-Partial-Data' => 'jobReports_total',
+    ])->get($url)->assertOk()->json('props.jobReports_total');
+
+    expect($total('/?view=reports&report=hours&search=Needle'))->toBe(2)
+        ->and($total('/?view=reports&search=Needle'))->toBe(1);
 });
 
 it('sends the old hours tab on Assign to the hours report', function (string $from, string $to): void {

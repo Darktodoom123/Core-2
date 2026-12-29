@@ -1148,79 +1148,6 @@ describe('DispatchDesk', () => {
         ).toBeInTheDocument();
     });
 
-    it('sorts attention items first and applies full-page roster layout when fullPage is true', () => {
-        render(
-            <DispatchResources
-                users={[
-                    {
-                        id: 10,
-                        name: 'Clear Operator',
-                        role: 'crane_operator',
-                        role_label: 'Operator',
-                        is_active: true,
-                        suspended_at: null,
-                        readiness: {
-                            state: 'ready',
-                            reason: null,
-                            roles: [],
-                        },
-                        availability_status: 'available',
-                        has_credentials: true,
-                    },
-                    {
-                        id: 21,
-                        name: 'Leave Operator',
-                        role: 'crane_operator',
-                        role_label: 'Operator',
-                        is_active: true,
-                        suspended_at: null,
-                        readiness: {
-                            state: 'unavailable',
-                            reason: 'On leave',
-                            roles: [],
-                        },
-                        availability_status: 'on_leave',
-                        has_credentials: false,
-                    },
-                    {
-                        id: 35,
-                        name: 'Unrecorded Operator',
-                        role: 'crane_operator',
-                        role_label: 'Operator',
-                        is_active: true,
-                        suspended_at: null,
-                        readiness: {
-                            state: 'check',
-                            reason: 'Availability not recorded',
-                            roles: [],
-                        },
-                        availability_status: null,
-                        has_credentials: true,
-                    },
-                ]}
-                assets={[]}
-                jobs={[]}
-                initialDate="2026-09-05"
-                returnTo="/?view=assign"
-                refreshing={false}
-                fullPage
-            />,
-        );
-
-        const region = screen.getByRole('region', { name: 'Resource results' });
-        const rows = within(region).getAllByRole('row').slice(1);
-        expect(rows[0]).toHaveTextContent('On leave or unavailable');
-        expect(rows[1]).toHaveTextContent('Leave Operator');
-        expect(rows[1]).toHaveTextContent('On leave');
-        expect(rows[2]).toHaveTextContent('Ready to assign');
-        expect(rows[3]).toHaveTextContent('Clear Operator');
-        expect(rows[3]).toHaveTextContent('Ready');
-        expect(rows[4]).toHaveTextContent('Check availability first');
-        expect(rows[5]).toHaveTextContent('Unrecorded Operator');
-        expect(rows[5]).toHaveTextContent('Not recorded');
-        expect(rows[5]).not.toHaveTextContent('Ready');
-    });
-
     it('wires In progress Late or delayed to dispatch_delayed=1 and shows All history on History tab', () => {
         window.history.replaceState(
             {},
@@ -1348,53 +1275,6 @@ describe('DispatchDesk', () => {
         ).toHaveAttribute('aria-disabled', 'true');
         expect(within(panel).getByText('Unavailable')).toBeInTheDocument();
         expect(within(panel).queryByText('Suggested')).not.toBeInTheDocument();
-    });
-
-    it('renders stale HoS shifts as Unclosed shift (>24 h) in DispatchResources', () => {
-        render(
-            <DispatchResources
-                users={[
-                    {
-                        id: 77,
-                        name: 'Stale Shift Operator',
-                        role: 'crane_operator',
-                        role_label: 'Operator',
-                        is_active: true,
-                        suspended_at: null,
-                        readiness: {
-                            state: 'ready',
-                            reason: null,
-                            roles: [],
-                        },
-                        availability_status: 'available',
-                        has_credentials: true,
-                        hos_summary: {
-                            shift_active: true,
-                            current_duty_status: 'Driving / Transit',
-                            hours_elapsed: 560.1,
-                            limit_warning_hours: 9,
-                            limit_cap_hours: 10,
-                            dole_warning: true,
-                            dole_limit_reached: true,
-                            is_stale: true,
-                            fatigue_status: 'violation',
-                        },
-                    },
-                ]}
-                assets={[]}
-                jobs={[]}
-                initialDate="2026-09-05"
-                returnTo="/?view=assign"
-                refreshing={false}
-                fullPage
-            />,
-        );
-
-        expect(
-            screen.getAllByText(/Unclosed shift \(>24 h\)/).length,
-        ).toBeGreaterThan(0);
-        expect(screen.getByText('>24 h (unclosed)')).toBeInTheDocument();
-        expect(screen.queryByText(/560\.1/)).not.toBeInTheDocument();
     });
 
     it('hides rejected human notes, expired summaries, and stale-version advice in the review panel', () => {

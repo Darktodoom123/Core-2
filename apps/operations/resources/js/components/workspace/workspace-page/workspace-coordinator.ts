@@ -47,13 +47,7 @@ export const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'dispatchResourceUsers',
         'gptRecommendations',
     ],
-    assign: [
-        'projectPlanning',
-        'jobs',
-        'assets',
-        'assets_total',
-        'dispatchResourceUsers',
-    ],
+    assign: ['projectPlanning', 'operators', 'jobs', 'assets', 'assets_total'],
     assets: [
         'assets',
         'assets_total',

@@ -80,6 +80,8 @@ export function useDispatchAssignment(
     suggestionPrefill?: DispatchDetailPageProps['suggestion_prefill'],
     canAssign = true,
     saved?: { personnel: number[]; assets: number[] },
+    /** The person "Assign to a job" sent: ticked beside whatever was kept. */
+    arriving?: PersonnelCandidateViewModel | null,
 ) {
     const advisedPersonnel =
         advicePrefill?.action === 'assign' &&
@@ -107,11 +109,20 @@ export function useDispatchAssignment(
         canAssign,
     );
     const forgetDraft = draft.forget;
-    const initialPersonnel =
+    const keptPersonnel =
         draft.restored.personnel ??
         (advisedPersonnel
             ? [advisedPersonnel]
             : (suggestionPrefill?.personnel ?? []));
+    /** The ticked list with the arriving person added; null when none is. */
+    const [withArrival] = useState(() =>
+        canAssign &&
+        arriving &&
+        !keptPersonnel.some(({ id }) => id === arriving.id)
+            ? [...keptPersonnel, arriving]
+            : null,
+    );
+    const initialPersonnel = withArrival ?? keptPersonnel;
     const initialAssets =
         draft.restored.assets ??
         (advisedAsset ? [advisedAsset] : (suggestionPrefill?.assets ?? []));
@@ -142,6 +153,15 @@ export function useDispatchAssignment(
             ),
         }));
 
+    // Kept like a tick by hand, so an SOS does not lose it.
+    const arrivalToKeep = useRef(withArrival);
+    useEffect(() => {
+        if (arrivalToKeep.current) {
+            draft.keepPersonnel(arrivalToKeep.current);
+            arrivalToKeep.current = null;
+        }
+    }, [draft]);
+
     const [savedCount, setSavedCount] = useState(0);
     const [unchecked, setUnchecked] = useState<{
         personnel: number[];
@@ -165,20 +185,30 @@ export function useDispatchAssignment(
     const rememberPersonnelCandidates = useCallback(
         (seenCandidates: PersonnelCandidateViewModel[]) => {
             confirmSeen('personnel', seenCandidates);
-            const selectedIds = new Set(
-                form.data.personnel.map((assignment) => assignment.user_id),
+            const roles = new Map(
+                form.data.personnel.map((assignment) => [
+                    assignment.user_id,
+                    assignment.assignment_type,
+                ]),
             );
 
             setCandidateSnapshots((current) => {
                 const personnel = { ...current.personnel };
 
                 seenCandidates.forEach((candidate) => {
-                    if (selectedIds.has(candidate.id)) {
+                    const role = roles.get(candidate.id);
+
+                    // Keep the facts of the role being saved, not of another one.
+                    if (
+                        role !== undefined &&
+                        (role === candidate.assignment_type ||
+                            !personnel[candidate.id])
+                    ) {
                         personnel[candidate.id] = candidate;
                     }
                 });
                 Object.keys(personnel).forEach((id) => {
-                    if (!selectedIds.has(Number(id))) {
+                    if (!roles.has(Number(id))) {
                         delete personnel[Number(id)];
                     }
                 });
@@ -223,7 +253,10 @@ export function useDispatchAssignment(
                 .map(
                     (assignment) =>
                         candidates.personnel.find(
-                            (candidate) => candidate.id === assignment.user_id,
+                            (candidate) =>
+                                candidate.id === assignment.user_id &&
+                                candidate.assignment_type ===
+                                    assignment.assignment_type,
                         ) ?? candidateSnapshots.personnel[assignment.user_id],
                 )
                 .filter(

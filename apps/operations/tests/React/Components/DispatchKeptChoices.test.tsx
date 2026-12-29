@@ -176,7 +176,7 @@ describe('ticked crew after an SOS took the screen', () => {
         expect(tick('Dina Cruz')).toBeChecked();
         expect(tick('Noel Castillo')).not.toBeChecked();
         expect(
-            screen.getByText('Your unsaved choices are still here.'),
+            screen.getByText('Your unsaved choices are still here: Dina Cruz.'),
         ).toBeVisible();
 
         answerPeople();
@@ -204,7 +204,7 @@ describe('ticked crew after an SOS took the screen', () => {
             ),
         ).toBeVisible();
         expect(
-            screen.queryByText('Your unsaved choices are still here.'),
+            screen.queryByText(/Your unsaved choices are still here/),
         ).toBeNull();
         expect(
             document.querySelectorAll('[data-assignment-state="selected"]'),

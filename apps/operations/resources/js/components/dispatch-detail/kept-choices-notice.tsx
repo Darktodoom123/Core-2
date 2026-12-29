@@ -1,11 +1,14 @@
 /** Says that ticked crew and units came back, and which ones could not. */
 export function KeptChoicesNotice({
     isRestored,
+    kept = [],
     dropped,
     onClear,
 }: {
     /** Restored choices are still selected and not saved. */
     isRestored: boolean;
+    /** Names and codes that came back, so nobody is saved by surprise. */
+    kept?: string[];
     dropped: string[];
     onClear: () => void;
 }) {
@@ -17,8 +20,9 @@ export function KeptChoicesNotice({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-line bg-surface-subtle px-4 py-2">
             <div role="status" className="min-w-0 text-sm text-ink">
                 {isRestored && (
-                    <p className="font-medium">
-                        Your unsaved choices are still here.
+                    <p className="font-medium break-words">
+                        Your unsaved choices are still here
+                        {kept.length > 0 ? `: ${kept.join(', ')}.` : '.'}
                     </p>
                 )}
                 {dropped.length > 0 && (

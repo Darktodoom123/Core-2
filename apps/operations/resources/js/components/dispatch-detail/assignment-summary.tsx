@@ -1,6 +1,7 @@
 import { RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import {
     Button,
     SectionCard,
@@ -15,8 +16,10 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import type { CredentialLineViewModel } from '@/types/workspace-credential-line';
 import { ActivateConfirmDialog } from './activation-dialogs';
 import { CurrentAssignments } from './current-assignments';
+import { toCredentialLine } from './dispatch-detail-helpers';
 import { focusCardHeading } from './focus-targets';
 import { firstOpenCheck } from './next-action';
 import type { NextAction, ReadinessCheck } from './next-action';
@@ -137,7 +140,12 @@ function SelectedRows({
     items,
     onRemove,
 }: {
-    items: Array<{ id: number; title: string; meta: string }>;
+    items: Array<{
+        id: number;
+        title: string;
+        meta: string;
+        credential?: CredentialLineViewModel;
+    }>;
     onRemove: (id: number) => void;
 }) {
     if (items.length === 0) {
@@ -159,6 +167,9 @@ function SelectedRows({
                         <span className="block text-xs break-words text-ink-soft">
                             {item.meta}
                         </span>
+                        {item.credential && (
+                            <CredentialLine credential={item.credential} />
+                        )}
                     </span>
                     <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold text-warning-strong">
                         Selected
@@ -404,6 +415,7 @@ export function AssignmentSummary({
                             id: candidate.id,
                             title: candidate.name,
                             meta: `${candidate.assignment_label}${unchecked?.personnel.includes(candidate.id) ? NOT_CHECKED : ''}`,
+                            credential: toCredentialLine(candidate.credential),
                         }))}
                         onRemove={(id) => {
                             const candidate = selectedPersonnel.find(

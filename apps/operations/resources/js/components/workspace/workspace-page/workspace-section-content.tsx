@@ -142,7 +142,10 @@ export function WorkspaceSectionContent({
                         />
                     ) : availableSection === 'assign' ? (
                         <AssignWorkspace
-                            users={props.dispatchResourceUsers ?? []}
+                            operators={props.operators}
+                            canViewReports={availableSections.includes(
+                                'reports',
+                            )}
                             assets={props.assets ?? []}
                             jobs={props.jobs ?? []}
                             planning={props.projectPlanning}

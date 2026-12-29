@@ -653,7 +653,8 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 facts: joinFacts([
                     operator,
                     `${countedHours.toFixed(1)} h of 10 h`,
-                    asset.code,
+                    // The shift, not the crew: it stays open after a replacement.
+                    `shift open on ${asset.code}`,
                 ]),
                 when: null,
                 actionLabel: `View hours for ${operator} (${asset.code})`,

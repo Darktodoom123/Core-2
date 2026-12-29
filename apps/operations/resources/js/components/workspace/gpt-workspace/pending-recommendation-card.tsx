@@ -8,6 +8,7 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { clockTime, humanize } from '@/lib/formatters';
@@ -21,6 +22,7 @@ import type {
     GptRecommendationViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import type { WithCredential } from '@/types/workspace-planning';
 import {
     isProposalContentHidden,
     sentenceCase,
@@ -29,6 +31,16 @@ import {
     Gpt15MinCountdown,
     RecommendationDetails,
 } from './recommendation-details';
+
+function CrewCertificate({ person }: { person: object }) {
+    const { credential } = person as WithCredential;
+
+    return credential ? (
+        <span className="block">
+            <CredentialLine credential={credential} />
+        </span>
+    ) : null;
+}
 
 export function PendingRecommendationCard({
     rec,
@@ -170,7 +182,7 @@ export function PendingRecommendationCard({
                                                 >
                                                     <strong className="font-medium">
                                                         {p.name ||
-                                                            `User #${p.user_id}`}
+                                                            'Crew member (name not recorded)'}
                                                     </strong>{' '}
                                                     <span className="text-ink-soft">
                                                         (
@@ -186,6 +198,9 @@ export function PendingRecommendationCard({
                                                             : ''}
                                                         )
                                                     </span>
+                                                    <CrewCertificate
+                                                        person={p}
+                                                    />
                                                 </li>
                                             ),
                                         )}
@@ -214,7 +229,7 @@ export function PendingRecommendationCard({
                                                     ? `${a.asset_code} · ${a.name}`
                                                     : a.name
                                                 : a.asset_code ||
-                                                  `Asset #${a.operational_asset_id}`;
+                                                  'Equipment (name not recorded)';
 
                                             return (
                                                 <li

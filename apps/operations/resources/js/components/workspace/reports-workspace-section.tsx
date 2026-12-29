@@ -181,6 +181,13 @@ export function ReportsSurface({
         if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
 
+            // The hours log's own filters do not belong to the other reports.
+            if (view === 'hours' && next !== 'hours') {
+                ['operator_id', 'flag', 'days', 'search'].forEach((name) =>
+                    url.searchParams.delete(name),
+                );
+            }
+
             if (next === 'jobs') {
                 url.searchParams.delete('report');
             } else {
