@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
+import { FleetSurface } from '@/components/workspace/fleet';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
     AssetViewModel,
@@ -222,12 +222,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={assets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -282,12 +279,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={assets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -433,12 +427,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             const { rerender } = render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={initialAssets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -462,12 +453,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             rerender(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={updatedAssets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -502,12 +490,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
 
         it('renders graceful initial EmptyState when assets or reports collections are completely empty', () => {
             const { unmount } = render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[]}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );

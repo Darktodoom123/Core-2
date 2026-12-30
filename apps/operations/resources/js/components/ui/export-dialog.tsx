@@ -1,4 +1,4 @@
-import { CheckCircle2, FileDown, X } from 'lucide-react';
+import { FileDown } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { EXPORT_RETENTION_NOTE, REVERSED_DAYS_MESSAGE } from '@/lib/export-copy';
@@ -487,85 +487,5 @@ export function ExportDialog({
                 )}
             </form>
         </Modal>
-    );
-}
-
-export interface ExportQueuedBannerProps {
-    visible?: boolean;
-    title?: string;
-    message?: string;
-    recentExportsHref?: string;
-    recentExportsLabel?: string;
-    onOpenRecentExports?: () => void;
-    onDismiss?: () => void;
-    className?: string;
-}
-
-/**
- * X4 inline confirmation banner shown on the originating page after an export is queued.
- */
-export function ExportQueuedBanner({
-    visible = true,
-    title = 'Export queued',
-    message = 'It appears in Notifications and Recent exports.',
-    recentExportsHref = '/?view=reports',
-    recentExportsLabel = 'Recent exports',
-    onOpenRecentExports,
-    onDismiss,
-    className,
-}: ExportQueuedBannerProps) {
-    if (!visible) {
-        return null;
-    }
-
-    return (
-        <div
-            role="status"
-            aria-live="polite"
-            className={cn(
-                'flex items-start gap-3 rounded-lg border border-success-strong/20 bg-success-soft p-3 text-sm text-success-strong',
-                className,
-            )}
-        >
-            <CheckCircle2
-                className="mt-0.5 h-4 w-4 shrink-0"
-                aria-hidden="true"
-            />
-            <div className="min-w-0 flex-1">
-                <p className="font-semibold">{title}</p>
-                <p className="mt-0.5 leading-5 opacity-90">
-                    {message}{' '}
-                    {onOpenRecentExports ? (
-                        <button
-                            type="button"
-                            onClick={onOpenRecentExports}
-                            className="font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        >
-                            {recentExportsLabel}
-                        </button>
-                    ) : (
-                        recentExportsHref && (
-                            <a
-                                href={recentExportsHref}
-                                className="font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            >
-                                {recentExportsLabel}
-                            </a>
-                        )
-                    )}
-                </p>
-            </div>
-            {onDismiss && (
-                <Button
-                    variant="quiet"
-                    size="iconSm"
-                    aria-label="Dismiss export notice"
-                    onClick={onDismiss}
-                    className="-my-1 -mr-1 shrink-0 text-success-strong hover:bg-surface/40 hover:text-success-strong"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-            )}
-        </div>
     );
 }

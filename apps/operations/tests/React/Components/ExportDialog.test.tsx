@@ -1,10 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-    ExportDialog,
-    ExportQueuedBanner,
-} from '@/components/ui/export-dialog';
+import { ExportDialog } from '@/components/ui/export-dialog';
 
 function ExportHarness({
     requireDateRange = true,
@@ -40,7 +37,7 @@ function ExportHarness({
     );
 }
 
-describe('ExportDialog & ExportQueuedBanner', () => {
+describe('ExportDialog', () => {
     it('renders F32 fields, filter chips, 7-day note, and validates required date range with X5 summary', () => {
         const onSubmit = vi.fn();
 
@@ -93,30 +90,5 @@ describe('ExportDialog & ExportQueuedBanner', () => {
 
         fireEvent.click(waitBtn);
         expect(onSubmit).not.toHaveBeenCalled();
-    });
-
-    it('renders X4 ExportQueuedBanner linking to Recent exports', () => {
-        const onDismiss = vi.fn();
-
-        render(
-            <ExportQueuedBanner
-                recentExportsHref="/?view=reports"
-                onDismiss={onDismiss}
-            />,
-        );
-
-        const banner = screen.getByRole('status');
-        expect(banner).toHaveTextContent('Export queued');
-        expect(banner).toHaveTextContent(
-            'It appears in Notifications and Recent exports.',
-        );
-        expect(
-            screen.getByRole('link', { name: 'Recent exports' }),
-        ).toHaveAttribute('href', '/?view=reports');
-
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Dismiss export notice' }),
-        );
-        expect(onDismiss).toHaveBeenCalledTimes(1);
     });
 });

@@ -27,11 +27,6 @@ export {
     type MapErrorBoundaryProps,
 } from './map-error-boundary';
 export {
-    FleetTelemetrySection,
-    type FleetTelemetrySectionProps,
-    AssetMapLoadingFallback,
-} from './fleet-telemetry-section';
-export {
     FleetStatusForm,
     type FleetStatusFormProps,
 } from './fleet-status-form';

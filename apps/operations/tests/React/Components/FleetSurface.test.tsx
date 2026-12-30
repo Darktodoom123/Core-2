@@ -15,7 +15,6 @@ import {
     FleetMapFailureFallback,
     FleetQueue,
     FleetSurface,
-    FleetTelemetrySection,
     MapErrorBoundary,
 } from '@/components/workspace/fleet';
 import { FleetBlockerStrip } from '@/components/workspace/fleet/fleet-blocker-strip';
@@ -742,7 +741,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toBeInTheDocument();
         });
 
-        it('displays "Speed not recorded" when speed is null and does not fabricate units for capacity', () => {
+        it('does not fabricate units for capacity, and has no telemetry tab', () => {
             const assetWithNullUnit = createAsset(
                 1,
                 'CRN-001',
@@ -775,15 +774,6 @@ describe('FleetSurface & Modular Fleet Components', () => {
             expect(
                 screen.queryByRole('tab', { name: /live telemetry/i }),
             ).not.toBeInTheDocument();
-
-            // Renders FleetTelemetrySection directly to verify speed display truth
-            render(
-                <FleetTelemetrySection
-                    asset={assetWithNullUnit}
-                    location={locationWithNullSpeed}
-                />,
-            );
-            expect(screen.getByText('Speed not recorded')).toBeInTheDocument();
         });
 
         it('renders grouped specifications and clickable source references without raw metadata rows', () => {

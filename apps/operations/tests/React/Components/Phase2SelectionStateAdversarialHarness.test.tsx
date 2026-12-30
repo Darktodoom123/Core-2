@@ -2,10 +2,7 @@ import { router } from '@inertiajs/react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-    FleetSurface,
-    FleetTelemetrySection,
-} from '@/components/workspace/fleet';
+import { FleetSurface } from '@/components/workspace/fleet';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
@@ -512,40 +509,6 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
     });
 
     describe('Edge Case 3: Map failure caught by MapErrorBoundary allows asset queue and detail pane to remain fully interactive', () => {
-        it('isolates WebGL / Leaflet runtime crash in FleetTelemetrySection without crashing', async () => {
-            const consoleErrorSpy = vi
-                .spyOn(console, 'error')
-                .mockImplementation(() => {});
-
-            const asset = createAsset(1, 'CRN-555', 'crane');
-            const loc = createLocation(1, 'fresh');
-
-            // Force map crash
-            mapShouldThrow = true;
-
-            render(<FleetTelemetrySection asset={asset} location={loc} />);
-
-            // Invariant: MapErrorBoundary caught the error! (await Suspense resolution)
-            expect(await screen.findByRole('alert')).toBeInTheDocument();
-            expect(
-                screen.getByText('Asset Map Preview Unavailable'),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByText(/Unable to render map preview for this unit/i),
-            ).toBeInTheDocument();
-
-            // CRITICAL INVARIANT: Telemetry coordinates and speed DL are intact
-            expect(
-                screen.getByText('Location', { selector: 'dt' }),
-            ).toBeInTheDocument();
-            expect(screen.getByText('Current Speed')).toBeInTheDocument();
-            expect(
-                screen.getAllByText(/45 km\/h/i).length,
-            ).toBeGreaterThanOrEqual(1);
-
-            consoleErrorSpy.mockRestore();
-        });
-
         it('shows map failure without blocking the fleet queue, detail pane, and tabs', async () => {
             const consoleErrorSpy = vi
                 .spyOn(console, 'error')

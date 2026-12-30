@@ -2,9 +2,9 @@ import { router } from '@inertiajs/react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FleetSurface } from '@/components/workspace/fleet';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import { setCachedLocationName } from '@/services/reverse-geocoder';
 import type {
@@ -273,12 +273,9 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             });
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[asset]}
-                    fuelRequests={[]}
                     locations={[staleLoc]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -323,12 +320,9 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             });
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[asset]}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -407,12 +401,9 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             });
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[asset]}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -431,12 +422,9 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             });
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[assetNoCap]}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
