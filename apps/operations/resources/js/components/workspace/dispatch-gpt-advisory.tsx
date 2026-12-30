@@ -7,6 +7,7 @@ import {
     RecommendationDetails,
     RejectGptModal,
 } from '@/components/workspace/gpt-workspace-section';
+import { keepPageOnFailure } from '@/lib/background-check';
 import {
     acceptsNewAssignments,
     hasProposedResources,
@@ -176,6 +177,7 @@ function LegacyDispatchGptAdvisory({
             attempts += 1;
             router.reload({
                 only: ['gptRecommendations'],
+                ...keepPageOnFailure,
             });
         }, 3500);
 

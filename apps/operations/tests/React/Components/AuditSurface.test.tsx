@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditChanges } from '@/components/workspace/audit/audit-labels';
 import { AuditSurface } from '@/components/workspace/audit/audit-surface';
 import { discardDrafts } from '@/hooks/use-kept-draft';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { formatDateTime } from '@/lib/formatters';
 
 vi.mock('@inertiajs/react', () => ({
@@ -319,6 +320,7 @@ describe('AuditSurface', () => {
             });
             expect(router.reload).toHaveBeenCalledWith({
                 only: ['reportExports'],
+                ...keepPageOnFailure,
             });
         } finally {
             vi.useRealTimers();

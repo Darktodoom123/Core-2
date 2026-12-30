@@ -10,6 +10,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Button, EmptyState } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { EXPORT_RETENTION_NOTE } from '@/lib/export-copy';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -56,7 +57,7 @@ export function ExportsSurface({
         }
 
         const interval = window.setInterval(() => {
-            router.reload({ only: ['reportExports'] });
+            router.reload({ only: ['reportExports'], ...keepPageOnFailure });
         }, 4000);
 
         return () => window.clearInterval(interval);

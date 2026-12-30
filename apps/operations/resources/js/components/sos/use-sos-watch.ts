@@ -1,12 +1,11 @@
 import { router } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { getEcho } from '@/echo';
+import { keepPageOnFailure } from '@/lib/background-check';
 
 export const SOS_WATCH_INTERVAL_MS = 15_000;
 /** A stuck request must not hold back the next check. */
 export const SOS_WATCH_TIMEOUT_MS = 10_000;
-
-const UNAUTHENTICATED = 401;
 
 /**
  * Keeps the SOS strip current on pages that load nothing by themselves, such as
@@ -40,11 +39,7 @@ export function useSosWatch(enabled: boolean) {
                         cancel();
                     }, SOS_WATCH_TIMEOUT_MS);
                 },
-                // A failed check leaves the page, and unsaved work on it, alone.
-                // Only a lost session goes on, to the sign-in page.
-                onHttpException: ({ status }) =>
-                    status === UNAUTHENTICATED ? undefined : false,
-                onNetworkError: () => false,
+                ...keepPageOnFailure,
                 onFinish: () => {
                     window.clearTimeout(giveUp);
                     asking = false;

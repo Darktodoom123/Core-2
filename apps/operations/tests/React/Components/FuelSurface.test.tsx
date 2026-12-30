@@ -17,6 +17,7 @@ import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-deta
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { forgetDecided } from '@/components/workspace/fuel/surface/just-decided';
 import { discardDrafts } from '@/hooks/use-kept-draft';
+import { keepPageOnFailure } from '@/lib/background-check';
 import type {
     FuelRequestViewModel,
     WorkspaceCapabilities,
@@ -2919,6 +2920,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             });
             expect(router.reload).toHaveBeenCalledWith({
                 only: ['reportExports'],
+                ...keepPageOnFailure,
             });
 
             openFuelExport();

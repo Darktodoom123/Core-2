@@ -3,6 +3,7 @@ import { Download } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { EXPORT_RETENTION_NOTE } from '@/lib/export-copy';
 import type { ReportExportViewModel } from '@/types/workspace';
 
@@ -56,7 +57,11 @@ export function ExportReadyDialog({
         }
 
         const timer = window.setInterval(
-            () => router.reload({ only: ['reportExports'] }),
+            () =>
+                router.reload({
+                    only: ['reportExports'],
+                    ...keepPageOnFailure,
+                }),
             4000,
         );
 

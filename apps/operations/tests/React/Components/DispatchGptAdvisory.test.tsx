@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
+import { keepPageOnFailure } from '@/lib/background-check';
 import type {
     DispatchJobViewModel,
     GptRecommendationViewModel,
@@ -676,6 +677,7 @@ describe('dispatch GPT advisory', () => {
 
             expect(router.reload).toHaveBeenCalledWith({
                 only: ['gptRecommendations'],
+                ...keepPageOnFailure,
             });
             expect(router.reload).toHaveBeenCalledTimes(1);
 
@@ -982,6 +984,7 @@ describe('dispatch GPT advisory', () => {
             );
             expect(router.reload).toHaveBeenCalledWith({
                 only: ['gptRecommendations'],
+                ...keepPageOnFailure,
             });
 
             rerender(

@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button } from '@/components/ui';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type {
     DispatchJobViewModel,
@@ -156,7 +157,10 @@ export function DispatchBlockerAdvisory({
         let attempts = 0;
         const timer = window.setInterval(() => {
             attempts += 1;
-            router.reload({ only: ['gptRecommendations'] });
+            router.reload({
+                only: ['gptRecommendations'],
+                ...keepPageOnFailure,
+            });
 
             if (attempts >= 17) {
                 window.clearInterval(timer);

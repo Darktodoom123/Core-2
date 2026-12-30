@@ -2,6 +2,7 @@ import { router, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
 import { useCallback, useEffect, useRef } from 'react';
 import { getEcho } from '@/echo';
+import { keepPageOnFailure } from '@/lib/background-check';
 import type {
     RefreshMode,
     RefreshScope,
@@ -153,6 +154,7 @@ export function useWorkspaceRefresh({
                     preserveUrl: true,
                     only: gptProps,
                     preserveErrors: true,
+                    ...keepPageOnFailure,
                 });
 
                 return;
@@ -185,13 +187,19 @@ export function useWorkspaceRefresh({
                 preserveErrors: true,
                 onSuccess: (page) => markRefreshSuccess(scope, page),
                 onError: () => markRefreshFailure(scope, DEFAULT_REFRESH_ERROR),
-                onHttpException: () =>
-                    markRefreshFailure(scope, DEFAULT_REFRESH_ERROR),
-                onNetworkError: () =>
+                onHttpException: (response) => {
+                    markRefreshFailure(scope, DEFAULT_REFRESH_ERROR);
+
+                    return keepPageOnFailure.onHttpException(response);
+                },
+                onNetworkError: () => {
                     markRefreshFailure(
                         scope,
                         'The network is unavailable. Current data is still shown.',
-                    ),
+                    );
+
+                    return keepPageOnFailure.onNetworkError();
+                },
                 onCancel: () =>
                     markRefreshFailure(scope, 'The refresh was cancelled.'),
                 onFinish: () => finishRefresh(scope),
@@ -311,13 +319,19 @@ export function useWorkspaceRefresh({
             onSuccess: (page) => markRefreshSuccess('workspace', page),
             onError: () =>
                 markRefreshFailure('workspace', DEFAULT_REFRESH_ERROR),
-            onHttpException: () =>
-                markRefreshFailure('workspace', DEFAULT_REFRESH_ERROR),
-            onNetworkError: () =>
+            onHttpException: (response) => {
+                markRefreshFailure('workspace', DEFAULT_REFRESH_ERROR);
+
+                return keepPageOnFailure.onHttpException(response);
+            },
+            onNetworkError: () => {
                 markRefreshFailure(
                     'workspace',
                     'The network is unavailable. Current data is still shown.',
-                ),
+                );
+
+                return keepPageOnFailure.onNetworkError();
+            },
             onFinish: () => finishRefresh('workspace'),
         }),
         {

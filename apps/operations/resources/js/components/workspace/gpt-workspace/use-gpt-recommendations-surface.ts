@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useEscapeClose } from '@/hooks/use-escape-close';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { csrfHeaders } from '@/lib/csrf';
 import type { GptRecommendationViewModel } from '@/types/workspace';
 import {
@@ -334,6 +335,7 @@ export function useGptRecommendationsSurface({
             attempts += 1;
             router.reload({
                 only: ['gptRecommendations'],
+                ...keepPageOnFailure,
             });
         }, 4000);
 

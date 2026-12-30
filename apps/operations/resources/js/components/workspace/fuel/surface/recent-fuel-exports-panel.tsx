@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { ReportExportViewModel } from '@/types/workspace';
@@ -37,7 +38,7 @@ export function RecentFuelExportsPanel({
         }
 
         const interval = window.setInterval(() => {
-            router.reload({ only: ['reportExports'] });
+            router.reload({ only: ['reportExports'], ...keepPageOnFailure });
         }, 4000);
 
         return () => window.clearInterval(interval);
