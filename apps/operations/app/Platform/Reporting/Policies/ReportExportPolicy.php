@@ -6,6 +6,7 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportStatus;
+use App\Platform\Reporting\Exports\ReportExportCatalog;
 use App\Platform\Reporting\Models\ReportExport;
 
 class ReportExportPolicy
@@ -40,7 +41,9 @@ class ReportExportPolicy
         return $this->canAccessExports($user)
             && $export->isDownloadable()
             && ((int) $user->id === (int) $export->user_id || $user->hasRole(RoleName::SystemAdministrator->value))
-            && $this->canCreateExports($user);
+            && $this->canCreateExports($user)
+            // The right to this data may be gone since the file was asked for.
+            && app(ReportExportCatalog::class)->dataset($export->export_type)->authorize($user);
     }
 
     public function retry(User $user, ReportExport $export): bool

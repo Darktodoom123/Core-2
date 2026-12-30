@@ -10,6 +10,8 @@ use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Queries\UserNotificationsQuery;
+use App\Platform\Reporting\Http\Requests\ReportPeriodRequest;
+use App\Platform\Reporting\Support\ReportPeriod;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Workspace\Queries\DispatchDeskIncomingQuery;
 use App\Platform\Workspace\Queries\DispatchDeskJobsQuery;
@@ -38,7 +40,7 @@ final class OperationsWorkspaceController extends Controller
 
     /** @var array<string, list<string>> */
     private const SECTION_PROPS = [
-        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'assets_pagination', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday', 'crewStanding'],
+        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'assets_pagination', 'fuelRequests', 'fuelRequests_stats', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday', 'crewStanding'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'dispatch_desk_counts', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
         'assign' => ['operators', 'jobs', 'assets', 'assets_total', 'projectPlanning'],
@@ -110,11 +112,12 @@ final class OperationsWorkspaceController extends Controller
         // On the hours report `search` is an operator's name, not a job report search.
         $isHoursReport = $request->query('report') === 'hours';
 
-        /** @var array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $reportFilters */
+        /** @var array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, period?: ReportPeriod|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $reportFilters */
         $reportFilters = [
             'search' => $request->query('report_search') ?? ($initialSection === 'reports' && ! $isHoursReport ? ($request->query('search') ?? $request->query('q')) : null),
             'job_id' => $request->integer('job_id') ?: ($request->integer('dispatch_id') ?: null),
             'meter_flagged' => $request->boolean('report_meter_flagged') || $request->boolean('meter_flagged'),
+            'period' => self::completionRecordDays($request),
             'page' => $request->integer('report_page') ?: ($initialSection === 'reports' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('report_per_page') ?: 25,
             'selected_id' => $request->integer('job_report') ?: null,
@@ -203,6 +206,23 @@ final class OperationsWorkspaceController extends Controller
         return array_values(array_unique(array_merge(...array_values(self::SECTION_PROPS))));
     }
 
+    /**
+     * The days of the completion record list. The report itself starts on this week, as
+     * every report does; `days=all`, one job's records and other pages list every date.
+     */
+    private static function completionRecordDays(Request $request): ?ReportPeriod
+    {
+        if ($request->query('days') === 'all') {
+            return null;
+        }
+
+        $opensReport = $request->query('report') === 'jobs' && ! $request->query('job_id') && ! $request->query('dispatch_id');
+
+        return ReportPeriodRequest::fromAddress($request, 'from', 'to')
+            ?? ReportPeriodRequest::fromAddress($request, 'report_from', 'report_to')
+            ?? ($opensReport ? ReportPeriod::thisWeek() : null);
+    }
+
     /** A query value like `?search[]=x` arrives as a list; treat it as absent. */
     private static function text(mixed $value): ?string
     {
@@ -232,7 +252,7 @@ final class OperationsWorkspaceController extends Controller
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
-     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
+     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, period?: ReportPeriod|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  list<string>|null  $requestedProps
      * @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $archiveFilters
      * @return array<string, mixed>
@@ -281,6 +301,10 @@ final class OperationsWorkspaceController extends Controller
                 }
                 if ($wants('fuelRequests')) {
                     $data['fuelRequests'] = OperationsWorkspaceViewModel::fuelRequests($this->recordData->fetchFuelRequests($user));
+                }
+                if ($wants('fuelRequests_stats')) {
+                    // The list above is the newest requests only; Today's flagged count covers them all.
+                    $data['fuelRequests_stats'] = app(WorkspaceFuelRequestsQuery::class)->counts($user);
                 }
                 if ($wants('locations')) {
                     $data['locations'] = OperationsWorkspaceViewModel::locations($this->assetData->fetchLocations($user, $overviewAssets, $overviewAssetsTotal, $data['assets'] ?? []));
@@ -406,6 +430,7 @@ final class OperationsWorkspaceController extends Controller
                 if ($wants('fuelRequests') || $wants('fuelRequests_total') || $wants('fuelRequests_pagination')) {
                     $fuelQuery = app(WorkspaceFuelRequestsQuery::class);
                     $fuelPaginator = $fuelQuery->paginate($user, $fuelFilters);
+                    $keptOpenId = null;
                     if ($wants('fuelRequests')) {
                         $fuelCollection = $fuelPaginator->getCollection();
                         $selectedFuelId = $fuelFilters['selected_id'] ?? null;
@@ -413,6 +438,7 @@ final class OperationsWorkspaceController extends Controller
                             $deepLinkedFuel = $fuelQuery->findVisibleById($user, $selectedFuelId);
                             if ($deepLinkedFuel !== null) {
                                 $fuelCollection = $fuelCollection->push($deepLinkedFuel);
+                                $keptOpenId = (int) $deepLinkedFuel->id;
                             }
                         }
                         $data['fuelRequests'] = OperationsWorkspaceViewModel::fuelRequests($fuelCollection);
@@ -424,6 +450,8 @@ final class OperationsWorkspaceController extends Controller
                             'last_page' => $fuelPaginator->lastPage(),
                             'per_page' => $fuelPaginator->perPage(),
                             'total' => $fuelPaginator->total(),
+                            // A row the filtered total does not count, shown because it is open.
+                            ...($keptOpenId === null ? [] : ['kept_open_id' => $keptOpenId]),
                         ];
                     }
                 }
@@ -599,7 +627,7 @@ final class OperationsWorkspaceController extends Controller
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
-     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
+     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, period?: ReportPeriod|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $archiveFilters
      */
     private function resolveSectionProp(
@@ -626,7 +654,7 @@ final class OperationsWorkspaceController extends Controller
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $fuelFilters
-     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
+     * @param  array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, period?: ReportPeriod|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $reportFilters
      * @param  array{search?: string|null, page?: int|null, per_page?: int|null}  $archiveFilters
      */
     private function standaloneProp(

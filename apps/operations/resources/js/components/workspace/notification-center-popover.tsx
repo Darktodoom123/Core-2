@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Bell, Inbox, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
 import type {
     NotificationViewModel,
     WorkspaceSection,
@@ -91,6 +92,8 @@ export function NotificationCenterPopover({
             filter === 'unread' ? isUnread(notification) : true,
         )
         .slice(0, 6);
+
+    useCloseForSos(() => setOpen(false), { isShellPopup: true });
 
     useEffect(() => {
         if (!open) {

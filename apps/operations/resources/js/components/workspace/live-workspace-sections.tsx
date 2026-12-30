@@ -39,7 +39,6 @@ export function LiveWorkspaceSection({
     approvals,
     capabilities,
     jobReports = [],
-    jobReportsTotal,
     jobReportsPagination,
     reportExports = [],
     notifications = [],
@@ -66,7 +65,6 @@ export function LiveWorkspaceSection({
     approvals: ApprovalViewModel[];
     capabilities: WorkspaceCapabilities;
     jobReports?: JobReportViewModel[];
-    jobReportsTotal?: number;
     jobReportsPagination?: PaginationMeta;
     reportExports?: ReportExportViewModel[];
     notifications?: NotificationViewModel[];
@@ -131,7 +129,6 @@ export function LiveWorkspaceSection({
                     exports={reportExports}
                     activeSosIncidents={activeSosIncidents}
                     capabilities={capabilities}
-                    total={jobReportsTotal}
                     pagination={jobReportsPagination}
                 />
             );

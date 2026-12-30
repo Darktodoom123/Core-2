@@ -416,6 +416,28 @@ describe('FieldExecutionWorkspace', () => {
         expect(steps[4]).toHaveTextContent('WorkingNot yet');
     });
 
+    it("times the Completed step from the job's completion when no milestone did", () => {
+        render(
+            <FieldExecutionWorkspace
+                job={{ ...job, completed_at: '2026-09-08T02:40:00Z' }}
+                execution={{
+                    ...execution,
+                    status: { value: 'completed', label: 'Completed' },
+                    milestones: [],
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+        const steps = within(
+            screen.getByRole('list', { name: 'Field progress' }),
+        ).getAllByRole('listitem');
+
+        expect(steps[5]).toHaveTextContent(/Completed.*10:40/);
+        expect(steps[4]).toHaveTextContent('WorkingTime not recorded');
+    });
+
     it('keeps the newest delay in view and earlier ones closed, and calls them history once completed', () => {
         const delay = (id: number, label: string) => ({
             id,

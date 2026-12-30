@@ -250,19 +250,25 @@ describe('OperationsOverviewDashboard', () => {
             />,
         );
 
-        // The waiting fuel request is a decision for this manager.
-        const hero = screen.getByRole('region', {
-            name: /^Fuel request · 150 L diesel$/,
-        });
-        // No total until today's jobs are checked.
-        expect(hero).toHaveTextContent(/Next decision(?! ·)/);
+        // No decision and no total until today's jobs are checked: they move.
+        expect(
+            screen.getByRole('region', { name: 'Checking what needs you…' }),
+        ).toHaveTextContent(/Next decision(?! ·)/);
+        expect(
+            screen.queryByRole('region', { name: /^Fuel request/ }),
+        ).not.toBeInTheDocument();
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
         ).toHaveTextContent(/\d+ of \d+ ready now · \d+ free · \d+ on a job/);
         expect(
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
-        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
+        // The waiting fuel request is a decision for this manager.
+        expect(
+            await screen.findByRole('region', {
+                name: /^Fuel request · 150 L diesel$/,
+            }),
+        ).toHaveTextContent(/Next decision · 1 of \d/);
 
         // The old dashboard pieces are gone from Today.
         expect(

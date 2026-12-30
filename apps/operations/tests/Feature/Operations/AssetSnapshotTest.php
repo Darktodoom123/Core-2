@@ -105,11 +105,14 @@ it('adds up the fuel of this Manila week and compares it with the expected rate'
     snapshotFuel($this->manager, $other, '2026-12-01 09:00:00', ['quantity_litres' => 700]);
 
     $fuel = $this->actingAs($this->manager)->getJson($this->url)->assertOk()->json('data.fuel');
+    $weekly = $this->actingAs($this->manager)->getJson('/operations/reports/weekly-fuel-summary')->assertOk()->json('data.by_asset');
+    $row = collect($weekly)->firstWhere('asset_code', 'TRK-SNAP');
 
     expect($fuel)->toEqual([
         'litres' => 200, 'logs_count' => 2, 'requested_litres' => 180, 'burn_rate' => 3.33, 'baseline_burn_rate' => 4,
         'burn_rate_unit' => 'km/L', 'variance_percent' => 20, 'anomalies_count' => 1,
-    ]);
+    ])->and($fuel['burn_rate'])->toEqual($row['average_burn_rate'])
+        ->and($fuel['variance_percent'])->toEqual($row['over_percent']);
 });
 
 it('gives the same utilization as the weekly utilization route', function (): void {

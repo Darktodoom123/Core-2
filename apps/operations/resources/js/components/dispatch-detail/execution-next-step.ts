@@ -136,6 +136,12 @@ export function progressSteps(job: Job, execution: Execution): ProgressStep[] {
             (milestone) => milestone.status.value === value,
         );
 
+        // Without a field record these two still have a time of their own.
+        const otherwise =
+            (value === 'accepted' && accepted?.at) ||
+            (value === 'completed' && job.completed_at) ||
+            null;
+
         return {
             value,
             label,
@@ -145,9 +151,7 @@ export function progressSteps(job: Job, execution: Execution): ProgressStep[] {
                     : index < current
                       ? 'reached'
                       : 'ahead',
-            recordedAt:
-                recorded[recorded.length - 1]?.recorded_at ??
-                (value === 'accepted' ? (accepted?.at ?? null) : null),
+            recordedAt: recorded[recorded.length - 1]?.recorded_at ?? otherwise,
         };
     });
 }

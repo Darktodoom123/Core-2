@@ -630,6 +630,87 @@ describe('ManagerToday decisions about dispatches', () => {
         },
     );
 
+    it('puts nothing to press where a row may move until both days are in', () => {
+        const handledToday: HandledTodayItemViewModel[] = [
+            {
+                id: 1,
+                action: 'approval.decided',
+                label: 'Approval decided',
+                subject_type: 'App\\Models\\DispatchJob',
+                subject_id: 42,
+                summary: 'DSP-42 · Approved',
+                occurred_at: '2026-11-19T07:15:00Z',
+            },
+        ];
+        const view = () => (
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+                handledToday={handledToday}
+            />
+        );
+        dispatches.today = { status: 'ready', jobs: [declinedJob] };
+        dispatches.tomorrow = { status: 'loading', jobs: [] };
+        const { rerender } = render(view());
+
+        // A safety item that is already known is said at once.
+        expect(
+            within(
+                screen.getByRole('list', { name: 'Already known' }),
+            ).getByText('Operator past 9 h DOLE-OSHC warning'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /View hours/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', { name: 'Also waiting' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('heading', { name: /declined/ }),
+        ).not.toBeInTheDocument();
+
+        // It sits below the list, which would push it down.
+        expect(
+            screen.queryByRole('button', { name: /Handled today/ }),
+        ).not.toBeInTheDocument();
+
+        dispatches.tomorrow = { status: 'ready', jobs: [] };
+        rerender(view());
+        expect(
+            screen.getByRole('button', { name: /Handled today/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', { name: 'Already known' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { name: /declined/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+
+        // A later check, such as after midnight, never takes the list away.
+        dispatches.tomorrow = { status: 'loading', jobs: [] };
+        rerender(view());
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows the list with a note when a day could not be checked', () => {
+        dispatches.tomorrow = { status: 'error', jobs: [] };
+        show();
+
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+    });
+
     it('gives no count while tomorrow is still being checked', () => {
         dispatches.tomorrow = { status: 'loading', jobs: [] };
         const onNeedCountChange = show();

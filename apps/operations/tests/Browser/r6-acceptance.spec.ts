@@ -74,42 +74,29 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.manager, fixtures.password);
-        await page.goto('/?view=reports');
+        await page.goto('/?view=reports&report=exports');
         await expect(
             page.getByRole('heading', { name: /Reports/i }),
         ).toBeVisible();
-        await page.getByRole('button', { name: /Export records/i }).click();
-        const exportDialog = page.getByRole('dialog', {
-            name: 'Export records',
-        });
-        await expect(exportDialog).toBeVisible();
-        const restrictedExportRow = exportDialog
-            .getByRole('row')
+        const files = page.getByRole('list', { name: 'Generated files' });
+        const restrictedRow = files
+            .getByRole('listitem')
             .filter({ hasText: 'XLSX' });
         await expect(
-            restrictedExportRow.getByText('Owner or system admin only', {
-                exact: true,
-            }),
+            restrictedRow.getByText('Owner or admin only', { exact: true }),
         ).toBeVisible();
         await expect(
-            restrictedExportRow.getByRole('link', { name: 'Download' }),
+            restrictedRow.getByRole('link', { name: /^Download/ }),
         ).toHaveCount(0);
-        await expect(
-            page.getByRole('link', { name: 'Download' }).first(),
-        ).toBeVisible();
         expect(
-            await page.getByRole('link', { name: 'Download' }).count(),
+            await files.getByRole('link', { name: /^Download/ }).count(),
         ).toBeGreaterThanOrEqual(2);
-        const csvUrl = (await page
-            .locator('tbody tr')
-            .filter({ hasText: 'csv' })
-            .getByRole('link', { name: 'Download' })
+        const csvUrl = (await files
+            .getByRole('link', { name: /^Download .* csv$/i })
             .first()
             .getAttribute('href')) as string;
-        const pdfUrl = (await page
-            .locator('tbody tr')
-            .filter({ hasText: 'pdf' })
-            .getByRole('link', { name: 'Download' })
+        const pdfUrl = (await files
+            .getByRole('link', { name: /^Download .* pdf$/i })
             .first()
             .getAttribute('href')) as string;
 

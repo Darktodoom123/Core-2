@@ -138,10 +138,11 @@ final class DispatchResourceEligibility
         $onHold = in_array($availability['value'], self::UNASSIGNABLE_AVAILABILITY, true);
         $accountReason = $account['value'] === 'active' ? null : 'Account is '.strtolower($account['label']);
 
+        ['credentials' => $credentials, 'blocked' => $blocked] = $this->standingCredentials($user, $at);
+
         $roles = [];
-        $credentials = [];
         foreach (self::STANDING_ASSIGNMENT_TYPES as $type) {
-            $credential = CredentialSummary::required($this->credentials($user), $type, $at);
+            $credential = $credentials[$type];
             $blockedByCredential = in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true);
             $reason = match (true) {
                 $accountReason !== null => $accountReason,
@@ -150,7 +151,6 @@ final class DispatchResourceEligibility
                 $onHold => $availability['label'],
                 default => null,
             };
-            $credentials[] = $credential;
             $roles[] = [
                 'type' => $type,
                 'label' => $this->personnelAssignmentLabel($type),
@@ -159,14 +159,9 @@ final class DispatchResourceEligibility
             ];
         }
 
-        $credentialBlocked = array_filter(
-            $credentials,
-            static fn (array $credential): bool => ! in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true),
-        ) === [];
-
         [$state, $reason] = match (true) {
             $accountReason !== null => ['blocked', $accountReason],
-            $credentialBlocked => ['blocked', $this->standingCredentialSummary($credentials)],
+            $blocked !== null => ['blocked', $blocked['reason']],
             $onHold => ['unavailable', $availability['label']],
             ! in_array(true, array_column($roles, 'eligible'), true) => ['blocked', $roles[0]['reason']],
             $availability['value'] === 'not_recorded' => ['check', 'Availability not recorded'],
@@ -175,6 +170,38 @@ final class DispatchResourceEligibility
         };
 
         return ['state' => $state, 'reason' => $reason, 'roles' => $roles];
+    }
+
+    /**
+     * The certificate and licence an Operator is judged by before any job is chosen, and why
+     * they alone keep the person off every job. The Operators report reads the same answer.
+     *
+     * @return array{
+     *     credentials: array<string, array{kind: string|null, label: string, name: string|null, kind_label: string, status: string, expires_at: string|null, expires_soon: bool}>,
+     *     blocked: array{status: string, reason: string}|null
+     * } `blocked.status` is that of the paper the reason speaks of, `missing` when neither is recorded
+     */
+    public function standingCredentials(User $user, CarbonInterface $at): array
+    {
+        $credentials = [];
+        foreach (self::STANDING_ASSIGNMENT_TYPES as $type) {
+            $credentials[$type] = CredentialSummary::required($this->credentials($user), $type, $at);
+        }
+
+        $usable = array_filter(
+            $credentials,
+            static fn (array $credential): bool => ! in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true),
+        );
+        if ($usable !== []) {
+            return ['credentials' => $credentials, 'blocked' => null];
+        }
+
+        $recorded = array_filter($credentials, static fn (array $credential): bool => $credential['status'] !== 'missing');
+        $spoken = reset($recorded);
+
+        return ['credentials' => $credentials, 'blocked' => $spoken === false
+            ? ['status' => 'missing', 'reason' => 'No operator certification or driver licence recorded']
+            : ['status' => $spoken['status'], 'reason' => $this->standingCredentialReason($spoken)]];
     }
 
     /**
@@ -368,18 +395,6 @@ final class DispatchResourceEligibility
             'not_yet_valid' => ucfirst($name).' is not valid yet',
             default => ucfirst($name).' is not active',
         };
-    }
-
-    /** @param  list<array{kind: string|null, status: string, expires_at: string|null}>  $credentials */
-    private function standingCredentialSummary(array $credentials): string
-    {
-        foreach ($credentials as $credential) {
-            if ($credential['status'] !== 'missing') {
-                return $this->standingCredentialReason($credential);
-            }
-        }
-
-        return 'No operator certification or driver licence recorded';
     }
 
     /** @return Collection<int, PersonnelCredential> */

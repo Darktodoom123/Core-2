@@ -4,6 +4,11 @@ import React, { useId, useMemo, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
 import { FleetEmptyState } from '@/components/workspace/fleet/fleet-detail-primitives';
 import { formatDurationMinutes } from '@/components/workspace/reports/job-report-export';
+import {
+    periodLabel,
+    readReportPeriod,
+} from '@/components/workspace/reports/report-period';
+import type { ReportDays } from '@/components/workspace/reports/report-period';
 import { useCursorFeed } from '@/hooks/use-cursor-feed';
 import { csrfHeaders } from '@/lib/csrf';
 import { localDateTimeToIso } from '@/lib/date-utils';
@@ -12,7 +17,6 @@ import { cn } from '@/lib/utils';
 
 export type ShiftHistoryFlag =
     'all' | 'near_limit' | 'cap_reached' | 'uncertified' | 'open';
-type ShiftHistoryRange = 'all' | '7' | '30' | '90' | '365';
 
 export interface ShiftHistoryRecord {
     id: number;
@@ -37,7 +41,8 @@ export interface ShiftHistoryRecord {
 
 interface ShiftHistoryQueryState {
     flag: ShiftHistoryFlag;
-    range: ShiftHistoryRange;
+    /** The days chosen for all reports; null is every date. */
+    days: ReportDays | null;
     search: string;
     /** One operator's hours, as linked from their details on Assign. */
     operatorId: number | null;
@@ -45,7 +50,6 @@ interface ShiftHistoryQueryState {
 
 const PAGE_SIZE = 20;
 const CAP_MINUTES = 600;
-const DEFAULT_RANGE: ShiftHistoryRange = '30';
 
 const FLAG_OPTIONS: ReadonlyArray<readonly [ShiftHistoryFlag, string]> = [
     ['all', 'All shifts'],
@@ -53,14 +57,6 @@ const FLAG_OPTIONS: ReadonlyArray<readonly [ShiftHistoryFlag, string]> = [
     ['cap_reached', 'Hit 10h cap'],
     ['uncertified', 'Not certified'],
     ['open', 'Open now'],
-];
-
-const RANGE_OPTIONS: ReadonlyArray<readonly [ShiftHistoryRange, string]> = [
-    ['7', 'Last 7 days'],
-    ['30', 'Last 30 days'],
-    ['90', 'Last 90 days'],
-    ['365', 'Last 12 months'],
-    ['all', 'All time'],
 ];
 
 const fieldClass =
@@ -84,8 +80,9 @@ export function shiftHistoryParams(
         params.set('flag', query.flag);
     }
 
-    if (query.range !== 'all') {
-        params.set('days', query.range);
+    if (query.days) {
+        params.set('from', query.days.from);
+        params.set('to', query.days.to);
     }
 
     if (query.search.trim() !== '') {
@@ -107,14 +104,12 @@ function readQuery(url: string): ShiftHistoryQueryState {
     const flag = FLAG_OPTIONS.find(
         ([value]) => value === params.get('flag'),
     )?.[0];
-    const range = RANGE_OPTIONS.find(
-        ([value]) => value === params.get('days'),
-    )?.[0];
+    const { from, to, all } = readReportPeriod(url);
     const operatorId = Number(params.get('operator_id'));
 
     return {
         flag: flag ?? 'all',
-        range: range ?? DEFAULT_RANGE,
+        days: all ? null : { from, to },
         search: (params.get('search') ?? '').slice(0, 100),
         operatorId:
             Number.isSafeInteger(operatorId) && operatorId > 0
@@ -128,7 +123,6 @@ function writeQuery(query: ShiftHistoryQueryState): void {
     const url = new URL(window.location.href);
     const values: Record<string, string | null> = {
         flag: query.flag === 'all' ? null : query.flag,
-        days: query.range === DEFAULT_RANGE ? null : query.range,
         search: query.search.trim() || null,
         operator_id:
             query.operatorId === null ? null : String(query.operatorId),
@@ -303,12 +297,7 @@ export function ShiftHistoryLog() {
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        applyQuery({
-            search: String(data.get('search') ?? ''),
-            range: String(
-                data.get('range') ?? DEFAULT_RANGE,
-            ) as ShiftHistoryRange,
-        });
+        applyQuery({ search: String(data.get('search') ?? '') });
     };
 
     return (
@@ -387,10 +376,10 @@ export function ShiftHistoryLog() {
 
             <search>
                 <form
-                    key={`${query.search}|${query.range}`}
+                    key={query.search}
                     onSubmit={handleSubmit}
                     aria-label="Filter hours history"
-                    className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end"
+                    className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
                 >
                     <div className="flex flex-col gap-1">
                         <label
@@ -409,26 +398,6 @@ export function ShiftHistoryLog() {
                             enterKeyHint="search"
                             className={fieldClass}
                         />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor={`${id}-range`}
-                            className="text-xs font-medium text-ink-soft"
-                        >
-                            Period
-                        </label>
-                        <select
-                            id={`${id}-range`}
-                            name="range"
-                            defaultValue={query.range}
-                            className={fieldClass}
-                        >
-                            {RANGE_OPTIONS.map(([value, label]) => (
-                                <option key={value} value={value}>
-                                    {label}
-                                </option>
-                            ))}
-                        </select>
                     </div>
                     <Button type="submit" variant="secondary" size="sm">
                         Apply filters
@@ -469,7 +438,11 @@ export function ShiftHistoryLog() {
                 <FleetEmptyState
                     icon={Clock}
                     title="No shifts match these filters."
-                    description="Shifts appear here once operators start them in the field app."
+                    description={
+                        query.days
+                            ? `No shift started between ${periodLabel(query.days.from, query.days.to)} with these filters. Choose other dates above.`
+                            : 'Shifts appear here once operators start them in the field app.'
+                    }
                 />
             ) : (
                 feed.records.length > 0 && (
@@ -681,7 +654,7 @@ function ShiftRow({
                                 {' · '}
                                 <a
                                     href={jobHref(shift.dispatch_job.id)}
-                                    className="font-medium text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                    className="font-medium text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden max-lg:inline-flex max-lg:min-h-11 max-lg:items-center"
                                 >
                                     {shift.dispatch_job.reference}
                                 </a>

@@ -210,7 +210,7 @@ function reports101And102() {
 describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', () => {
     beforeEach(() => {
         mockPageErrors = {};
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
     });
 
     describe('Invariant 1: AssetsSurface Selection and Filtering Invariant', () => {

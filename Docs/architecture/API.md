@@ -305,7 +305,12 @@ Asset-document write routes stand in until Core 4 (`IF-C4-001`) connects, and pe
 | GET | `/operations/notifications` | List the authenticated user's notifications | Transitional JSON |
 | POST | `/operations/notifications/{notification}/read` | Mark an authorized notification as read | Redirect/flash or JSON |
 | GET | `/operations/reports/daily-summary` | Generate an authorized daily operations summary | Transitional JSON |
-| GET | `/operations/reports/weekly-fuel-summary` | Weekly aggregate fuel consumption, burn rate variances, and anomalies | Transitional JSON |
+| GET | `/operations/reports/weekly-fuel-summary` | Fuel consumption, burn rate variances, and anomalies of a week (`date`) or of any report period (`from`, `to`); refuel rows give `recorded_at` (logged), `pumped_at` (null unless pumped on an earlier Manila day) and `is_proxy_recorded`; judged units and refuels give `over_litres` (negative when under) and `over_cost` (null without a price), per [BR-FUL-034](../srs/m5-fuel.md) | Transitional JSON |
+| GET | `/operations/reports/overview` | One line per module for a period (`from`, `to`; [FR-RPT-002](../srs/shared-services.md)) | JSON |
+| GET | `/operations/reports/dispatch` | Dispatch outcomes, delay causes and cancellations (`from`, `to`, `outcome`, `page`; FR-RPT-003) | JSON |
+| GET | `/operations/reports/operators` | Jobs, hours and qualifications per Operator (`from`, `to`, `page`; FR-RPT-004) | JSON |
+| GET | `/operations/reports/utilization` | Used and scheduled hours per unit (`from`, `to`, `scope`, `sort`, `page`; FR-RPT-005) | JSON |
+| GET | `/operations/reports/exports/estimate` | Row count, limits and date basis of an export before it is requested (FR-EXP-003) | JSON |
 | GET | `/operations/assets/{operationalAsset}/snapshot` | Next job, fuel and utilization of one asset this week ([FR-AST-008](../srs/m3-fleet.md)) | JSON |
 | GET | `/operations/dvir-defect-causes` | DVIR defects by stored category, last 90 days ([FR-DVR-005](../srs/m3-fleet.md)) | JSON |
 | POST | `/operations/gpt-recommendations` | Queue an authorized bounded recommendation | Redirect/flash |

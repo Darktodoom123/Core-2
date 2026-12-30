@@ -23,7 +23,7 @@ final class AssetUtilizationController extends Controller
         abort_unless(OperationalAsset::visibleTo($request->user())->whereKey($operationalAsset->id)->exists(), 404);
 
         return response()->json(
-            ['data' => $query->forWeek($operationalAsset, AssetWeeklyReportBuilder::weekStart($request->validated('week')))],
+            ['data' => $query->forWeek($operationalAsset, AssetWeeklyReportBuilder::weekStart($request->day()))],
             200,
             ['Cache-Control' => 'no-store, private'],
         );

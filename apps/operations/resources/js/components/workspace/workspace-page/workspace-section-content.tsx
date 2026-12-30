@@ -92,7 +92,10 @@ export function WorkspaceSectionContent({
             ) : !sectionReady ? (
                 <WorkspaceSectionLoading section={availableSection} />
             ) : (
+                // A boundary per section: without it React keeps the section the
+                // user leaves, and any dialog it opened, until the next one loads.
                 <Suspense
+                    key={sectionViewKey}
                     fallback={
                         <WorkspaceSectionLoading section={availableSection} />
                     }
@@ -125,6 +128,7 @@ export function WorkspaceSectionContent({
                             assets={props.assets ?? []}
                             assetsTotal={props.assets_total}
                             fuelRequests={props.fuelRequests ?? []}
+                            flaggedRefuels={props.fuelRequests_stats?.anomalies}
                             locations={props.locations ?? []}
                             activeSosIncidents={props.activeSosIncidents}
                             approvals={props.approvals ?? []}
@@ -222,7 +226,6 @@ export function WorkspaceSectionContent({
                             activeSosIncidents={props.activeSosIncidents}
                             sosHistory={props.sosHistory ?? []}
                             capabilities={props.capabilities}
-                            total={props.jobReports_total}
                             pagination={props.jobReports_pagination}
                         />
                     ) : availableSection === 'notifications' ? (

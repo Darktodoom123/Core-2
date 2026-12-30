@@ -26,6 +26,7 @@ export const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'assets_total',
         'assets_pagination',
         'fuelRequests',
+        'fuelRequests_stats',
         'locations',
         'approvals',
         'users',

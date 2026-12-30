@@ -21,7 +21,7 @@ sequenceDiagram
     O->>S: Start shift (HoS 9h/10h), link unit, signed pre-trip DVIR
     O->>S: Start transit → Arrived on site → Begin work → Complete job
     O->>S: Save completion record (signature or No client on site reason)
-    M->>S: Inspect completion record under Reports → Job reports (no approval step)
+    M->>S: Inspect completion record under Reports → Completion records (no approval step)
     O->>S: Release unit (GPS stops) & end shift (post-trip DVIR optional)
 ```
 
@@ -129,7 +129,7 @@ SOS is gated by `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emerge
 
 1. In the sidebar, click **Fuel**. The surface has three tabs: **Requests**, **Fuel logs**, and **Weekly summary**. Server-side stage chips and filters (including `active_po`, `expired_po`, and `cancelled`) cover every permitted record.
 2. On **Requests**, select a pending request to open its docked detail panel.
-3. Click **Approve & release…** (for managers holding `fuel.forward`, `fuel.approve`, and `fuel.verify`, this atomically forwards, approves, and verifies in one step per `BR-FUL-012`), or click **Reject…** and provide a mandatory rejection reason. You cannot decide a request you submitted yourself (`BR-FUL-014`).
+3. Click **Approve & release** (for managers holding `fuel.forward`, `fuel.approve`, and `fuel.verify`, this atomically forwards, approves, and verifies in one step per `BR-FUL-012`), or click **Reject…** and provide a mandatory rejection reason. You cannot decide a request you submitted yourself (`BR-FUL-014`).
 4. In the **Approve & release fuel** dialog:
    - Choose **Fuel source**: **Petron PO** (`petron_partner`, default for road units), **On-site bowser / yard** (`on_site_bowser`, default for stationary/site rigs), or **Other retail station** (`other_retail`, requires a mandatory justification note).
    - Pick the authorized Petron branch or bowser (or enter custom text), optional **External PO number**, and **PO validity** (default 48h, configurable 4–168h).
@@ -141,16 +141,16 @@ SOS is gated by `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emerge
    - **Record refuel (office proxy)…** — Operations Manager fallback (`fuel.record_proxy`, requires a mandatory `proxy_reason`, cannot self-log) when the Operator cannot log from the phone (`BR-FUL-023`).
    - **Cancel request…** — permanently voids the PO number and prevents logging or slip printing.
 6. Open **Fuel logs** to inspect logged refills, ≥15% quantity/burn-rate anomalies (`BR-FUL-032`), soft PO/station/receipt anomaly flags (`BR-FUL-033`), and non-bowser missing-receipt exceptions (**Receipt review** → **Mark exception reviewed**; neither the requester nor the recorder may review their own log).
-7. Open **Weekly summary** (also available under **Reports → Fuel summary**) to inspect priced vs unpriced litres, average price per litre, Petron compliance %, anomaly counts, and proxy logs, or queue a CSV/PDF export.
+7. Open **Weekly summary** (also available under **Reports → Fuel summary**) to inspect priced vs unpriced litres, average price per litre, Petron compliance %, anomaly counts, and proxy logs, or export it as CSV or PDF.
 
 ### A11. Check the completion record & reports
 
 The Operator completes the job in the field app; completion records have no approval step (`BR-REC-001`).
 
 1. Open the dispatch to inspect its **Completion record** panel (ending meter, client sign-off or no-client reason, files, and work summary).
-2. To browse all records, click **Reports** in the sidebar and stay on the **Job reports** tab (the 7-tab Reports hub also includes **Inspections & maintenance**, **Hours**, **SOS incidents**, **Asset weekly**, **Fuel summary**, and **Exports**). Search or select a row to open its docked detail panel.
+2. To browse all records, click **Reports** in the sidebar and choose **Completion records** (under **Dispatch**). Reports opens on **Overview**, one line per module; the period control above every report defaults to this week and lists also offer **All dates**. Search or select a row to open its docked detail panel.
 3. Check elapsed time, ending meter, sign-off, work summary, delays, linked inspections/fuel, and attached files.
-4. For exports, use **PDF** / **CSV** on an individual record or switch to **Reports → Exports** to queue background exports.
+4. For exports, use **PDF** / **CSV** on an individual record, or **Export report** on any report: check the size, choose **Prepare file**, then download it from the message or from **Reports → Generated files**.
 5. In **Dispatch**, open the **History** tab to confirm completed or cancelled job outcomes.
 
 ### A12. Finish the day

@@ -134,7 +134,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 - **BR-SOS-003** · Implemented — Statuses: `active` → `acknowledged` →
   `resolved`; `active` → `escalated` when not acknowledged in time;
   `cancelled` for a false alarm. Only `active` or `escalated` incidents can be
-  acknowledged.
+  acknowledged. An Operator has at most one open incident: another SOS raised
+  while it is open returns that incident (`TriggerSosIncident`).
 - **BR-SOS-004** · Implemented — Raising an SOS broadcasts on the
   `operations.sos` channel and queues responder notifications (database and
   real-time) on the `emergency` queue. The alerts are queued before the
@@ -296,17 +297,92 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
 - **FR-EXP-001** · Implemented — Users with `reports.export` export CSV or PDF
   in the background on the `reports` queue: `dispatches`, `job_reports`
   (completion records), `fuel_logs`, `weekly_fuel_consumption`,
-  `maintenance_logs`, `location_audit`, `system_audit` (gated separately in
-  embedded `RequestExportForm`), `daily_accomplishment`. Retries are
+  `maintenance_logs`, `location_audit`, `system_audit` (gated separately by
+  `audit.view`), `daily_accomplishment`, `dispatch_outcomes`,
+  `operator_summary`, `utilization`, `inspections`, `sos_incidents` and
+  `duty_hours`. Each also needs the permission of the same data on screen.
+  A dataset filters whole Manila days on its work date and prints that date in
+  the PDF header: dispatches by scheduled start (else created); completion
+  records by work start (else sent, else created); work orders by scheduled day
+  (else opened); fuel when recorded; inspections when completed; SOS when
+  received; shifts by start; location when captured. A dataset that matches a
+  report on screen prints the same totals: above the PDF table, after the CSV
+  rows. `weekly_fuel_consumption` has one row per unit; single fills are in
+  `fuel_logs`. No export has a phone, employee or licence number or a
+  coordinate, and `sos_incidents` leaves out typed notes. `duty_hours` is a
+  plain office log, not the timesheet export of
+  [FR-HOS-005](m2-assignment.md). Retries are
   deduplicated (`request_fingerprint` cleared on completion or failure, with
   stale `processing` recovery after 360 s and immediate failure on
   `InvalidArgumentException`, `LengthException`, or
   `AuthorizationException`); `/exports` redirects are role-aware; downloads are
-  private and signed; files are purged after 7 days.
+  private and signed, and refused once the user no longer holds the permission
+  of the data; a download link works for 24 hours and files are purged after
+  7 days, said in the same words wherever files are offered. The export form
+  keeps what was changed while the screen is left (for an SOS), and the chosen
+  format stays for the rest of the tab. Reversed days are refused as soon as
+  they are chosen. Each generated file's row
+  and PDF header name the days it covers; a file about a period asked for
+  without days covers the week it was asked in, also when it is made or retried
+  later, because those days are stored with the request; any other covers all
+  dates. Times are printed in Manila time.
 - **FR-EXP-002** · Implemented — Daily operations summary and weekly per-asset
   report are available to permitted users. The weekly per-asset report Summary
   includes scheduled hours, in-use hours and utilization
   ([FR-AST-006](m3-fleet.md)).
+- **FR-EXP-003** · Implemented — The size of an export is checked before it is
+  queued: at most 10,000 rows for CSV and 1,000 for PDF. A larger one is refused
+  with the advice to choose CSV or a shorter range, and
+  `GET /operations/reports/exports/estimate` gives the row count first (10 a
+  minute for locations, 60 for the others, apart from the limit on requests).
+  When the tracking service cannot be reached to count locations, the export is
+  still queued. The job keeps the same limits. `ReportExportLimits`
+- **FR-RPT-001** · Implemented — Every report covers whole Manila days, the
+  first and last included: this Monday–Sunday week unless other days are chosen,
+  at most 366 days. `ReportPeriod`, `ReportPeriodRequest`
+- **FR-RPT-002** · Implemented — **Overview** gives one line for each of the five
+  modules: a headline, main figures and what needs a look, each linked to its
+  report. The figures are those of the linked report. When no
+  fuel litre has a price, the cost is left empty and the line reads _cost not
+  recorded_, never 0. When shifts of the days name no unit, it says once beside
+  Fleet and Equipment how many, with their hours. A module the user may not
+  see has no line. Each view is audited. `OverviewReport`
+- **FR-RPT-003** · Implemented — **Dispatch report** (`dispatch.view_all`), by
+  scheduled start. Every dispatch has one outcome: _on time_ (completed by the
+  scheduled end with no delay reported), _finished late_ (completed after the
+  scheduled end), _finished in time after a delay_, _completed, times not
+  recorded_ (no scheduled end or completion time), _cancelled_ or _still open_.
+  On time % = on time ÷ completed dispatches with recorded times. _Delayed_
+  counts any dispatch with a reported delay beside its outcome. Delays are
+  grouped by cause with the minutes the crew estimated, or "not recorded".
+  Archived dispatches are not counted. `DispatchOutcomeReport`
+- **FR-RPT-004** · Implemented — **Operators report** (`dispatch.view_all` and
+  `assignments.view_all`): for each Operator the jobs assigned, completed and
+  declined (by scheduled start), hours, days at 9 hours or more and at the
+  10-hour limit ([BR-HOS-002](m2-assignment.md)), and qualifications expired or expiring within
+  30 days of today, by name and date only. Those two lists and their counts take
+  every active credential with an expiry date, driver licences included. The
+  certificate and licence are otherwise judged as Assign judges them today, so
+  the two never disagree: an Operator with neither on record is said to have
+  none, never that none is expiring; one without a usable certificate is shown
+  with a valid driver licence and its expiry; one whose only paper is revoked or
+  not yet valid is shown with the reason Assign gives. Only the first of these
+  is counted as having none. A
+  job counts when the Operator did not decline it and was still on it at its
+  scheduled start, and counts once in the totals however many Operators were on
+  it (_jobs with an operator assigned_). Hours are whole shift
+  totals plus the duty still running, as in the Hours list
+  ([FR-HOS-003](m2-assignment.md)): a shift counts in the period, and on the
+  Manila day, it started, and is not split at midnight.
+  `OperatorSummaryReport`
+- **FR-RPT-005** · Implemented — **Utilization report** for every unit the user
+  may see, by the rule of [FR-AST-006](m3-fleet.md) over the chosen days: used
+  and scheduled hours, the capped and the uncapped percentage, and units not used
+  (not scheduled, or scheduled but not used). A unit used with no scheduled time
+  has no percentage, so it is not counted as used more than scheduled; it is
+  counted as used without a schedule. Shifts that name no unit cannot be
+  counted for any unit: the screen and the file say how many there are and their
+  operating and driving hours. `UtilizationReport`
 
 ## S.7 Audit (AUD)
 

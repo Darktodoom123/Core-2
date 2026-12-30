@@ -23,6 +23,8 @@ import {
     hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
 import { mappedUnitStatus } from '@/components/workspace/fleet/fleet-readiness';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
+import { useScrollLock } from '@/hooks/use-scroll-lock';
 import { formatCoordinates } from '@/lib/coordinates';
 import { useTheme } from '@/lib/use-theme';
 import { cn } from '@/lib/utils';
@@ -132,6 +134,9 @@ export function LiveTrackingMap({
     const fullscreenSurfaceRef = useRef<HTMLDivElement>(null);
     const locationListId = useId();
 
+    useScrollLock(isFullscreen);
+    useCloseForSos(() => setIsFullscreen(false));
+
     useEffect(() => {
         if (!isFullscreen) {
             return;
@@ -141,9 +146,6 @@ export function LiveTrackingMap({
             document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null;
-
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
 
         const focusFrame = window.requestAnimationFrame(() =>
             fullscreenSurfaceRef.current
@@ -208,7 +210,6 @@ export function LiveTrackingMap({
         return () => {
             window.cancelAnimationFrame(focusFrame);
             document.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = previousOverflow;
             previousActiveElement?.focus();
         };
     }, [isFullscreen]);

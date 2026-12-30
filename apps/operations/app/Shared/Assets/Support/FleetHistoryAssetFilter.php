@@ -3,11 +3,13 @@
 namespace App\Shared\Assets\Support;
 
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Http\Requests\ReportPeriodRequest;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The asset filters shared by the fleet-wide history logs (DVIR, workshop
@@ -17,6 +19,9 @@ use Illuminate\Http\Request;
 final class FleetHistoryAssetFilter
 {
     public const CATEGORIES = ['all', 'tower_cranes', 'mobile_cranes', 'heavy_equipment', 'transport'];
+
+    /** The day a work order belongs to in reports (FR-EXP-001). */
+    public const MAINTENANCE_DAY = 'COALESCE(maintenance_work_orders.scheduled_at, maintenance_work_orders.created_at)';
 
     private const MAX_SEARCH_LENGTH = 100;
 
@@ -66,14 +71,23 @@ final class FleetHistoryAssetFilter
     }
 
     /**
-     * Apply an optional `days` look-back (1–365) on a timestamp column.
+     * Apply an optional `from`/`to` report period, or a `days` look-back (1–365), on a timestamp column.
      *
      * @template TModel of Model
      *
      * @param  Builder<TModel>  $query
+     * @param  literal-string|null  $periodSql  the date a report period uses, when it is not the listed column
      */
-    public static function applyDays(Builder $query, Request $request, string $column): void
+    public static function applyDays(Builder $query, Request $request, string $column, ?string $periodSql = null): void
     {
+        $period = ReportPeriodRequest::optional($request);
+        if ($period !== null) {
+            $day = $periodSql === null ? $column : DB::raw($periodSql);
+            $query->where($day, '>=', $period->startUtc())->where($day, '<', $period->endUtc());
+
+            return;
+        }
+
         if ($request->filled('days')) {
             $days = min(max($request->integer('days'), 1), 365);
             $query->where($column, '>=', now()->subDays($days)->startOfDay());

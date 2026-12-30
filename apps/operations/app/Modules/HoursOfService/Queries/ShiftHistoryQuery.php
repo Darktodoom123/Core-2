@@ -10,6 +10,7 @@ use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Http\Requests\ReportPeriodRequest;
 use App\Shared\Support\KeysetPage;
 use App\Shared\Support\LikePattern;
 use Carbon\CarbonImmutable;
@@ -56,6 +57,7 @@ final class ShiftHistoryQuery
 
         $operatorId = $this->number($request, 'operator_id');
         $days = $this->number($request, 'days');
+        $period = ReportPeriodRequest::optional($request);
 
         $query = OperatorShift::query()
             ->with(self::RELATIONS)
@@ -63,7 +65,10 @@ final class ShiftHistoryQuery
             ->when(trim($search) !== '', function (Builder $q) use ($search): void {
                 $q->whereHas('user', fn (Builder $user) => $user->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [LikePattern::contains($search)]));
             })
-            ->when($days !== null, fn (Builder $q) => $q
+            ->when($period !== null, fn (Builder $q) => $q
+                ->where('started_at', '>=', $period->startUtc())
+                ->where('started_at', '<', $period->endUtc()))
+            ->when($period === null && $days !== null, fn (Builder $q) => $q
                 ->where('started_at', '>=', now()->subDays(min(max((int) $days, 1), 365))->startOfDay()));
 
         $now = CarbonImmutable::now();

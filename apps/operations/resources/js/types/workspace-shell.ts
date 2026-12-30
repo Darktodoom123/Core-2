@@ -170,6 +170,8 @@ export interface ReportExportViewModel {
         'queued' | 'processing' | 'completed' | 'failed' | 'expired'
     >;
     filters: Record<string, unknown> | null;
+    /** The days the file covers, in words. */
+    period_label?: string;
     file_size_bytes: number | null;
     row_count: number | null;
     error_message: string | null;
@@ -246,6 +248,8 @@ export interface WorkspaceCapabilities {
     };
     view_asset_reports: boolean;
     view_fuel_summary?: boolean;
+    view_dispatch_report?: boolean;
+    view_operator_report?: boolean;
     export_reports: boolean;
     manage_notifications: boolean;
     view_archive: boolean;
@@ -318,8 +322,12 @@ export interface OpenShiftNotice {
 export interface WorkspaceFlash {
     tone: 'success' | 'error' | 'warning' | 'info';
     message: string;
+    /** Set by the server on every delivery. */
+    id?: string;
     /** Only after a replacement, and only when a shift is really open. */
     open_shifts?: OpenShiftNotice[];
+    /** The file just asked for, new or already being made. */
+    report_export_id?: string;
 }
 
 export interface PaginationMeta {
@@ -327,6 +335,8 @@ export interface PaginationMeta {
     last_page: number;
     per_page: number;
     total: number;
+    /** A row shown because it is open, though the filtered total does not count it. */
+    kept_open_id?: number;
     from?: number | null;
     to?: number | null;
 }

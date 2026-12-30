@@ -53,3 +53,29 @@ it("never shows yesterday's jobs as today's after midnight", async () => {
     await waitFor(() => expect(result.current.status).toBe('error'));
     expect(result.current.jobs).toHaveLength(0);
 });
+
+it('stops waiting for an answer that does not come', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+            new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () =>
+                    reject(new Error('aborted')),
+                );
+            }),
+    );
+    const { result } = renderHook(() =>
+        useTodayDispatches({
+            dayStart: MONDAY,
+            enabled: true,
+            refreshKey: 'a',
+        }),
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(14_000));
+    expect(result.current.status).toBe('loading');
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(result.current.status).toBe('error');
+    vi.useRealTimers();
+});

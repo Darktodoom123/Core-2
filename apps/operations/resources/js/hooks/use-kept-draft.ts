@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 
 /**
  * Typed work that must survive the screen being replaced. Opening an SOS is
@@ -7,8 +7,17 @@ import { useState } from 'react';
  * memory (never in browser storage) and is there again on return.
  */
 const drafts = new Map<string, unknown>();
+const listeners = new Set<() => void>();
+const announce = () => listeners.forEach((listener) => listener());
 
-function useOwner(): string {
+function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => listeners.delete(listener);
+}
+
+/** Whose unfinished work this is: the signed-in person. */
+export function useOwner(): string {
     const props = usePage().props as { auth?: { user?: { id?: number } } };
 
     return String(props.auth?.user?.id ?? 'unknown');
@@ -33,8 +42,17 @@ export function useKeptDraft<T>(
         (next: T) => {
             drafts.set(ownKey, next);
             setValue(next);
+            announce();
         },
     ];
+}
+
+/** Whether something typed under this key is still waiting for its form. */
+export function useHasKeptDraft(key: string): boolean {
+    const ownKey = `${useOwner()}:${key}`;
+    const hasDraft = useCallback(() => drafts.has(ownKey), [ownKey]);
+
+    return useSyncExternalStore(subscribe, hasDraft, hasDraft);
 }
 
 /**
@@ -46,9 +64,12 @@ export function discardDrafts(prefix: string): () => void {
         key.slice(key.indexOf(':') + 1).startsWith(prefix),
     );
     dropped.forEach(([key]) => drafts.delete(key));
+    announce();
 
-    return () =>
+    return () => {
         dropped
             .filter(([key]) => !drafts.has(key))
             .forEach(([key, value]) => drafts.set(key, value));
+        announce();
+    };
 }

@@ -298,7 +298,7 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
         mockPageErrors = {};
         mockAuthUser = { id: 1, name: 'Test Manager' };
         mapShouldThrow = false;
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
     });
 
     describe('Edge Case 1: Empty filtered queues retain clear recovery context', () => {

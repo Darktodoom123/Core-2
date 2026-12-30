@@ -40,6 +40,13 @@ export function successToastKey(flash: WorkspaceFlash): number {
     return nextFlashKey;
 }
 
+const silenced = new WeakSet<WorkspaceFlash>();
+
+/** For a message the screen already gives in its own words. */
+export function silenceFlash(flash: WorkspaceFlash): void {
+    silenced.add(flash);
+}
+
 export interface SuccessToastAction {
     label: string;
     onClick: () => void;
@@ -178,6 +185,10 @@ export function SuccessToast({ flash, action }: SuccessToastProps) {
             )}
         </div>
     );
+
+    if (silenced.has(flash)) {
+        return null;
+    }
 
     if (typeof document !== 'undefined') {
         return createPortal(toastNode, document.body);

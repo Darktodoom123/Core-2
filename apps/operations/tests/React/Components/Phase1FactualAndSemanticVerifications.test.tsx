@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React, { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
@@ -14,6 +14,12 @@ import type {
     LocationUpdateViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import {
+    emptyWeeklyFuelSummary,
+    jsonResponse,
+    weeklyFuelSummary,
+    weeklyFuelUnit,
+} from '../fixtures/weekly-fuel-summary';
 
 let mockPageErrors: Record<string, string> = {};
 
@@ -224,7 +230,7 @@ function openReportDetail(reference: string) {
 describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () => {
     beforeEach(() => {
         mockPageErrors = {};
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
         setCachedLocationName(14.5995, 120.9842, 'Ayala Avenue, Makati');
     });
 
@@ -480,7 +486,7 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                     quantity_litres: '300',
                     fuel_type: 'diesel',
                     purpose: 'Foundation operation',
-                    status: { value: 'verified', label: 'Verified' },
+                    status: { value: 'verified', label: 'Released' },
                 },
                 {
                     id: 4,
@@ -523,7 +529,7 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             for (const name of [
                 'Pending review (1)',
                 'Approved (1)',
-                'Verified (1)',
+                'Released (1)',
                 'Logged (1)',
             ]) {
                 expect(
@@ -533,7 +539,7 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
 
             // Verified and logged are separate server filters.
             fireEvent.click(
-                screen.getByRole('button', { name: 'Verified (1)' }),
+                screen.getByRole('button', { name: 'Released (1)' }),
             );
             expect(router.get).toHaveBeenLastCalledWith(
                 expect.stringContaining('fuel_status=verified'),
@@ -564,23 +570,12 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
         });
     });
 
-    describe('Verification 5: In absence of baseline consumption data or prior meter logs, Consumption says there is not enough data yet', () => {
-        it('says there are no fuel logs yet when nothing has been logged', () => {
-            const fuelRequestsWithoutLogs: FuelRequestViewModel[] = [
-                {
-                    id: 1,
-                    reference: 'FUEL-REQ-NO-LOGS',
-                    requester: { id: 10, name: 'Alice Operator' },
-                    job: null,
-                    asset: { id: 1, code: 'CRN-01' },
-                    quantity_litres: '100',
-                    fuel_type: 'diesel',
-                    purpose: 'Job mobilization',
-                    status: { value: 'submitted', label: 'Submitted' },
-                    logs: [],
-                },
-            ];
-
+    describe('Verification 5: The weekly summary never calls fuel use normal without data to judge it', () => {
+        const openWeek = async (data: ReturnType<typeof weeklyFuelSummary>) => {
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(jsonResponse(data)),
+            );
             window.history.replaceState(
                 {},
                 '',
@@ -588,118 +583,74 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             );
             render(
                 <FuelSurface
-                    requests={fuelRequestsWithoutLogs}
+                    requests={[]}
                     capabilities={createCapabilities()}
                 />,
             );
+            await screen.findByTestId('weekly-fuel-summary');
+        };
 
-            expect(screen.getByText('No fuel logs yet')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/within the baseline/),
-            ).not.toBeInTheDocument();
-        });
-
-        it('says there is not enough data yet when logs exist but effective_burn_rate is null', () => {
-            const fuelRequestsWithUncalculatedLog: FuelRequestViewModel[] = [
-                {
-                    id: 2,
-                    reference: 'FUEL-REQ-NO-BURN-RATE',
-                    requester: { id: 10, name: 'Alice Operator' },
-                    job: null,
-                    asset: { id: 1, code: 'CRN-01' },
-                    quantity_litres: '100',
-                    fuel_type: 'diesel',
-                    purpose: 'First initial fill (no prior meter)',
-                    status: { value: 'logged', label: 'Logged' },
-                    logs: [
-                        {
-                            id: 501,
-                            quantity_litres: '100',
-                            total_cost: '6500',
-                            price_per_litre: '65.00',
-                            hour_meter: '100.0',
-                            odometer_km: null,
-                            is_anomaly: false,
-                            effective_burn_rate: null, // absent prior meter!
-                            recorded_at: '2026-09-06T12:00:00Z',
-                            recorded_by: { id: 10, name: 'Alice Operator' },
-                            receipt_path: null,
-                            fuel_station: null,
-                            remarks: null,
-                        },
-                    ],
-                },
-            ];
-
-            window.history.replaceState(
-                {},
-                '',
-                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
-            );
-            render(
-                <FuelSurface
-                    requests={fuelRequestsWithUncalculatedLog}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
-            expect(
-                screen.queryByText(/within the baseline/),
-            ).not.toBeInTheDocument();
-        });
-
-        it('says all evaluated logs are within the baseline only when evaluated logs exist and have zero anomalies', () => {
-            const fuelRequestsWithEvaluatedLog: FuelRequestViewModel[] = [
-                {
-                    id: 3,
-                    reference: 'FUEL-REQ-WITH-RATE',
-                    requester: { id: 10, name: 'Alice Operator' },
-                    job: null,
-                    asset: { id: 1, code: 'CRN-01' },
-                    quantity_litres: '100',
-                    fuel_type: 'diesel',
-                    purpose: 'Evaluated second fill',
-                    status: { value: 'logged', label: 'Logged' },
-                    logs: [
-                        {
-                            id: 502,
-                            quantity_litres: '100',
-                            total_cost: '6500',
-                            price_per_litre: '65.00',
-                            hour_meter: '110.0',
-                            odometer_km: null,
-                            is_anomaly: false,
-                            effective_burn_rate: '10.0', // 10 L/h
-                            recorded_at: '2026-09-06T12:00:00Z',
-                            recorded_by: { id: 10, name: 'Alice Operator' },
-                            receipt_path: null,
-                            fuel_station: null,
-                            remarks: null,
-                        },
-                    ],
-                },
-            ];
-
-            window.history.replaceState(
-                {},
-                '',
-                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
-            );
-            render(
-                <FuelSurface
-                    requests={fuelRequestsWithEvaluatedLog}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(
-                screen.getByText('All evaluated logs are within the baseline'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Not enough data yet/),
-            ).not.toBeInTheDocument();
+        afterEach(() => {
+            vi.unstubAllGlobals();
             window.history.replaceState({}, '', '/');
+        });
+
+        it('says no fuel was logged when nothing has been logged', async () => {
+            await openWeek(emptyWeeklyFuelSummary());
+
+            expect(
+                screen.getByText('No fuel was logged in this week'),
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/No unit used 15%/)).toBeNull();
+        });
+
+        it('says no unit could be checked when logs exist without a rate', async () => {
+            await openWeek(
+                weeklyFuelSummary({
+                    over_expected: [],
+                    by_asset: [
+                        weeklyFuelUnit({
+                            average_burn_rate: null,
+                            over_percent: null,
+                            anomaly_count: 0,
+                        }),
+                    ],
+                    not_evaluated: [
+                        {
+                            asset_id: 5,
+                            asset_code: 'TRK-505',
+                            asset_name: 'Hino Prime Mover',
+                            reason: 'no_meter_reading',
+                        },
+                    ],
+                }),
+            );
+
+            expect(
+                screen.getByText('No unit could be checked this week.'),
+            ).toBeInTheDocument();
+            expect(screen.getByTestId('fuel-not-evaluated')).toHaveTextContent(
+                'TRK-505: no meter reading to work out a rate',
+            );
+            expect(screen.queryByText(/No unit used 15%/)).toBeNull();
+        });
+
+        it('says no unit was over only when evaluated units exist and none was over', async () => {
+            await openWeek(
+                weeklyFuelSummary({
+                    over_expected: [],
+                    by_asset: [
+                        weeklyFuelUnit({ over_percent: 2, anomaly_count: 0 }),
+                    ],
+                }),
+            );
+
+            expect(
+                screen.getByText(
+                    'No unit used 15% or more over its expected rate in this week.',
+                ),
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/could be checked/)).toBeNull();
         });
     });
 

@@ -13,6 +13,12 @@ import type {
     LocationUpdateViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import {
+    jsonResponse,
+    weeklyFuelLogRow,
+    weeklyFuelSummary,
+    weeklyFuelUnit,
+} from '../fixtures/weekly-fuel-summary';
 
 let mockAuthUser: { id: number; name: string } | null = {
     id: 1,
@@ -252,7 +258,7 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             logs: [],
         };
 
-        it('strictly blocks "Record Fuel Log" on approved request, showing only "Verify Allocation"', () => {
+        it('strictly blocks "Record Fuel Log" on approved request, showing only "Release fuel"', () => {
             const onTransition = vi.fn();
 
             render(
@@ -270,9 +276,9 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 screen.queryByRole('button', { name: /record fuel log/i }),
             ).not.toBeInTheDocument();
 
-            // "Verify Allocation" MUST BE PRESENT
+            // "Release fuel" MUST BE PRESENT
             const verifyBtn = screen.getByRole('button', {
-                name: /verify allocation/i,
+                name: /release fuel/i,
             });
             expect(verifyBtn).toBeInTheDocument();
 
@@ -321,7 +327,7 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
     });
 
     describe('Claim 4: Requested vs dispensed fuel quantities are distinguished', () => {
-        it('strictly distinguishes requested litres from dispensed logs and flags missing consumption data', () => {
+        it('strictly distinguishes requested litres from dispensed logs and flags missing consumption data', async () => {
             const requests: FuelRequestViewModel[] = [
                 {
                     id: 401,
@@ -370,6 +376,41 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 '',
                 '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
             );
+            vi.stubGlobal(
+                'fetch',
+                vi.fn().mockResolvedValue(
+                    jsonResponse(
+                        weeklyFuelSummary({
+                            over_expected: [],
+                            by_asset: [
+                                weeklyFuelUnit({
+                                    total_litres: 290,
+                                    average_burn_rate: null,
+                                    baseline_burn_rate: null,
+                                    over_percent: null,
+                                }),
+                            ],
+                            logs: {
+                                data: [
+                                    weeklyFuelLogRow(
+                                        {
+                                            quantity_litres: '290',
+                                            display_burn_rate: null,
+                                        },
+                                        { quantity_litres: '800' },
+                                    ),
+                                ],
+                                meta: {
+                                    current_page: 1,
+                                    last_page: 1,
+                                    per_page: 25,
+                                    total: 1,
+                                },
+                            },
+                        }),
+                    ),
+                ),
+            );
             render(
                 <FuelSurface
                     requests={requests}
@@ -377,23 +418,32 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            // Dispensed litres come from the log, never from the request.
-            const consumption = screen.getByRole('region', {
-                name: 'Fuel consumption',
+            // Received litres come from the log, never from the request.
+            const consumption = await screen.findByRole('region', {
+                name: 'Refuels logged this week',
             });
             expect(consumption).toHaveTextContent('290 L');
             expect(consumption).not.toHaveTextContent('800');
 
-            // Missing consumption baseline -> "Not enough data yet"
-            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
+            // Without an expected rate the week is not called normal.
             expect(
-                screen.queryByText(/within the baseline/i),
-            ).not.toBeInTheDocument();
+                screen.getByText('No unit could be checked this week.'),
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/No unit used 15%/)).toBeNull();
+            vi.unstubAllGlobals();
             window.history.replaceState({}, '', '/');
         });
     });
 
     describe('Claim 5 & 6: Job report attachments and work intervals truthfulness', () => {
+        beforeEach(() => {
+            window.history.replaceState(
+                {},
+                '',
+                '/operations?report=jobs&days=all',
+            );
+        });
+
         const report: JobReportViewModel = {
             id: 501,
             dispatch_job_id: 1501,

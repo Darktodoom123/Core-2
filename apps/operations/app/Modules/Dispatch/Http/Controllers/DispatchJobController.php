@@ -4,8 +4,10 @@ namespace App\Modules\Dispatch\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Data\CandidatePage;
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
 use App\Modules\Assignment\Queries\PersonnelCandidateQuery;
@@ -39,6 +41,8 @@ use App\Platform\Workspace\Queries\DispatchAttentionRules;
 use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Http\Exceptions\VersionConflictException;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -158,11 +162,19 @@ final class DispatchJobController extends Controller
     ): Response {
         $user = request()->user();
         $canViewCandidates = $user->can(PermissionName::AssignmentsViewAll->value);
+        $completedAt = DispatchJob::query()
+            ->whereKey($dispatchJob)
+            ->where('status', DispatchStatus::Completed->value)
+            ->first(['id', 'completed_at'])?->completed_at;
+        $onTheJob = static fn (Builder $query) => self::onTheJob(
+            $query,
+            $completedAt === null ? null : DispatchAssignmentActivity::closedWithTheJobFrom($completedAt),
+        );
         $job = DispatchJob::query()
             ->visibleTo($user)
             ->with([
                 'personnelAssignments' => fn ($query) => $query
-                    ->whereNull('active_until')
+                    ->tap($onTheJob)
                     ->when(
                         ! $canViewCandidates,
                         fn ($assignment) => $assignment->where('user_id', $user->id),
@@ -186,8 +198,9 @@ final class DispatchJobController extends Controller
                     ]),
                 ...DispatchJob::declinesVisibleTo($user),
                 'assetAssignments' => fn ($query) => $query
-                    ->whereNull('active_until')
-                    ->with('asset:id,code,name,kind,subtype,specifications,rated_capacity,capacity_unit,status,deleted_at'),
+                    ->tap($onTheJob)
+                    ->with(['asset' => fn ($asset) => $asset->withTrashed()
+                        ->select(['id', 'code', 'name', 'kind', 'subtype', 'specifications', 'rated_capacity', 'capacity_unit', 'status', 'deleted_at'])]),
                 'source',
                 'serviceRequest' => fn ($query) => $query->select(['id', 'reference', 'status'])->withCount('dispatchJobs'),
             ])
@@ -321,6 +334,29 @@ final class DispatchJobController extends Controller
             'navigation' => $navigation,
             'badges' => app(WorkspaceBadgesQuery::class)->forUser($user),
         ]);
+    }
+
+    /**
+     * Who is on the job now. A completed job also lists those whose assignment lasted to
+     * its end, by the same few seconds as the timeline. Replaced and declined ones stay out.
+     *
+     * @param  Builder<DispatchPersonnelAssignment>|Builder<DispatchAssetAssignment>  $query
+     */
+    private static function onTheJob(Builder $query, ?CarbonInterface $lastedFrom): void
+    {
+        $table = $query->getModel()->getTable();
+
+        $query->where(function (Builder $assignment) use ($table, $lastedFrom): void {
+            $assignment->whereNull("{$table}.active_until");
+            if ($lastedFrom !== null) {
+                $assignment->orWhere("{$table}.active_until", '>=', $lastedFrom);
+            }
+        })->when(
+            $table === 'dispatch_personnel_assignments',
+            fn (Builder $personnel) => $personnel->where(fn (Builder $kept) => $kept
+                ->whereNull("{$table}.active_until")
+                ->orWhere("{$table}.response_status", '<>', AssignmentResponse::Rejected->value)),
+        );
     }
 
     /**

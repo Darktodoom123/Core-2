@@ -271,7 +271,7 @@ function createJobReport(
 describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', () => {
     beforeEach(() => {
         mockPost = vi.fn();
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
     });
 
     it('cleanly renders FleetSurface when section="assets"', () => {

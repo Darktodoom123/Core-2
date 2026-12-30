@@ -45,6 +45,7 @@ final class ReportingWorkspaceViewModel
                     'label' => $export->status->label(),
                 ],
                 'filters' => $export->filters,
+                'period_label' => $export->periodLabel(),
                 'file_size_bytes' => $export->file_size_bytes,
                 'row_count' => $export->row_count,
                 'error_message' => $export->error_message,

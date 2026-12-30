@@ -1,9 +1,10 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui';
+import { useFlash } from '@/hooks/use-flash';
 import { useKeptDraft } from '@/hooks/use-kept-draft';
-import type { OpenShiftNotice, WorkspaceFlash } from '@/types/workspace-shell';
+import type { OpenShiftNotice } from '@/types/workspace-shell';
 
 /** Flashes already taken in: a partial reload hands the same one back. */
 const seen = new WeakSet<OpenShiftNotice[]>();
@@ -13,8 +14,7 @@ const seen = new WeakSet<OpenShiftNotice[]>();
  * dismissed, in the page flow, so it covers neither the SOS strip nor work.
  */
 export function OpenShiftNotices() {
-    const incoming = (usePage().props as { flash?: WorkspaceFlash }).flash
-        ?.open_shifts;
+    const incoming = useFlash()?.open_shifts;
     const [notices, setNotices] = useKeptDraft<OpenShiftNotice[]>(
         'open-shifts',
         [],

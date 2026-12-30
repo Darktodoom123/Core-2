@@ -55,7 +55,9 @@ describe('ExportDialog & ExportQueuedBanner', () => {
             'tracking-wide',
         );
         expect(
-            screen.getByText('Files are deleted after 7 days.'),
+            screen.getByText(
+                'Download within 24 hours. Files are deleted after 7 days.',
+            ),
         ).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Queue export' }));

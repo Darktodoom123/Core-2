@@ -22,6 +22,7 @@ import { AnimatePresence } from 'motion/react';
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { ApplicationLogo } from '@/components/application-logo';
 import { UserAccountMenu } from '@/components/workspace/user-account-menu';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
 import { cn } from '@/lib/utils';
 import { groupNavigation, navKey } from '@/lib/workspace-navigation';
 import type { WorkspaceNavigationItem } from '@/types/workspace';
@@ -338,6 +339,8 @@ function SidebarAccount({
 }) {
     const auth = usePage().props.auth;
     const [open, setOpen] = useState(false);
+    // The menu is wider than the sidebar and would cover the SOS page.
+    useCloseForSos(() => setOpen(false), { isShellPopup: true });
     const triggerRef = useRef<HTMLButtonElement>(null);
     const initials = useMemo(() => {
         const parts = name.trim().split(/\s+/);

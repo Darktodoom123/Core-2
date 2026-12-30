@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useActivation } from '@/components/dispatch-detail/use-activation';
 import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
+import { useFlash } from '@/hooks/use-flash';
 import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     AssetCandidateViewModel,
@@ -33,7 +34,8 @@ export function useDispatchDetailPageState({
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
 
-    const { flash, errors, auth } = usePage().props;
+    const { errors, auth } = usePage().props;
+    const flash = useFlash();
     const pageUrl = usePage().url;
     const personnelCandidates = candidateData<PersonnelCandidateViewModel>(
         personnelCandidatePage,

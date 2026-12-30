@@ -293,6 +293,22 @@ describe('DispatchDetail Track 2 fixes', () => {
         ).toBeInTheDocument();
     });
 
+    it('goes back to the report a dispatch was opened from', () => {
+        // The address does not promise an order of its params.
+        const report = '/?from=2026-12-21&report=dispatch&view=reports';
+        window.history.replaceState(
+            {},
+            '',
+            `/operations/dispatch-jobs/42?return_to=${encodeURIComponent(report)}`,
+        );
+
+        render(<DispatchDetail {...makeDetailProps()} />);
+
+        expect(
+            screen.getByRole('link', { name: 'Back to report' }),
+        ).toHaveAttribute('href', report);
+    });
+
     it('warns before leaving Assign mode when unsaved selections exist', () => {
         window.history.replaceState(
             {},

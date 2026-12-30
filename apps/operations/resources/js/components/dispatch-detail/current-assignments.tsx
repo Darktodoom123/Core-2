@@ -46,6 +46,8 @@ export function CurrentAssignments({
 }) {
     const assignmentCount =
         job.personnel_assignments.length + job.asset_assignments.length;
+    // A finished job lists who and what did it; they are no longer held.
+    const isFinished = job.status.value === 'completed';
 
     const [submittingId, setSubmittingId] = useState<number | null>(null);
     const [endTarget, setEndTarget] = useState<{
@@ -315,18 +317,25 @@ export function CurrentAssignments({
         <Panel className="overflow-hidden">
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="min-w-0">
-                    <h2 className="font-semibold">Crew and equipment</h2>
+                    <h2 className="font-semibold">
+                        {isFinished
+                            ? 'Crew and units on this job'
+                            : 'Crew and equipment'}
+                    </h2>
                     <p className="mt-0.5 text-xs text-ink-soft">
-                        {assignmentCount > 0
-                            ? assignmentCount +
-                              ' active resource' +
-                              (assignmentCount === 1 ? '' : 's')
-                            : hasPendingSelections
-                              ? pendingSelectionCount +
-                                ' selected but not saved'
-                              : capabilities.assign_resources
-                                ? 'No saved resources yet'
-                                : 'No active resources assigned'}
+                        {isFinished
+                            ? assignmentCount > 0 &&
+                              'As recorded when the job ended.'
+                            : assignmentCount > 0
+                              ? assignmentCount +
+                                ' active resource' +
+                                (assignmentCount === 1 ? '' : 's')
+                              : hasPendingSelections
+                                ? pendingSelectionCount +
+                                  ' selected but not saved'
+                                : capabilities.assign_resources
+                                  ? 'No saved resources yet'
+                                  : 'No active resources assigned'}
                     </p>
                 </div>
                 {capabilities.assign_resources && onAssignResources && (
@@ -342,11 +351,13 @@ export function CurrentAssignments({
             </div>
             {assignmentCount === 0 ? (
                 <p className="px-4 py-3 text-sm text-ink-soft">
-                    {hasPendingSelections
-                        ? 'Save your selection to assign these resources.'
-                        : capabilities.assign_resources
-                          ? 'Choose eligible people and equipment, then save your selection.'
-                          : 'No active personnel or equipment is recorded for this dispatch.'}
+                    {isFinished
+                        ? 'No crew or units are recorded for this job.'
+                        : hasPendingSelections
+                          ? 'Save your selection to assign these resources.'
+                          : capabilities.assign_resources
+                            ? 'Choose eligible people and equipment, then save your selection.'
+                            : 'No active personnel or equipment is recorded for this dispatch.'}
                 </p>
             ) : (
                 <div className="divide-y divide-line">

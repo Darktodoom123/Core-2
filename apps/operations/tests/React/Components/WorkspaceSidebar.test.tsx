@@ -4,6 +4,7 @@ import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
+import { installSosVisits } from '@/lib/sos-visit';
 import type {
     SosIncidentViewModel,
     WorkspaceNavigationItem,
@@ -909,4 +910,49 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         const separators = nav.querySelectorAll('span[aria-hidden="true"]');
         expect(separators).toHaveLength(2);
     });
+});
+
+describe('the account menu and an SOS', () => {
+    it.each([['/?view=fuel'], ['/?view=sos']])(
+        'closes when an SOS is opened from %s',
+        (page) => {
+            setMatchMedia(true);
+            window.history.replaceState({}, '', page);
+            const uninstall = installSosVisits();
+            render(
+                <WorkspaceSidebar
+                    ref={createRef<HTMLElement>()}
+                    closeButtonRef={createRef<HTMLButtonElement>()}
+                    navigation={managerNav}
+                    activeKey="fuel"
+                    badges={{}}
+                    mobileOpen={false}
+                    onNavigate={vi.fn()}
+                    onCloseMobile={vi.fn()}
+                />,
+            );
+            const trigger = document.getElementById('user-menu-trigger')!;
+            fireEvent.click(trigger);
+            expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+            act(() => {
+                document.dispatchEvent(
+                    new CustomEvent('inertia:start', {
+                        detail: {
+                            visit: {
+                                id: 'sos-visit',
+                                url: new URL(
+                                    '/?view=sos',
+                                    window.location.origin,
+                                ),
+                            },
+                        },
+                    }),
+                );
+            });
+
+            expect(trigger).toHaveAttribute('aria-expanded', 'false');
+            uninstall();
+        },
+    );
 });

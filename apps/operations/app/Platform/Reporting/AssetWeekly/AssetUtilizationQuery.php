@@ -77,20 +77,50 @@ final class AssetUtilizationQuery
     {
         $measuredUntil = $now->lessThan($periodEnd) ? $now : $periodEnd;
 
-        return OperatorShift::query()
-            ->with('activeDutyLog')
+        return $this->shiftsOverlapping($fromUtc, $periodEnd)
             ->whereIn('operational_asset_id', $assetIds)
-            ->where('started_at', '<', $periodEnd)
-            ->where(fn (Builder $open) => $open->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc))
             ->get(['id', 'operational_asset_id', 'status', 'operating_minutes', 'driving_minutes'])
             ->toBase()
             ->groupBy('operational_asset_id')
-            ->map(static fn (Collection $shifts): int => (int) $shifts->sum(static function (OperatorShift $shift) use ($measuredUntil, $fromUtc): int {
-                $minutes = ShiftMinutes::upTo($shift, $shift->runningDutyLog(), $measuredUntil, $fromUtc);
-
-                return $minutes['operating'] + $minutes['driving'];
-            }))
+            ->map(static fn (Collection $shifts): int => (int) $shifts->sum(
+                static fn (OperatorShift $shift): int => self::usedMinutes($shift, $measuredUntil, $fromUtc),
+            ))
             ->all();
+    }
+
+    /**
+     * Shifts of the period that name no unit, so no unit's figure can count them.
+     *
+     * @return array{shifts: int, minutes: int}
+     */
+    public function unnamedShifts(CarbonInterface $fromUtc, CarbonInterface $periodEnd, CarbonInterface $now): array
+    {
+        $measuredUntil = $now->lessThan($periodEnd) ? $now : $periodEnd;
+        $shifts = $this->shiftsOverlapping($fromUtc, $periodEnd)
+            ->whereNull('operational_asset_id')
+            ->get(['id', 'status', 'operating_minutes', 'driving_minutes']);
+
+        return [
+            'shifts' => $shifts->count(),
+            'minutes' => (int) $shifts->sum(static fn (OperatorShift $shift): int => self::usedMinutes($shift, $measuredUntil, $fromUtc)),
+        ];
+    }
+
+    /** @return Builder<OperatorShift> */
+    private function shiftsOverlapping(CarbonInterface $fromUtc, CarbonInterface $periodEnd): Builder
+    {
+        return OperatorShift::query()
+            ->with('activeDutyLog')
+            ->where('started_at', '<', $periodEnd)
+            ->where(fn (Builder $open) => $open->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc));
+    }
+
+    /** Operating plus driving minutes of one shift, as FR-AST-006 counts them. */
+    private static function usedMinutes(OperatorShift $shift, CarbonInterface $measuredUntil, CarbonInterface $fromUtc): int
+    {
+        $minutes = ShiftMinutes::upTo($shift, $shift->runningDutyLog(), $measuredUntil, $fromUtc);
+
+        return $minutes['operating'] + $minutes['driving'];
     }
 
     /**

@@ -16,7 +16,9 @@ import { WorkspaceHeaderAction } from '@/components/workspace/workspace-header-a
 import type { WorkspacePrimaryAction } from '@/components/workspace/workspace-header-action';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
 import { followSkipLink } from '@/lib/skip-link';
+import { takeSosFocus } from '@/lib/sos-visit';
 import { cn } from '@/lib/utils';
 import { activeNavigationItem, navKey } from '@/lib/workspace-navigation';
 import type {
@@ -162,6 +164,7 @@ export function LiveWorkspaceShell({
     const [mobileOpen, setMobileOpen] = useState(false);
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
+    const mainRef = useRef<HTMLElement>(null);
     const helpButtonRef = useRef<HTMLButtonElement>(null);
     const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
     const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
@@ -202,6 +205,12 @@ export function LiveWorkspaceShell({
     const dispatchNeeds = (
         page.props.badges as WorkspacePageProps['badges'] | undefined
     )?.dispatch_needs_action;
+    // The server counts approved requests only for someone who may release them.
+    const releasesFuel =
+        (
+            page.props.capabilities as
+                WorkspacePageProps['capabilities'] | undefined
+        )?.verify_fuel === true;
 
     const badges = useMemo(() => {
         const result: Record<string, NavigationBadge | undefined> = {};
@@ -214,6 +223,9 @@ export function LiveWorkspaceShell({
                 result[key] = {
                     count: pendingFuelCount,
                     label: 'fuel requests waiting',
+                    detail: releasesFuel
+                        ? 'Requests to decide or release'
+                        : 'Requests to decide',
                     tone: 'warning',
                 };
             } else if (key === 'dispatch') {
@@ -247,6 +259,7 @@ export function LiveWorkspaceShell({
         pendingFuelCount,
         pendingApprovalCount,
         dispatchNeeds,
+        releasesFuel,
         blockingAssetCount,
         blockingAssetsByScope,
     ]);
@@ -259,6 +272,24 @@ export function LiveWorkspaceShell({
     const closeMobileNavigation = useCallback(() => {
         setMobileOpen(false);
     }, []);
+
+    // The shell stays while the page inside it changes, so its own overlays
+    // would still cover the SOS page.
+    useCloseForSos(
+        () => {
+            previouslyFocusedElementRef.current = null;
+            setMobileOpen(false);
+            setHelpOpen(false);
+            setCommandPaletteOpen(false);
+        },
+        { isShellPopup: true },
+    );
+
+    useEffect(() => {
+        if (section === 'sos' && takeSosFocus()) {
+            mainRef.current?.focus({ preventScroll: true });
+        }
+    }, [section]);
 
     const openCommandPalette = useCallback(() => {
         setMobileOpen(false);
@@ -639,6 +670,7 @@ export function LiveWorkspaceShell({
                         </header>
 
                         <main
+                            ref={mainRef}
                             id="workspace-content"
                             className="min-w-0"
                             tabIndex={-1}

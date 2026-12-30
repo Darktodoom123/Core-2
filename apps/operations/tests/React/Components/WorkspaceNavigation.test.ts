@@ -209,6 +209,21 @@ describe('navigationUrl', () => {
         expect(equipmentUrl.searchParams.get('utm_source')).toBe('email');
     });
 
+    it('clears the days of the reports and the fuel week when another view opens', () => {
+        const from =
+            'https://ops.test/?view=reports&report_from=2026-10-19&report_to=2026-10-25&fuel_week=2026-10-19&custom_flag=keep';
+
+        ['dispatch', 'fuel', 'reports'].forEach((key) => {
+            const item = manager.find((entry) => navKey(entry) === key);
+            const url = navigationUrl(manager, item!, from);
+
+            expect([...url.searchParams.keys()].sort()).toEqual([
+                'custom_flag',
+                'view',
+            ]);
+        });
+    });
+
     it('drops another section’s view and filter params while preserving unrelated params', () => {
         const url = navigationUrl(
             manager,
@@ -324,5 +339,15 @@ describe('navigationUrl', () => {
         expect(fromReports.searchParams.has('job_id')).toBe(false);
         expect(fromReports.searchParams.has('user_search')).toBe(false);
         expect(fromReports.searchParams.has('operator_search')).toBe(false);
+    });
+
+    it('leaves no report days or filters behind when switching sections', () => {
+        const next = navigationUrl(
+            manager,
+            manager[0],
+            'https://ops.test/?view=reports&report=dispatch&from=2026-12-21&to=2026-12-27&outcome=late&scope=cranes&sort=lowest&list_page=2',
+        );
+
+        expect(next.search).toBe('?view=overview');
     });
 });

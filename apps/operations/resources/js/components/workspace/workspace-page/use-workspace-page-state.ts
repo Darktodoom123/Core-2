@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { useFlash } from '@/hooks/use-flash';
 import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
@@ -28,7 +29,7 @@ export function useWorkspacePageState({
     props: WorkspacePageProps;
 }) {
     const page = usePage();
-    const { flash } = page.props;
+    const flash = useFlash();
     // Back rebuilds the page from history, where initial_section still names the
     // first section loaded: the address says which one is meant.
     const [section, setSection] = useState<WorkspaceSection | null>(

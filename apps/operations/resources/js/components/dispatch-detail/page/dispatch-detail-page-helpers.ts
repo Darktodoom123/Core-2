@@ -63,6 +63,13 @@ export function timelineDotTone(label: string): string {
     return 'bg-muted';
 }
 
+/** Where the back arrow leads is named, so it never promises the wrong place. */
+export function isReportReturn(returnTo: string): boolean {
+    const url = new URL(returnTo, 'http://dispatch.local');
+
+    return url.pathname === '/' && url.searchParams.get('view') === 'reports';
+}
+
 export function isResourceCoverageReturn(returnTo: string): boolean {
     try {
         const url = new URL(returnTo, 'http://dispatch.local');

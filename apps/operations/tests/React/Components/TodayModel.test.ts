@@ -203,7 +203,9 @@ describe('manager Do now', () => {
         expect(items[2].title).toBe('Ben Cruz is booked twice');
         expect(items[2].facts).toBe('DSP-3 and DSP-4 run at the same time.');
         expect(items[3].title).toBe('Operator past 9 h DOLE-OSHC warning');
-        expect(items[3].facts).toBe('Ben Cruz · 9.2 h of 10 h · shift open on CRN-9');
+        expect(items[3].facts).toBe(
+            'Ben Cruz · 9.2 h of 10 h · shift open on CRN-9',
+        );
         expect(items[3].action).toEqual({
             kind: 'hos',
             label: 'View hours',
@@ -925,5 +927,58 @@ describe('nextFreeCranes', () => {
         expect(nextFreeCranes(cranes, [], asking({ mobile_crane: 0 }))).toBe(
             'Next free crane: CRN-1 all day · MOB-1 all day',
         );
+    });
+});
+
+describe('manager Do now: flagged refuels', () => {
+    const flagged = (overrides: Parameters<typeof input>[0]) =>
+        buildManagerDoNow(input(overrides), now).find(
+            (item) => item.icon === 'anomaly',
+        );
+
+    it('counts what the server counts, not only the newest requests it sent', () => {
+        expect(
+            flagged({ fuelRequests: [fuel], flaggedRefuels: 7 })?.title,
+        ).toBe('7 flagged refuels to review');
+    });
+
+    it('still asks for a review when the flagged refuel is older than the list', () => {
+        const item = flagged({ fuelRequests: [], flaggedRefuels: 1 });
+
+        expect(item?.title).toBe('1 flagged refuel to review');
+        expect(item?.facts).toContain('Fuel logs');
+    });
+
+    it('gives each of two units its own reason, never one for both', () => {
+        const other = {
+            ...fuel,
+            id: 21,
+            asset: { id: 6, code: 'TRK-2', name: 'Truck' },
+            logs: [
+                {
+                    id: 2,
+                    is_anomaly: true,
+                    anomaly_reason: 'Station mismatch',
+                    recorded_at: at(13, 10),
+                },
+            ],
+        } as unknown as FuelRequestViewModel;
+
+        expect(flagged({ fuelRequests: [fuel] })?.facts).toBe(
+            'CRN-1 · Burn rate above baseline',
+        );
+        expect(flagged({ fuelRequests: [fuel, other] })?.facts).toBe(
+            'TRK-2: Station mismatch · CRN-1: Burn rate above baseline',
+        );
+        // With more than fit one line, or not all loaded, only the units.
+        expect(
+            flagged({ fuelRequests: [fuel, other], flaggedRefuels: 7 })?.facts,
+        ).toBe('CRN-1, TRK-2');
+    });
+
+    it('says nothing when the server counts none', () => {
+        expect(
+            flagged({ fuelRequests: [], flaggedRefuels: 0 }),
+        ).toBeUndefined();
     });
 });

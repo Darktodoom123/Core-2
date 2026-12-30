@@ -118,3 +118,39 @@ it('gives a running job one time for its crew acceptance, after it was assigned 
         }
     }
 });
+
+it('seeds every refuel bought at Petron as a Petron purchase order', function (): void {
+    $this->seed(Scenario::class);
+
+    $petron = FuelLog::query()->with('request')->where('fuel_station', 'like', 'Petron%')->get();
+
+    expect($petron)->not->toBeEmpty()
+        ->and($petron->map(static fn (FuelLog $log): ?string => $log->request->fuel_source?->value)->unique()->all())->toBe(['petron_partner']);
+
+    // A released partner request always carries its PO number and station (FR-FUL-004).
+    $released = FuelRequest::query()->whereNotNull('verified_at')->get();
+    expect($released->pluck('po_number')->filter()->unique())->toHaveCount($released->count())
+        ->and($released->pluck('authorized_station_name')->unique()->all())->toBe(['Petron Valenzuela']);
+});
+
+it('records every shift of last week on a unit, the unit of its job when it had one', function (): void {
+    $this->seed(Scenario::class);
+
+    $monday = now('Asia/Manila')->startOfWeek()->subWeek();
+    $shifts = OperatorShift::query()
+        ->where('started_at', '>=', $monday->copy()->utc())
+        ->where('started_at', '<', $monday->copy()->addWeek()->utc())
+        ->get();
+
+    expect($shifts)->not->toBeEmpty()
+        ->and($shifts->whereNull('operational_asset_id')->count())->toBe(0)
+        ->and($shifts->whereNotNull('dispatch_job_id')->count())->toBeGreaterThanOrEqual(4);
+
+    foreach ($shifts->whereNotNull('dispatch_job_id') as $shift) {
+        $job = DispatchJob::query()->findOrFail($shift->dispatch_job_id);
+
+        expect($job->assetAssignments()->pluck('operational_asset_id')->all())->toContain($shift->operational_asset_id)
+            ->and($job->personnelAssignments()->pluck('user_id')->all())->toContain($shift->user_id)
+            ->and($job->scheduled_start->timezone('Asia/Manila')->toDateString())->toBe($shift->started_at->timezone('Asia/Manila')->toDateString());
+    }
+});

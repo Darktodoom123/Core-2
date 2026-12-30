@@ -144,7 +144,7 @@ describe('manager action queue', () => {
             'Approve or reject',
         );
         expect(fuelNextStep(fuel(1, 'approved'), ALL_FUEL_CAPABILITIES)).toBe(
-            'Verify allocation',
+            'Release fuel',
         );
         expect(
             fuelNextStep(

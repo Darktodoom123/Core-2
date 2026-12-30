@@ -812,3 +812,21 @@ it('exposes view_fuel_summary capability for fuel.report, fuel.view_all, and rep
         ->and(OperationsWorkspaceViewModel::capabilities($reportsViewer)['view_fuel_summary'])->toBeTrue()
         ->and(OperationsWorkspaceViewModel::capabilities($operator)['view_fuel_summary'])->toBeFalse();
 });
+
+it('offers the dispatch and operator reports only to people the server lets open them', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $dispatchOnly = User::factory()->create();
+    $dispatchOnly->givePermissionTo([PermissionName::DispatchViewAll->value]);
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $flags = fn (User $user): array => array_intersect_key(
+        OperationsWorkspaceViewModel::capabilities($user),
+        ['view_dispatch_report' => true, 'view_operator_report' => true],
+    );
+
+    expect($flags($manager))->toBe(['view_dispatch_report' => true, 'view_operator_report' => true])
+        ->and($flags($dispatchOnly))->toBe(['view_dispatch_report' => true, 'view_operator_report' => false])
+        ->and($flags($operator))->toBe(['view_dispatch_report' => false, 'view_operator_report' => false]);
+});

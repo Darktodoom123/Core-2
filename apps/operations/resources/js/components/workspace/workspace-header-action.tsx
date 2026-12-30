@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui';
+import type { Readiness } from '@/lib/section-readiness';
 import { cn } from '@/lib/utils';
 
 /** The longest label a phone has room for beside the section title. */
@@ -13,7 +15,14 @@ export interface WorkspacePrimaryAction {
     ariaExpanded?: boolean;
     ariaControls?: string;
     onClick: () => void;
+    /** Given when the button acts on a section that loads after the header. */
+    readiness?: Readiness;
 }
+
+const ALWAYS_READY: Readiness = {
+    subscribe: () => () => undefined,
+    isReady: () => true,
+};
 
 /** The page's one main button, in the header. */
 export function WorkspaceHeaderAction({
@@ -26,7 +35,12 @@ export function WorkspaceHeaderAction({
     isQuiet: boolean;
     isBesideBackLink: boolean;
 }) {
-    const { icon: Icon, label } = action;
+    const { icon: Icon, label, readiness = ALWAYS_READY } = action;
+    const isReady = useSyncExternalStore(
+        readiness.subscribe,
+        readiness.isReady,
+        readiness.isReady,
+    );
     const isShownOnPhone =
         !isBesideBackLink && label.length <= PHONE_LABEL_LENGTH;
 
@@ -36,9 +50,10 @@ export function WorkspaceHeaderAction({
             variant={action.variant ?? (isQuiet ? 'secondary' : 'primary')}
             size="lg"
             onClick={action.onClick}
+            locked={!isReady}
             aria-expanded={action.ariaExpanded}
             aria-controls={action.ariaControls}
-            title={label}
+            title={isReady ? label : `${label}: still loading`}
             className={cn(
                 'min-w-11 gap-2 px-4',
                 isShownOnPhone && 'max-sm:px-2.5',
@@ -61,6 +76,7 @@ export function WorkspaceHeaderAction({
             >
                 {label}
             </span>
+            {!isReady && <span className="sr-only">, still loading</span>}
         </Button>
     );
 }

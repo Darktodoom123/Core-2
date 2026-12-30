@@ -91,6 +91,9 @@ export interface AssetWeeklyReport {
         variance_litres: number | null;
         price_per_litre: number | null;
         total_cost: number | null;
+        /** The pump day, only when it is earlier than the day the refuel was logged. */
+        pumped_at?: string | null;
+        is_proxy_recorded?: boolean;
         burn_rate: number | null;
         burn_rate_unit: string | null;
         is_anomaly: boolean;

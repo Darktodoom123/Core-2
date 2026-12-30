@@ -11,7 +11,7 @@ const PAGE_HELP: Partial<Record<WorkspaceSection | 'account', string>> = {
         'Each row is one dispatch. Select a row to see its crew, equipment and blockers in the panel. A dispatch can be activated only when every blocker is cleared.',
     assign: 'Pick an eligible operator and asset for each slot. Locked rows say why they cannot be assigned. Hours are shown for planning; operating and driving stop automatically at the 10 h DOLE-OSHC shift limit.',
     assets: 'All, Vehicles and Cranes & equipment list the same fleet. Select an asset to see its permits, inspections and work orders.',
-    fuel: 'Review each fuel request, then approve or reject it with a reason. Verified requests move to the fuel log.',
+    fuel: 'Review each fuel request, then approve or reject it with a reason. Approved requests still need Release fuel; released requests move to the fuel log once the refuel is recorded.',
     reports:
         'Each tab is one report for the selected week. Export… creates a file you can download from Exports.',
     sos: 'The active incident is at the top. Acknowledge it first, then follow the steps in What to do now.',

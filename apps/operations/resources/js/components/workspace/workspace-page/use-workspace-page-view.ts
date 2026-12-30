@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Download, Plus } from 'lucide-react';
 import { dispatchSubtitle } from '@/components/workspace/dispatch-needs';
 import { fleetSubtitle } from '@/components/workspace/fleet/fleet-helpers';
+import { fuelExportReadiness } from '@/lib/section-readiness';
 import { clearOtherSectionParams } from '@/lib/workspace-navigation';
 import type { WorkspacePageProps } from '@/types/workspace';
 import type { WorkspaceNavigationControls } from './use-workspace-navigation';
@@ -40,7 +41,9 @@ export function useWorkspacePageView({
         (props.fuelRequests ?? []).filter(
             (r) =>
                 r.status.value === 'forwarded' ||
-                r.status.value === 'submitted',
+                r.status.value === 'submitted' ||
+                (r.status.value === 'approved' &&
+                    props.capabilities.verify_fuel === true),
         ).length;
     const activeUrl =
         pendingVisit && pendingVisit.error === null
@@ -148,6 +151,7 @@ export function useWorkspacePageView({
                     ? {
                           id: 'fuel-export-trigger',
                           label: 'Export fuel',
+                          readiness: fuelExportReadiness,
                           icon: Download,
                           variant: 'secondary' as const,
                           onClick: () => {
@@ -183,25 +187,7 @@ export function useWorkspacePageView({
                                 }
                             },
                         }
-                      : availableSection === 'reports' &&
-                          sectionReady &&
-                          // The dialog behind this button exports job reports only.
-                          (pageParams.get('report') ?? 'jobs') === 'jobs' &&
-                          pageParams.get('view') !== 'exports' &&
-                          pageParams.get('section') !== 'exports' &&
-                          props.capabilities.export_reports
-                        ? {
-                              id: 'reports-export-trigger',
-                              label: 'Export job reports',
-                              icon: Download,
-                              variant: 'secondary' as const,
-                              onClick: () => {
-                                  window.dispatchEvent(
-                                      new CustomEvent('core2:reports-export'),
-                                  );
-                              },
-                          }
-                        : null;
+                      : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const suppressStaleUnderTrackingStrip =
         isLiveTrackingView &&

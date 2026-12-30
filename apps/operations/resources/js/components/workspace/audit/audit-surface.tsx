@@ -17,6 +17,7 @@ import type {
     ReportExportViewModel,
 } from '@/types/workspace';
 import { FilterButton, FilterGroup } from '../../dashboards/manager/manager-ui';
+import { ExportDraftNote } from '../reports/export/report-export-dialog';
 import { AUDIT_CATEGORIES } from './audit-api';
 import type { AuditCategoryFilter } from './audit-api';
 import { AuditEventDetail } from './audit-event-detail';
@@ -191,6 +192,7 @@ export function AuditSurface({
             </div>
 
             <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
+                {!exporting && <ExportDraftNote dataset="system_audit" />}
                 {queuedNotice && (
                     <InlineNotice
                         tone="success"

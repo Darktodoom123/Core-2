@@ -1,6 +1,7 @@
 import { CheckCircle2, FileDown, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { EXPORT_RETENTION_NOTE, REVERSED_DAYS_MESSAGE } from '@/lib/export-copy';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { FormField, Input } from './form';
@@ -27,6 +28,10 @@ export interface ExportDialogProps {
     datasets?: ExportDatasetOption[];
     selectedDataset?: string;
     onDatasetChange?: (dataset: string) => void;
+    /** A select suits a long list of datasets. */
+    datasetControl?: 'radio' | 'select';
+    /** The chosen export cannot be made; `helperText` says why. */
+    submitDisabled?: boolean;
     formats?: ExportFormatOption[];
     selectedFormat: 'csv' | 'pdf';
     onFormatChange: (format: 'csv' | 'pdf') => void;
@@ -43,6 +48,8 @@ export interface ExportDialogProps {
     summaryTitle?: string;
     summaryItems?: string[];
     helperText?: ReactNode;
+    /** Said first, above the form. */
+    notice?: ReactNode;
     retentionNote?: string;
     submitLabel?: string;
     busyLabel?: string;
@@ -73,6 +80,8 @@ export function ExportDialog({
     datasets,
     selectedDataset,
     onDatasetChange,
+    datasetControl = 'radio',
+    submitDisabled = false,
     formats = DEFAULT_FORMATS,
     selectedFormat,
     onFormatChange,
@@ -89,7 +98,8 @@ export function ExportDialog({
     summaryTitle,
     summaryItems = [],
     helperText,
-    retentionNote = 'Files are deleted after 7 days.',
+    notice,
+    retentionNote = EXPORT_RETENTION_NOTE,
     submitLabel = 'Queue export',
     busyLabel = 'Queuing export…',
     cancelLabel = 'Cancel',
@@ -117,7 +127,11 @@ export function ExportDialog({
     const summaryRef = useRef<HTMLDivElement>(null);
 
     const effectiveDateFromError = errors.date_from ?? clientErrors.date_from;
-    const effectiveDateToError = errors.date_to ?? clientErrors.date_to;
+    // Reversed days are said as soon as they are chosen, not only on submit.
+    const isReversed = Boolean(dateFrom && dateTo && dateTo < dateFrom);
+    const effectiveDateToError = isReversed
+        ? REVERSED_DAYS_MESSAGE
+        : (errors.date_to ?? clientErrors.date_to);
     const generalError = errors.export_type ?? errors.format;
 
     const formErrors: FormErrorItem[] = [];
@@ -149,7 +163,7 @@ export function ExportDialog({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (processing || isRateLimited) {
+        if (processing || isRateLimited || submitDisabled) {
             return;
         }
 
@@ -164,13 +178,9 @@ export function ExportDialog({
             }
         }
 
-        if (dateFrom && dateTo && dateTo < dateFrom) {
-            nextClientErrors.date_to = 'End date must be on or after the start date.';
-        }
-
         setClientErrors(nextClientErrors);
 
-        if (Object.keys(nextClientErrors).length > 0) {
+        if (isReversed || Object.keys(nextClientErrors).length > 0) {
             setSubmitAttempt((count) => count + 1);
 
             return;
@@ -225,7 +235,7 @@ export function ExportDialog({
                         aria-describedby={
                             isRateLimited ? rateLimitReasonId : undefined
                         }
-                        disabled={processing}
+                        disabled={processing || submitDisabled}
                     >
                         {resolvedSubmitLabel}
                     </Button>
@@ -238,6 +248,8 @@ export function ExportDialog({
                 noValidate
                 className="space-y-4"
             >
+                {notice}
+
                 <FormErrorSummary errors={formErrors} summaryRef={summaryRef} />
 
                 {generalError && formErrors.length < 2 && (
@@ -249,7 +261,34 @@ export function ExportDialog({
                     </div>
                 )}
 
-                {datasets && datasets.length > 0 && onDatasetChange && (
+                {datasets && onDatasetChange && datasetControl === 'select' && (
+                    <FormField label="Report" htmlFor={`${formId}-dataset`}>
+                        <select
+                            id={`${formId}-dataset`}
+                            name="export_type"
+                            value={selectedDataset}
+                            onChange={(event) =>
+                                onDatasetChange(event.target.value)
+                            }
+                            className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
+                        >
+                            {datasets.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </select>
+                        <p className="mt-1 text-xs text-ink-soft">
+                            {
+                                datasets.find(
+                                    (option) => option.value === selectedDataset,
+                                )?.detail
+                            }
+                        </p>
+                    </FormField>
+                )}
+
+                {datasets && datasets.length > 0 && onDatasetChange && datasetControl === 'radio' && (
                     <fieldset className="space-y-2">
                         <legend className="text-xs font-semibold text-ink">
                             Dataset

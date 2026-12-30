@@ -6,6 +6,7 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportStatus;
 use App\Platform\Reporting\Enums\ReportExportType;
+use App\Platform\Reporting\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -82,6 +83,34 @@ class ReportExport extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
+     * The filters the file is made with. A file about a period always has both days: they are
+     * stored when it is asked for, and older requests without them cover the week they were asked in.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolvedFilters(): array
+    {
+        $filters = $this->filters ?? [];
+
+        return $this->export_type->coversPeriod() ? ReportPeriod::fillDays($filters, $this->created_at ?? now()) : $filters;
+    }
+
+    /** The days the file covers, in words. A plain log without days covers all of them. */
+    public function periodLabel(): string
+    {
+        $filters = $this->resolvedFilters();
+        $from = $filters['date_from'] ?? null;
+        $to = $filters['date_to'] ?? null;
+
+        return match (true) {
+            is_string($from) && is_string($to) => ReportPeriod::fromDates($from, $to)->label(),
+            is_string($from) => 'From '.ReportPeriod::day($from)->format('M j, Y'),
+            is_string($to) => 'Up to '.ReportPeriod::day($to)->format('M j, Y'),
+            default => 'All dates',
+        };
     }
 
     public function isExpired(): bool

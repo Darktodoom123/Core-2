@@ -6,6 +6,7 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportStatus;
 use App\Platform\Reporting\Exports\ReportExportCatalog;
+use App\Platform\Reporting\Exports\ReportExportLimits;
 use App\Platform\Reporting\Models\ReportExport;
 use App\Platform\Reporting\Support\CsvFormulaGuard;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
@@ -34,6 +35,11 @@ class GenerateReportExportJob implements ShouldQueue
     public array $backoff = [10, 30];
 
     public int $timeout = 300;
+
+    /** @var list<array{0: string, 1: string|int|float|null}> totals printed with the rows, set while the job runs */
+    private array $summary = [];
+
+    private ?string $dateBasis = null;
 
     public function __construct(
         public readonly string $exportId
@@ -84,7 +90,10 @@ class GenerateReportExportJob implements ShouldQueue
 
             $temporaryPath = 'exports/.'.$filename.'.part';
             $headers = $dataset->headers();
-            $rows = $dataset->rows($user, $export->filters ?? []);
+            $filters = $export->resolvedFilters();
+            $rows = $dataset->rows($user, $filters);
+            $this->summary = $dataset->summary($user, $filters);
+            $this->dateBasis = $dataset->dateBasisLabel();
 
             $rowCount = match ($format) {
                 'csv' => $this->writeCsv($temporaryPath, $headers, $rows),
@@ -269,11 +278,17 @@ class GenerateReportExportJob implements ShouldQueue
         fputcsv($stream, array_map([$this, 'sanitizeCsvValue'], $headers));
         $rowCount = 0;
         foreach ($rows as $row) {
-            if (++$rowCount > 10000) {
+            if (++$rowCount > ReportExportLimits::CSV_ROWS) {
                 fclose($stream);
                 throw new \LengthException('The export exceeds the 10,000 row limit.');
             }
             fputcsv($stream, array_map([$this, 'sanitizeCsvValue'], $row));
+        }
+        if ($this->summary !== []) {
+            fwrite($stream, "\n");
+            foreach ($this->summary as $total) {
+                fputcsv($stream, array_map([$this, 'sanitizeCsvValue'], $total));
+            }
         }
 
         rewind($stream);
@@ -290,7 +305,7 @@ class GenerateReportExportJob implements ShouldQueue
     {
         $boundedRows = [];
         foreach ($rows as $row) {
-            if (count($boundedRows) >= 1000) {
+            if (count($boundedRows) >= ReportExportLimits::PDF_ROWS) {
                 throw new \LengthException('PDF exports are limited to 1,000 rows. Use CSV for larger exports.');
             }
             $boundedRows[] = $row;
@@ -377,13 +392,36 @@ class GenerateReportExportJob implements ShouldQueue
             .'.meta{color:#5b6170;margin:0 0 8pt}table{border-collapse:collapse;width:100%}'
             .'th,td{border-bottom:0.5pt solid #d0d3d9;padding:3pt 4pt;text-align:left;vertical-align:top}'
             .'th{background:#16181d;color:#fff;font-size:7pt;text-transform:uppercase}'
-            .'tr:nth-child(even) td{background:#f5f6f8}</style></head><body>'
+            .'tr:nth-child(even) td{background:#f5f6f8}table.totals{width:auto;margin:0 0 10pt}</style></head><body>'
             .'<h1>'.$this->escapeHtml($export->export_type->label()).'</h1>'
             .'<p class="meta">Generated '.$this->escapeHtml(now()->toIso8601String()).' · '.count($rows).' rows</p>'
+            .$this->pdfPeriodHtml($export)
+            .$this->pdfSummaryHtml()
             .'<table><thead><tr>'.$headerHtml.'</tr></thead><tbody>'.$rowHtml.'</tbody></table>'
             .'</body></html>';
 
         return $html;
+    }
+
+    private function pdfPeriodHtml(ReportExport $export): string
+    {
+        if ($this->dateBasis === null) {
+            return '';
+        }
+
+        return '<p class="meta">Period: '.$this->escapeHtml($export->periodLabel()).' (Manila) · Dates used: '.$this->escapeHtml($this->dateBasis).'</p>';
+    }
+
+    private function pdfSummaryHtml(): string
+    {
+        if ($this->summary === []) {
+            return '';
+        }
+
+        return '<table class="totals"><tbody>'.implode('', array_map(
+            fn (array $total): string => '<tr><td>'.$this->escapeHtml($total[0]).'</td><td>'.$this->escapeHtml($total[1]).'</td></tr>',
+            $this->summary,
+        )).'</tbody></table>';
     }
 
     private function sanitizeCsvValue(mixed $value): string

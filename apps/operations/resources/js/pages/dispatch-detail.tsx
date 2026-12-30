@@ -17,7 +17,10 @@ import {
     LifecycleControlsPanel,
 } from '../components/dispatch-detail/page/dispatch-detail-lazy-panels';
 import { DispatchDetailOverview } from '../components/dispatch-detail/page/dispatch-detail-overview';
-import { extractHash } from '../components/dispatch-detail/page/dispatch-detail-page-helpers';
+import {
+    extractHash,
+    isReportReturn,
+} from '../components/dispatch-detail/page/dispatch-detail-page-helpers';
 import {
     DeferredPanelFallback,
     DispatchTimelineCard,
@@ -154,7 +157,14 @@ export default function DispatchDetail(
                               },
                               { label: 'Assign' },
                           ]
-                        : [{ label: 'Dispatch', href: backToOrigin }]
+                        : [
+                              {
+                                  label: isReportReturn(backToOrigin)
+                                      ? 'Reports'
+                                      : 'Dispatch',
+                                  href: backToOrigin,
+                              },
+                          ]
                 }
                 back={
                     isAssignView
@@ -175,7 +185,9 @@ export default function DispatchDetail(
                           }
                         : {
                               href: backToOrigin,
-                              label: 'Back to dispatch',
+                              label: isReportReturn(backToOrigin)
+                                  ? 'Back to report'
+                                  : 'Back to dispatch',
                               onClick: (event) => {
                                   if (!hasPendingSelections) {
                                       return;

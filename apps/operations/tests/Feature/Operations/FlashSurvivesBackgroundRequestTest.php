@@ -36,3 +36,20 @@ test('a background request does not use up the message the next page shows', fun
     'partial reload' => fn (): array => inertiaVisitHeaders('assets'),
     'poll' => fn (): array => ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'],
 ]);
+
+// History keeps a page's props, so the browser needs to know a message it has already shown.
+test('every message is sent with its own id', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $message = ['tone' => 'success', 'message' => 'Export task requested.'];
+    $ids = [];
+
+    foreach ([1, 2] as $ignored) {
+        $ids[] = $this->actingAs($manager)
+            ->withSession(['flash' => $message, '_flash' => ['old' => ['flash'], 'new' => []]])
+            ->get('/', inertiaVisitHeaders())->assertOk()->json('props.flash.id');
+    }
+
+    expect($ids[0])->toBeString()->not->toBe($ids[1]);
+});

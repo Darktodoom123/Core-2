@@ -115,7 +115,7 @@ final class AuditWorkspaceViewModel
             'fuel.forwarded' => 'Fuel request forwarded',
             'fuel.approved' => 'Fuel request approved',
             'fuel.rejected' => 'Fuel request rejected',
-            'fuel.verified' => 'Fuel request verified',
+            'fuel.verified' => 'Fuel request released',
             'fuel.cancelled' => 'Fuel authorization cancelled',
             'fuel.po_extended' => 'Fuel PO extended',
             'fuel.reissued' => 'Fuel PO reissued',

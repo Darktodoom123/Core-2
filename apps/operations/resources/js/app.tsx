@@ -1,6 +1,7 @@
 import { createInertiaApp, router } from '@inertiajs/react';
 import { installInertiaAuthSync } from './lib/auth-sync';
 import { readRuntimeMeta } from './lib/runtime-meta';
+import { installSosVisits } from './lib/sos-visit';
 
 function resolveAppName(): string {
     return (
@@ -12,6 +13,7 @@ function resolveAppName(): string {
 
 if (typeof window !== 'undefined') {
     installInertiaAuthSync();
+    installSosVisits();
 
     router.on('networkError', (event) => {
         if (event.detail.error instanceof Error) {

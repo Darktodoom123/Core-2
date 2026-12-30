@@ -5,12 +5,15 @@ namespace App\Platform\Reporting\AssetWeekly;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
+use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Support\BurnRateComparison;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Fuel\AssetBurnRate;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -134,9 +137,15 @@ final class AssetWeeklyReportBuilder
             ->orderBy('id')
             ->get();
 
+        // BR-FUL-031: road vehicles read in km/L, as on Fleet and the weekly fuel summary.
+        $rate = AssetBurnRate::summarize($asset, $fuelLogs);
+        $isDistanceRate = $rate['burn_rate_unit'] === FuelBurnRateUnit::KmPerLitre->value;
+
         $fuelRows = $fuelLogs->map(fn (FuelLog $log): array => [
             'id' => $log->id,
             'recorded_at' => $this->iso($log->recorded_at),
+            'pumped_at' => $this->iso($log->pumpedAt()),
+            'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
             'request_reference' => $log->request->reference,
             'po_number' => $log->request->po_number,
             'external_po_number' => $log->request->external_po_number,
@@ -150,8 +159,7 @@ final class AssetWeeklyReportBuilder
             'variance_litres' => $this->num($log->variance_litres),
             'price_per_litre' => $this->num($log->price_per_litre),
             'total_cost' => $this->num($log->total_cost),
-            'burn_rate' => $this->num($log->effective_burn_rate),
-            'burn_rate_unit' => $this->unitLabel($log->burn_rate_unit),
+            ...$this->shownRate($log),
             'is_anomaly' => (bool) $log->is_anomaly,
             'anomaly_reason' => $log->anomaly_reason,
             'station' => $log->fuel_station,
@@ -209,8 +217,8 @@ final class AssetWeeklyReportBuilder
                 'kind' => $asset->kind,
                 'registration_number' => $asset->registration_number,
                 'status' => $this->enumLabel($asset->status),
-                'baseline_burn_rate' => $this->num($asset->baseline_burn_rate),
-                'burn_rate_unit' => $this->unitLabel($asset->burn_rate_unit),
+                'baseline_burn_rate' => $isDistanceRate ? $rate['baseline_burn_rate'] : $this->num($asset->baseline_burn_rate),
+                'burn_rate_unit' => $this->unitLabel($isDistanceRate ? $rate['burn_rate_unit'] : $asset->burn_rate_unit),
             ],
             'week' => ManilaWeek::containing($weekStart)->toArray(),
             'generated_at' => CarbonImmutable::now(self::TIMEZONE)->toIso8601String(),
@@ -233,7 +241,11 @@ final class AssetWeeklyReportBuilder
                 'fuel_litres' => round((float) $fuelLogs->sum(fn ($l) => (float) $l->quantity_litres), 2),
                 // Null when no log carries a cost, so "no data" never reads as ₱0.
                 'fuel_cost' => $costs->isEmpty() ? null : round((float) $costs->sum(fn ($v) => (float) $v), 2),
-                'average_burn_rate' => $burnRates->isEmpty() ? null : round($burnRates->avg(), 2),
+                'average_burn_rate' => match (true) {
+                    $isDistanceRate => $rate['average_burn_rate'],
+                    $burnRates->isEmpty() => null,
+                    default => round($burnRates->avg(), 2),
+                },
                 'fuel_anomalies' => $fuelLogs->where('is_anomaly', true)->count(),
                 'inspections' => $inspections->count(),
                 'inspections_with_defects' => $inspections->where('has_defects', true)->count(),
@@ -272,6 +284,14 @@ final class AssetWeeklyReportBuilder
                 'completed_at' => $this->iso($order->completed_at),
             ])->values()->all(),
         ];
+    }
+
+    /** @return array{burn_rate: float|null, burn_rate_unit: string|null} */
+    private function shownRate(FuelLog $log): array
+    {
+        [$rate, $unit] = BurnRateComparison::shown($this->num($log->effective_burn_rate), $log->burn_rate_unit);
+
+        return ['burn_rate' => $rate, 'burn_rate_unit' => $this->unitLabel($unit)];
     }
 
     /**

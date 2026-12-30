@@ -24,7 +24,7 @@ it('publishes the canonical operational status vocabulary and labels', function 
         'forwarded' => 'Forwarded',
         'approved' => 'Approved',
         'rejected' => 'Rejected',
-        'verified' => 'Verified',
+        'verified' => 'Released',
         'logged' => 'Logged',
         'withdrawn' => 'Withdrawn',
         'cancelled' => 'Cancelled',

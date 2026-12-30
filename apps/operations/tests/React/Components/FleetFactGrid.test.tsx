@@ -114,7 +114,7 @@ describe('FleetFactGrid', () => {
         expect(cell('Next job')).toHaveTextContent('Scheduled · Pier 4');
         expect(cell('Next maintenance')).toHaveTextContent('Not recorded');
         expect(cell('Permits')).toHaveTextContent('Not evaluated');
-        expect(cell('Fuel this week')).toHaveTextContent('182.5 L');
+        expect(cell('Fuel logged this week')).toHaveTextContent('182.5 L');
         expect(cell('Used this week')).toHaveTextContent(
             '5h 00m operating + driving of 8h 00m assigned',
         );
@@ -157,7 +157,7 @@ describe('FleetFactGrid', () => {
             ),
         ).toBeInTheDocument();
         expect(cell('Where')).toHaveTextContent('Phone position');
-        expect(cell('Fuel this week')).toHaveTextContent('Not loaded');
+        expect(cell('Fuel logged this week')).toHaveTextContent('Not loaded');
 
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 

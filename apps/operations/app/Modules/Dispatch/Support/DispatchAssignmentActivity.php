@@ -26,6 +26,12 @@ final class DispatchAssignmentActivity
     /** Assignments closed together with the job end within this many seconds of it. */
     private const int CLOSING_SECONDS = 5;
 
+    /** The earliest an assignment can have ended and still count as lasting to the job's end. */
+    public static function closedWithTheJobFrom(CarbonInterface $jobClosedAt): CarbonInterface
+    {
+        return $jobClosedAt->copy()->subSeconds(self::CLOSING_SECONDS);
+    }
+
     public function __construct(private readonly DispatchResourceEligibility $eligibility) {}
 
     /**
@@ -120,7 +126,7 @@ final class DispatchAssignmentActivity
 
         $closedAt = $job->completed_at ?? $job->cancelled_at;
 
-        return $closedAt === null || $endedAt->lessThan($closedAt->subSeconds(self::CLOSING_SECONDS));
+        return $closedAt === null || $endedAt->lessThan(self::closedWithTheJobFrom($closedAt));
     }
 
     /** @param array<int, string> $actors */

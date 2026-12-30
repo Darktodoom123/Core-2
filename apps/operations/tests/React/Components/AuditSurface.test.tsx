@@ -10,9 +10,11 @@ import {
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditSurface } from '@/components/workspace/audit/audit-surface';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 
 vi.mock('@inertiajs/react', () => ({
     router: { reload: vi.fn(), post: vi.fn() },
+    usePage: () => ({ props: {} }),
     useForm: (initial: Record<string, unknown>) => ({
         data: initial,
         errors: {},
@@ -60,6 +62,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 describe('AuditSurface', () => {
     beforeEach(() => {
+        discardDrafts('');
         fetchMock = vi.fn(() =>
             Promise.resolve({
                 ok: true,
@@ -151,10 +154,27 @@ describe('AuditSurface', () => {
         });
 
         fireEvent.click(
-            within(dialog).getByRole('button', { name: 'Queue export' }),
+            within(dialog).getByRole('button', { name: 'Prepare file' }),
         );
-        // Mock post in useForm does not auto-fire onSuccess here unless wired; test the mocked form flow via AuditSurface's dialog button presence and X4 heading link.
+        // The mocked router does not fire onSuccess here; test the mocked form flow via AuditSurface's dialog button presence and X4 heading link.
         expect(dialog).toBeInTheDocument();
+    });
+
+    it('points out an export form left half done', () => {
+        const first = render(<AuditSurface />);
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        fireEvent.change(screen.getByLabelText('Export from date'), {
+            target: { value: '2026-09-23' },
+        });
+        first.unmount();
+
+        render(<AuditSurface />);
+
+        expect(
+            screen.getByText(
+                'Your unfinished export is kept. Open it again to go on.',
+            ),
+        ).toBeInTheDocument();
     });
 
     it('offers finished audit exports for download on the same page', async () => {

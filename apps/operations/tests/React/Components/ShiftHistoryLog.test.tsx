@@ -82,10 +82,16 @@ describe('ShiftHistoryLog', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
     });
 
-    it('loads the last 30 days and flags the 9h warning and 10h cap', async () => {
+    it('loads this week and flags the 9h warning and 10h cap', async () => {
+        // Wednesday 30 December 2026, Manila.
+        vi.useFakeTimers({
+            toFake: ['Date'],
+            now: new Date('2026-12-30T04:00:00Z'),
+        });
         render(<ShiftHistoryLog />);
 
         expect(await screen.findByText('Ana Operator')).toBeInTheDocument();
@@ -101,20 +107,25 @@ describe('ShiftHistoryLog', () => {
             'href',
             expect.stringContaining('/operations/dispatch-jobs/42?return_to='),
         );
+        // 44px to tap on a phone (WCAG 2.5.5).
+        expect(screen.getAllByRole('link', { name: 'DSP-42' })[0]).toHaveClass(
+            'max-lg:min-h-11',
+        );
         expect(fetchMock).toHaveBeenCalledWith(
-            '/operations/hos-shifts?limit=20&days=30',
+            '/operations/hos-shifts?limit=20&from=2026-12-28&to=2027-01-03',
             expect.objectContaining({ credentials: 'same-origin' }),
         );
     });
 
     it('reloads with the chosen flag and the submitted search', async () => {
+        goTo('/?view=reports&report=hours&from=2026-12-01&to=2026-12-05');
         render(<ShiftHistoryLog />);
         await screen.findByText('Ana Operator');
 
         fireEvent.click(screen.getByRole('button', { name: 'Hit 10h cap' }));
         await waitFor(() =>
             expect(fetchMock).toHaveBeenLastCalledWith(
-                '/operations/hos-shifts?limit=20&flag=cap_reached&days=30',
+                '/operations/hos-shifts?limit=20&flag=cap_reached&from=2026-12-01&to=2026-12-05',
                 expect.anything(),
             ),
         );
@@ -125,7 +136,7 @@ describe('ShiftHistoryLog', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
         await waitFor(() =>
             expect(fetchMock).toHaveBeenLastCalledWith(
-                '/operations/hos-shifts?limit=20&flag=cap_reached&days=30&search=Ana',
+                '/operations/hos-shifts?limit=20&flag=cap_reached&from=2026-12-01&to=2026-12-05&search=Ana',
                 expect.anything(),
             ),
         );
@@ -133,7 +144,7 @@ describe('ShiftHistoryLog', () => {
 
     it('reads the operator, flag, period and name from the address', async () => {
         goTo(
-            '/?view=reports&report=hours&operator_id=10&flag=open&days=90&search=Ana',
+            '/?view=reports&report=hours&operator_id=10&flag=open&days=all&search=Ana',
         );
         fetchMock.mockResolvedValue({
             ok: true,
@@ -151,11 +162,12 @@ describe('ShiftHistoryLog', () => {
 
         expect(await screen.findByText('Operator: Ana Operator')).toBeVisible();
         expect(fetchMock).toHaveBeenCalledWith(
-            '/operations/hos-shifts?limit=20&flag=open&days=90&search=Ana&operator_id=10',
+            '/operations/hos-shifts?limit=20&flag=open&search=Ana&operator_id=10',
             expect.anything(),
         );
         expect(screen.getByLabelText('Operator name')).toHaveValue('Ana');
-        expect(screen.getByLabelText('Period')).toHaveValue('90');
+        // The days come from the period control of all reports.
+        expect(screen.queryByLabelText('Period')).not.toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Open now' }),
         ).toHaveAttribute('aria-pressed', 'true');
@@ -169,7 +181,7 @@ describe('ShiftHistoryLog', () => {
         expect(writtenAddress().get('flag')).toBe('open');
         await waitFor(() =>
             expect(fetchMock).toHaveBeenLastCalledWith(
-                '/operations/hos-shifts?limit=20&flag=open&days=90&search=Ana',
+                '/operations/hos-shifts?limit=20&flag=open&search=Ana',
                 expect.anything(),
             ),
         );
@@ -177,22 +189,23 @@ describe('ShiftHistoryLog', () => {
     });
 
     it('writes chosen filters to the address and ignores unusable ones', async () => {
-        goTo('/?view=reports&report=hours&operator_id=abc&flag=nope&days=12');
+        goTo(
+            '/?view=reports&report=hours&operator_id=abc&flag=nope&from=2026-12-01&to=2026-12-05',
+        );
         render(<ShiftHistoryLog />);
         await screen.findByText('Ana Operator');
 
         expect(fetchMock).toHaveBeenCalledWith(
-            '/operations/hos-shifts?limit=20&days=30',
+            '/operations/hos-shifts?limit=20&from=2026-12-01&to=2026-12-05',
             expect.anything(),
         );
         expect(screen.queryByText(/^Operator:/)).not.toBeInTheDocument();
 
-        fireEvent.change(screen.getByLabelText('Period'), {
-            target: { value: 'all' },
-        });
         fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
 
-        expect(writtenAddress().get('days')).toBe('all');
+        // Applying a filter keeps the chosen days.
+        expect(writtenAddress().get('from')).toBe('2026-12-01');
+        expect(writtenAddress().get('to')).toBe('2026-12-05');
         expect(writtenAddress().has('flag')).toBe(false);
         expect(writtenAddress().has('operator_id')).toBe(false);
     });
@@ -201,7 +214,7 @@ describe('ShiftHistoryLog', () => {
         expect(
             shiftHistoryParams({
                 flag: 'all',
-                range: 'all',
+                days: null,
                 search: ' ',
                 operatorId: null,
             }).toString(),

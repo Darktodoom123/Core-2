@@ -79,8 +79,10 @@ final class WorkspaceBadgesQuery
             ->map(static fn (array $kinds): int => (int) $blockingKinds->only($kinds)->sum())
             ->all();
 
+        // An approved request still waits for whoever may release it, as on Today.
+        $waitingFuel = ['forwarded', 'submitted', ...($user->can(PermissionName::FuelVerify->value) ? ['approved'] : [])];
         $pendingFuel = Gate::forUser($user)->allows('viewAny', FuelRequest::class)
-            ? FuelRequest::query()->visibleTo($user)->whereIn('status', ['forwarded', 'submitted'])->count()
+            ? FuelRequest::query()->visibleTo($user)->whereIn('status', $waitingFuel)->count()
             : 0;
 
         $resolvedActiveSos = $activeSosCount ?? $this->countActiveSos($user);

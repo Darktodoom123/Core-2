@@ -107,13 +107,13 @@
 @else
 <table class="data">
     <thead><tr>
-        <th>Recorded</th><th>Job / PO</th><th>Source</th><th class="num">Requested</th><th class="num">Dispensed</th><th class="num">Variance</th>
+        <th>Logged</th><th>Job / PO</th><th>Source</th><th class="num">Requested</th><th class="num">Dispensed</th><th class="num">Variance</th>
         <th class="num">₱ / L</th><th class="num">Cost</th><th class="num">Burn rate</th><th>Station</th><th>Recorded by</th>
     </tr></thead>
     <tbody>
     @foreach ($report['fuel'] as $i => $f)
         <tr class="{{ $i % 2 ? 'alt' : '' }}">
-            <td>{{ F::shortDateTime($f['recorded_at']) }}</td>
+            <td>{{ F::shortDateTime($f['recorded_at']) }}@if (!empty($f['pumped_at']))<div class="muted" style="font-size:6.5pt">Pumped {{ F::shortDateTime($f['pumped_at']) }} ({{ $f['is_proxy_recorded'] ? 'entered by office' : 'phone time' }})</div>@endif</td>
             <td>{{ F::text($f['job_reference']) }}@if (!empty($f['po_number']))<div class="muted" style="font-size:6.5pt">{{ $f['po_number'] }}</div>@endif</td>
             <td>{{ F::text($f['fuel_source_label'] ?? $f['fuel_type']) }}</td>
             <td class="num">{{ F::number($f['requested_litres'], 2, ' L') }}</td>
