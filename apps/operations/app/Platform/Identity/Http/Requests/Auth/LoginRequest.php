@@ -37,6 +37,12 @@ final class LoginRequest extends FormRequest
         ];
     }
 
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['username.regex' => Username::RULE_MESSAGE];
+    }
+
     public function validateCredentials(): User
     {
         $this->ensureIsNotRateLimited();

@@ -53,11 +53,11 @@ export function SosHistoryMap({
                 <EmptyState
                     compact
                     icon={MapPinOff}
-                    title="No retained trigger coordinates match your filter"
+                    title="No retained trigger coordinates on this page"
                     message={
                         hasPruned
-                            ? 'Matching incidents either lacked GPS fixes at trigger time or had coordinates pruned after the 30-day retention window (BR-SOS-008). Closure details remain in the list.'
-                            : 'None of the matching past incidents have recorded GPS coordinates. Select any record in the Past incidents list to review closure details.'
+                            ? 'Incidents on this page either lacked GPS fixes at trigger time or had coordinates pruned after the 30-day retention window (BR-SOS-008). Closure details remain in the list.'
+                            : 'No incident on this page has recorded GPS coordinates. Select any record in the Past incidents list to review closure details.'
                     }
                 />
             </div>

@@ -524,6 +524,85 @@ describe('AccountSettings Page Component', () => {
         });
     });
 
+    it('lists a signed-in phone without inventing an address and revokes it by its token id', () => {
+        const phone = {
+            id: 'token-5',
+            is_current: false,
+            is_phone: true,
+            ip_address: 'Not recorded',
+            browser: 'Field app',
+            platform: 'Mobile',
+            device_type: 'mobile' as const,
+            device_label: 'Pixel 8',
+            location: 'Not recorded',
+            last_active_at: new Date().toISOString(),
+            last_active_human: 'Last used 2 hours ago',
+        };
+        render(
+            <AccountSettings
+                {...mockProps}
+                sessions={[mockProps.sessions[0], phone]}
+                current_tab="activity"
+            />,
+        );
+
+        const row = screen.getByTestId('session-token-5');
+        expect(row).toHaveTextContent('Pixel 8');
+        expect(row).toHaveTextContent('Field app · Last used 2 hours ago');
+        expect(row).not.toHaveTextContent('Not recorded');
+
+        fireEvent.click(within(row).getByRole('button', { name: /Revoke/i }));
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveTextContent('Pixel 8');
+        expect(dialog).not.toHaveTextContent('IP Address');
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Revoke session' }),
+        );
+
+        expect(router.delete).toHaveBeenCalledWith(
+            '/account/sessions/token-5',
+            expect.anything(),
+        );
+    });
+
+    it('says that signing out other sessions signs out phones too', () => {
+        render(<AccountSettings {...mockProps} current_tab="activity" />);
+        fireEvent.click(
+            screen.getByRole('button', { name: /Sign out other sessions/i }),
+        );
+
+        expect(screen.getByRole('dialog')).toHaveTextContent(
+            /other browsers and phones, including the field app/i,
+        );
+    });
+
+    it('says so instead of offering to sign out others when this is the only session', () => {
+        render(
+            <AccountSettings
+                {...mockProps}
+                sessions={[mockProps.sessions[0]]}
+                current_tab="activity"
+            />,
+        );
+
+        expect(
+            screen.getByText('You are only signed in here.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /Sign out other sessions/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('says what changing the password really signs out', () => {
+        render(<AccountSettings {...mockProps} current_tab="security" />);
+
+        expect(
+            screen.getByText(
+                'Changing your password signs out all other browsers and phones.',
+            ),
+        ).toBeInTheDocument();
+    });
+
     it('opens sign out other sessions modal when clicking Sign out other sessions', async () => {
         render(<AccountSettings {...mockProps} current_tab="activity" />);
 
@@ -822,7 +901,11 @@ describe('AccountSettings Page Component', () => {
                 routerPostSpy.mockReset();
 
                 formPostSpy.mockImplementationOnce(
-                    (_url, _data, options: { onSuccess?: (p: unknown) => void }) => {
+                    (
+                        _url,
+                        _data,
+                        options: { onSuccess?: (p: unknown) => void },
+                    ) => {
                         options?.onSuccess?.({
                             props: { otp_challenge_id: 'ch-1' },
                         });

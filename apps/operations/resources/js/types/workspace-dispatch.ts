@@ -724,6 +724,9 @@ export interface DispatchTimelineEntry {
     label: string;
     occurred_at: string | null;
     actor: string;
+    reason?: string | null;
+    /** The old and new start of a rescheduled job. */
+    moved?: { from: string; to: string } | null;
 }
 
 export interface SuggestionPrefillViewModel {

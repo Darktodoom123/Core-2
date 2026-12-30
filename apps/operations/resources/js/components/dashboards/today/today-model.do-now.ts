@@ -1,19 +1,13 @@
 import type { AttentionItem } from '@/components/dashboards/admin/admin-dashboard-model';
 import { buildManagerQueue } from '@/components/dashboards/manager/manager-dashboard-model';
-import { isUnresolvedSos } from '@/components/dashboards/manager/manager-dashboard-model';
 import {
     jobInterval,
     localDayBounds,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import { isUnderWay } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
-import type {
-    AssetViewModel,
-    SosIncidentViewModel,
-    WorkspaceSection,
-} from '@/types/workspace';
+import type { AssetViewModel, WorkspaceSection } from '@/types/workspace';
 import {
     RANK,
-    ago,
     aiItems,
     blockedUnitJobs,
     declinedItems,
@@ -145,32 +139,12 @@ export function buildManagerDoNow(
 }
 
 /**
- * Today for the System Administrator: SOS first, view only (BR-SOS-006), then
- * what the admin dashboard already flags (platform health, credentials,
- * accounts, AI spend), danger before warning.
+ * Today for the System Administrator: what the admin dashboard flags (platform
+ * health, credentials, accounts, AI spend), danger before warning. An SOS is
+ * not listed: the strip above every screen already carries it.
  */
-export function buildAdminDoNow(
-    attention: AttentionItem[],
-    incidents: SosIncidentViewModel[],
-    now: number,
-): DoNowItem[] {
-    const sos: DoNowItem[] = incidents
-        .filter(isUnresolvedSos)
-        .map((incident) => ({
-            key: `sos-${incident.id}`,
-            tone: 'danger',
-            icon: 'sos',
-            title: `${incident.category.value === 'unclassified' ? 'Emergency SOS' : incident.category.label} reported by ${incident.worker.name}`,
-            facts: joinFacts([
-                incident.dispatch?.reference,
-                incident.dispatch?.site ?? incident.location?.context,
-                incident.status.label,
-            ]),
-            when: ago(incident.received_at, now),
-            action: { kind: 'sos', label: 'View incident', incident },
-        }));
-
-    const flagged: DoNowItem[] = attention.map((item) => ({
+export function buildAdminDoNow(attention: AttentionItem[]): DoNowItem[] {
+    return attention.map((item) => ({
         key: item.id,
         tone: item.tone,
         icon: item.id.startsWith('health')
@@ -192,8 +166,6 @@ export function buildAdminDoNow(
               }
             : null,
     }));
-
-    return [...sos, ...flagged];
 }
 
 export function operatorIdForHosAsset(

@@ -33,7 +33,7 @@ final class SosPresses
     /**
      * Reads the presses that are listed and one repeat for each newest detail, however often SOS was pressed.
      *
-     * @param  Collection<int, Model>  $incidents
+     * @param  Collection<int, covariant Model>  $incidents
      */
     public static function load(Collection $incidents): void
     {

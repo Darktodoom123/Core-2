@@ -62,11 +62,19 @@ export function useSosWatch(enabled: boolean) {
                 ask();
             }
         }, SOS_WATCH_INTERVAL_MS);
+        // A hidden tab's timer runs slowly, so ask the moment it is shown again.
+        const shown = () => {
+            if (document.visibilityState === 'visible' && !asking) {
+                ask();
+            }
+        };
+        document.addEventListener('visibilitychange', shown);
         const echo = getEcho();
         echo?.private('operations.sos').listen('.SosIncidentChanged', ask);
 
         return () => {
             askAgain = false;
+            document.removeEventListener('visibilitychange', shown);
             window.clearInterval(timer);
             window.clearTimeout(giveUp);
             echo?.leave('operations.sos');

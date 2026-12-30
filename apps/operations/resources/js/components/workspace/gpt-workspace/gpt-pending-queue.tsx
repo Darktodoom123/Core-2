@@ -41,39 +41,29 @@ export function GptPendingQueue({
                 </div>
 
                 {pending.length === 0 ? (
-                    <SectionCard className="overflow-hidden">
-                        <div className="p-6 text-center md:p-8">
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-surface-subtle text-ink-soft">
-                                <Cpu className="h-6 w-6" aria-hidden="true" />
-                            </div>
-                            <h4 className="mt-3 text-base font-bold text-ink">
+                    <SectionCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div>
+                            <h4 className="text-sm font-semibold text-ink">
                                 No pending AI advisory proposals
                             </h4>
-                            <p className="mx-auto mt-1 max-w-lg text-xs text-ink-soft">
-                                Operations Managers generate AI advisory
-                                proposals directly from the Dispatch Workspace
-                                to synthesize crane load requirements, operator
-                                certifications, and conflict-free schedules.
+                            <p className="mt-0.5 text-xs text-ink-soft">
+                                Operations Managers ask for advice from a
+                                dispatch.
                             </p>
-
-                            {onSectionChange && (
-                                <div className="mt-6">
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() =>
-                                            onSectionChange('dispatch')
-                                        }
-                                    >
-                                        <Layers
-                                            className="mr-1.5 h-4 w-4"
-                                            aria-hidden="true"
-                                        />
-                                        Open dispatch workspace
-                                    </Button>
-                                </div>
-                            )}
                         </div>
+                        {onSectionChange && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onSectionChange('dispatch')}
+                            >
+                                <Layers
+                                    className="mr-1.5 h-4 w-4"
+                                    aria-hidden="true"
+                                />
+                                Open Dispatch
+                            </Button>
+                        )}
                     </SectionCard>
                 ) : (
                     <div className="grid gap-6 lg:grid-cols-2">
@@ -114,7 +104,7 @@ export function GptPendingQueue({
                             className="h-5 w-5 text-ink-soft"
                             aria-hidden="true"
                         />
-                        Processing Proposals ({processing.length})
+                        Being prepared ({processing.length})
                     </h3>
                     <SectionCard className="space-y-2">
                         {processing.map((rec) => (
@@ -129,8 +119,8 @@ export function GptPendingQueue({
                                     </p>
                                     <p className="text-xs text-ink-soft">
                                         {rec.status === 'draft'
-                                            ? 'Queued for advisory synthesis.'
-                                            : 'Evaluating personnel availability, credentials, and asset maintenance…'}
+                                            ? 'Waiting to start.'
+                                            : 'Checking people, equipment and maintenance…'}
                                     </p>
                                 </div>
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-strong">
@@ -139,8 +129,8 @@ export function GptPendingQueue({
                                         aria-hidden="true"
                                     />
                                     {rec.status === 'draft'
-                                        ? 'Queued'
-                                        : 'Processing AI'}
+                                        ? 'Waiting'
+                                        : 'Preparing'}
                                 </span>
                             </div>
                         ))}
@@ -150,8 +140,8 @@ export function GptPendingQueue({
             {pollingStopped && (
                 <SectionCard className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning-soft/40">
                     <p className="text-sm text-ink" role="status">
-                        Automatic polling stopped. Click below to refresh latest
-                        AI proposal status.
+                        This list stopped updating itself. Refresh to see the
+                        latest status.
                     </p>
                     <Button
                         size="sm"

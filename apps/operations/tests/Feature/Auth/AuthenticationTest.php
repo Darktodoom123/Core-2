@@ -20,6 +20,15 @@ it('redirects guests to the internal login page', function () {
     $this->get(route('login'))->assertOk();
 });
 
+it('names browser tabs after the product when no app name was set', function () {
+    config(['app.name' => 'Laravel']);
+
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertSee('<meta name="app-name" content="Core-2">', false)
+        ->assertDontSee('<title>Laravel</title>', false);
+});
+
 it('authenticates an active verified user on a trusted browser', function () {
     $user = User::factory()->create(['email' => 'dispatcher@example.com', 'username' => 'dispatch.admin']);
     $user->syncRoles([RoleName::OperationsManager->value]);
@@ -219,4 +228,9 @@ it('enables Inertia history encryption for authenticated pages on secure hosts o
     $authResponse = $this->actingAs($user)->get(route('home'));
     $authResponse->assertOk();
     expect($authResponse->viewData('page')['encryptHistory'] ?? false)->toBeTrue();
+});
+
+it('says which characters a username may use when it refuses one', function (): void {
+    $this->post('/login', ['username' => 'ops manager', 'password' => 'password'])
+        ->assertSessionHasErrors(['username' => 'Use letters, numbers, dots, dashes or underscores, with no spaces. Start and end with a letter or number.']);
 });

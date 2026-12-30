@@ -667,31 +667,23 @@ describe('a blocked unit', () => {
 });
 
 describe('admin Do now', () => {
-    it('puts SOS first, view only, then the flagged items', () => {
-        const items = buildAdminDoNow(
-            [
-                {
-                    id: 'credentials-missing',
-                    tone: 'warning',
-                    title: '2 operators without credentials',
-                    detail: 'Arlene, Jose',
-                    action: {
-                        label: 'Add credentials',
-                        section: 'users',
-                        tab: 'credentials',
-                    },
+    it('lists only what the platform flagged; the SOS strip carries emergencies', () => {
+        const items = buildAdminDoNow([
+            {
+                id: 'credentials-missing',
+                tone: 'warning',
+                title: '2 operators without credentials',
+                detail: 'Arlene, Jose',
+                action: {
+                    label: 'Add credentials',
+                    section: 'users',
+                    tab: 'credentials',
                 },
-            ],
-            [{ ...sos, can_acknowledge: false }],
-            now,
-        );
+            },
+        ]);
 
-        expect(items.map((item) => item.icon)).toEqual(['sos', 'access']);
-        expect(items[0].action).toMatchObject({
-            kind: 'sos',
-            label: 'View incident',
-        });
-        expect(items[1].action).toEqual({
+        expect(items.map((item) => item.icon)).toEqual(['access']);
+        expect(items[0].action).toEqual({
             kind: 'section',
             label: 'Add credentials',
             section: 'users',

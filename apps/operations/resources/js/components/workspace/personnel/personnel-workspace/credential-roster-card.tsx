@@ -5,6 +5,7 @@ import {
     SectionCard,
     SectionCardHeader,
 } from '@/components/ui/surface';
+import { ListPager } from '@/components/workspace/list-pager';
 import { cn } from '@/lib/utils';
 import type { PersonnelWorkspaceState } from './use-personnel-workspace';
 
@@ -14,19 +15,32 @@ export function CredentialRosterCard({
     state: PersonnelWorkspaceState;
 }) {
     const {
-        users,
+        roster,
+        rosterLoading,
+        rosterError,
+        rosterOutdated,
+        retryRoster,
+        setPage,
         canManage,
         searchQuery,
         setSearchQuery,
         statusFilter,
         setStatusFilter,
-        filterCounts,
         visibleEntries,
         needsAttentionEntries,
         currentEntries,
         openUploadModal,
         renderGroupTable,
     } = state;
+    const hasPeople = (roster?.overview.people ?? 0) > 0;
+    const filteredSearch = searchQuery.trim()
+        ? {
+              all: null,
+              needs_attention: 'Needs attention',
+              expiring_soon: 'Expiring soon',
+              valid: 'Valid',
+          }[statusFilter]
+        : null;
 
     return (
         <SectionCard>
@@ -49,7 +63,7 @@ export function CredentialRosterCard({
                     </>
                 }
                 actions={
-                    canManage && users.length > 0 ? (
+                    canManage && hasPeople ? (
                         <Button
                             size="sm"
                             variant="primary"
@@ -68,7 +82,7 @@ export function CredentialRosterCard({
                 }
             />
 
-            {users.length > 0 && (
+            {hasPeople && (
                 <FilterBar
                     label="Filter credentials by status"
                     className="justify-between gap-3"
@@ -101,7 +115,7 @@ export function CredentialRosterCard({
                                 >
                                     <span>{label}</span>
                                     <span className="tabular-nums">
-                                        {filterCounts[key]}
+                                        {roster?.counts[key]}
                                     </span>
                                 </button>
                             );
@@ -125,7 +139,25 @@ export function CredentialRosterCard({
                 </FilterBar>
             )}
 
-            {users.length === 0 ? (
+            {rosterError && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-danger-strong"
+                >
+                    <span>{rosterError}</span>
+                    <Button size="sm" variant="secondary" onClick={retryRoster}>
+                        Try again
+                    </Button>
+                </div>
+            )}
+
+            {!roster || (rosterOutdated && visibleEntries.length === 0) ? (
+                !rosterError && (
+                    <p role="status" className="p-4 text-sm text-ink-soft">
+                        Loading credentials…
+                    </p>
+                )
+            ) : !hasPeople ? (
                 <EmptyState
                     icon={UserIcon}
                     title="No personnel to review"
@@ -133,28 +165,46 @@ export function CredentialRosterCard({
                     compact
                 />
             ) : visibleEntries.length === 0 ? (
-                <EmptyState
-                    icon={UserIcon}
-                    title="No matching personnel or credentials"
-                    message={
-                        searchQuery.trim()
-                            ? `No personnel or credentials match “${searchQuery.trim()}”.`
-                            : 'No credentials match this status filter.'
-                    }
-                    primaryAction={
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                                setSearchQuery('');
-                                setStatusFilter('all');
-                            }}
-                        >
-                            Clear filters
-                        </Button>
-                    }
-                    compact
-                />
+                filteredSearch ? (
+                    <EmptyState
+                        icon={UserIcon}
+                        title={`No match under ${filteredSearch}`}
+                        message={`Nothing under this filter matches “${searchQuery.trim()}”.`}
+                        primaryAction={
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setStatusFilter('all')}
+                            >
+                                Show all
+                            </Button>
+                        }
+                        compact
+                    />
+                ) : (
+                    <EmptyState
+                        icon={UserIcon}
+                        title="No matching personnel or credentials"
+                        message={
+                            searchQuery.trim()
+                                ? `No personnel or credentials match “${searchQuery.trim()}”.`
+                                : 'No credentials match this status filter.'
+                        }
+                        primaryAction={
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    setStatusFilter('all');
+                                }}
+                            >
+                                Clear filters
+                            </Button>
+                        }
+                        compact
+                    />
+                )
             ) : (
                 <div>
                     {renderGroupTable(
@@ -169,6 +219,14 @@ export function CredentialRosterCard({
                         'bg-success-strong',
                         currentEntries,
                     )}
+                    <ListPager
+                        page={roster.meta}
+                        shown={visibleEntries.length}
+                        noun={['row', 'rows']}
+                        label="Credential pages"
+                        pending={rosterLoading}
+                        onPage={setPage}
+                    />
                 </div>
             )}
         </SectionCard>

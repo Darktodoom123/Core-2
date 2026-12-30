@@ -8,7 +8,7 @@ import type { PersonnelWorkspaceInputs } from './personnel-workspace-inputs';
 import type { PersonnelCredentialLocalState } from './use-personnel-credential-state';
 
 export function usePersonnelCredentialActions({
-    users,
+    roster,
     setUploadTargetUserId,
     setUploadMode,
     editingTarget,
@@ -19,7 +19,7 @@ export function usePersonnelCredentialActions({
     setDeletingTarget,
     setDeletingCred,
     setModalTrigger,
-    searchedEntries,
+    visibleEntries,
     uploadTargetUser,
     uploadForm,
     editForm,
@@ -35,7 +35,8 @@ export function usePersonnelCredentialActions({
         trigger?: HTMLElement | null,
     ) => {
         setModalTrigger(trigger ?? null);
-        const fallbackId = searchedEntries[0]?.user.id ?? users[0]?.id ?? null;
+        const fallbackId =
+            visibleEntries[0]?.user.id ?? roster?.people[0]?.id ?? null;
         setUploadMode(mode);
         setUploadTargetUserId(userId ?? fallbackId);
     };

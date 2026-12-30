@@ -95,9 +95,9 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
 
         await expect(page.getByLabel('Username')).toBeFocused();
         const expectedFocusOrder = [
-            page.getByRole('link', { name: 'Forgot?' }),
             page.getByRole('textbox', { name: 'Password' }),
             page.getByRole('button', { name: 'Show password' }),
+            page.getByRole('link', { name: 'Forgot?' }),
             page.getByRole('button', { name: 'Sign in' }),
         ];
 

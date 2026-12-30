@@ -132,6 +132,8 @@ export interface AuditEventViewModel {
     reason: string | null;
     subject_type?: string | null;
     subject_id?: number | string | null;
+    /** The dispatch reference when the record is a dispatch. */
+    subject_reference?: string | null;
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
     ip_address?: string | null;

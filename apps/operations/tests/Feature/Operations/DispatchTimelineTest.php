@@ -84,3 +84,38 @@ it('does not show another dispatch events', function () {
         ->get("/operations/dispatch-jobs/{$job->id}")
         ->assertInertia(fn (Assert $page) => $page->has('timeline', 0));
 });
+
+it('gives the reason and the move for the events that record one, and no other reason', function () {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $job = timelineJob($manager);
+    $record = fn (string $action, array $attributes = []) => AuditEvent::query()->create([
+        'actor_id' => $manager->id,
+        'subject_type' => $job->getMorphClass(),
+        'subject_id' => $job->id,
+        'action' => $action,
+        'occurred_at' => now(),
+        ...$attributes,
+    ]);
+
+    $record('dispatch.rescheduled', [
+        'reason' => 'Client moved the lift',
+        'before' => ['scheduled_start' => '2026-12-30T23:00:00.000000Z'],
+        'after' => ['scheduled_start' => '2026-12-31T01:00:00.000000Z'],
+    ]);
+    $record('dispatch.cancelled', ['reason' => 'Site closed']);
+    $record('dispatch.reopened');
+    $record('dispatch.delay_reported', ['after' => ['reason_label' => 'Traffic', 'notes' => 'private']]);
+    $record('dispatch.status_updated', ['reason' => 'Internal note']);
+
+    $this->actingAs($manager)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('timeline.0.reason', 'Client moved the lift')
+            ->where('timeline.0.moved', ['from' => '2026-12-30T23:00:00.000000Z', 'to' => '2026-12-31T01:00:00.000000Z'])
+            ->where('timeline.1.reason', 'Site closed')
+            ->where('timeline.1.moved', null)
+            ->where('timeline.2.reason', null)
+            ->where('timeline.3.reason', 'Traffic')
+            ->where('timeline.4.reason', null));
+});

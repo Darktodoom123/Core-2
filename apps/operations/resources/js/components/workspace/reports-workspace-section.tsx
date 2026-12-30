@@ -189,7 +189,11 @@ export function ReportsSurface({
     const readyExports = exports.filter(
         (item) => item.status.value === 'completed' && !item.is_expired,
     ).length;
-    const sosCount = activeSosIncidents.length + sosHistory.length;
+    // The page holds at most 100 closed incidents: past that, no number is better than a low one.
+    const sosCount =
+        sosHistory.length < 100
+            ? activeSosIncidents.length + sosHistory.length
+            : 0;
     // Asset weekly has its own PDF and CSV downloads.
     const canExport = capabilities.export_reports && view !== 'asset';
 

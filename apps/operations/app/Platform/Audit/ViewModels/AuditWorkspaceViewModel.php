@@ -3,6 +3,7 @@
 namespace App\Platform\Audit\ViewModels;
 
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Audit\Support\DispatchJobSubject;
 use App\Platform\Identity\Models\User;
 use Illuminate\Support\Collection;
 
@@ -26,6 +27,8 @@ final class AuditWorkspaceViewModel
      */
     public static function auditEvents(Collection $events): array
     {
+        $references = DispatchJobSubject::references($events);
+
         return $events->map(static fn (AuditEvent $event): array => [
             'id' => (int) $event->getKey(),
             'action' => $event->action,
@@ -37,6 +40,9 @@ final class AuditWorkspaceViewModel
             'reason' => $event->reason,
             'subject_type' => $event->subject_type,
             'subject_id' => $event->subject_id,
+            'subject_reference' => in_array($event->subject_type, DispatchJobSubject::TYPES, true)
+                ? $references->get((string) $event->subject_id)
+                : null,
             'before' => $event->before,
             'after' => $event->after,
             'ip_address' => $event->ip_address,
@@ -122,6 +128,7 @@ final class AuditWorkspaceViewModel
             'fuel.po_slip_downloaded' => 'Fuel PO slip downloaded',
             'fuel.proxy_logged' => 'Fuel refuel logged by office proxy',
             'safety.sos_triggered' => 'SOS raised',
+            'safety.sos_repeated' => 'SOS pressed again',
             'safety.sos_acknowledged' => 'SOS acknowledged',
             'safety.sos_resolved' => 'SOS resolved',
             'safety.sos_cancelled' => 'SOS cancelled',

@@ -353,7 +353,8 @@ export function AccountSecurityPanel({
                     className="max-w-md space-y-4 px-5 py-4"
                 >
                     <p className="text-xs text-ink-soft">
-                        Changing your password signs out all other web sessions.
+                        Changing your password signs out all other browsers and
+                        phones.
                     </p>
 
                     <div className="space-y-1.5">

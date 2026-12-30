@@ -6,6 +6,8 @@ import type {
 export interface ActiveSession {
     id: string;
     is_current: boolean;
+    /** A field app sign-in: no browser, address or place to show. */
+    is_phone?: boolean;
     ip_address: string;
     browser: string;
     platform: string;

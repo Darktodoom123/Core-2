@@ -6,6 +6,7 @@ use App\Platform\Identity\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -142,4 +143,39 @@ it('forbids users without audit access', function (): void {
 
 it('requires a signed-in user', function (): void {
     $this->getJson('/operations/audit-events')->assertUnauthorized();
+});
+
+it('finds everything recorded on a dispatch by its reference and names it', function (): void {
+    $jobId = DB::table('dispatch_jobs')->insertGetId([
+        'reference' => 'DSP-AUD-0042',
+        'client' => 'Meridian',
+        'title' => 'Girder lift',
+        'site' => 'Pasig',
+        'scheduled_start' => '2026-09-02 08:00:00',
+        'scheduled_end' => '2026-09-02 17:00:00',
+        'priority' => 'normal',
+        'status' => 'scheduled',
+        'created_by' => $this->admin->id,
+        'version' => 1,
+        'deleted_at' => '2026-09-03 00:00:00',
+    ]);
+    $onJob = fn (string $type, int $id, string $action) => AuditEvent::query()->create([
+        'actor_id' => $this->admin->id,
+        'subject_type' => $type,
+        'subject_id' => $id,
+        'action' => $action,
+        'occurred_at' => Carbon::parse('2026-09-01 08:00'),
+    ]);
+    $onJob('App\\Models\\DispatchJob', $jobId, 'dispatch.created');
+    $onJob('App\\Modules\\Dispatch\\Models\\DispatchJob', $jobId, 'dispatch.status_updated');
+    // Same number, another kind of record.
+    $onJob('user', $jobId, 'user.login');
+    $onJob('App\\Models\\DispatchJob', $jobId + 1, 'dispatch.activated');
+
+    $response = $this->actingAs($this->admin)->getJson('/operations/audit-events?q=aud-0042')->assertOk();
+
+    expect(collect($response->json('events'))->pluck('action')->sort()->values()->all())
+        ->toBe(['dispatch.created', 'dispatch.status_updated'])
+        ->and($response->json('events.0.subject_reference'))->toBe('DSP-AUD-0042')
+        ->and($response->json('counts.all'))->toBe(2);
 });

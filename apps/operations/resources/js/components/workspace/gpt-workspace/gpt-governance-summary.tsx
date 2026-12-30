@@ -1,9 +1,11 @@
-import { AlertCircle, Bot, ShieldAlert } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
+import { GptDisclosure } from './gpt-disclosure';
 import type { GptRecommendationsSurfaceState } from './use-gpt-recommendations-surface';
 
-export function GptGovernanceSummary({
+/** What stops the administrator reading or changing the switch: kept in view. */
+export function GptGovernanceAlerts({
     state,
 }: {
     state: GptRecommendationsSurfaceState;
@@ -13,7 +15,6 @@ export function GptGovernanceSummary({
     'use no memo';
 
     const {
-        telemetry,
         telemetryLoading,
         telemetryError,
         circuitBreakerError,
@@ -23,7 +24,6 @@ export function GptGovernanceSummary({
 
     return (
         <>
-            {/* Circuit Breaker Error Notification */}
             {circuitBreakerError && (
                 <div
                     role="alert"
@@ -45,20 +45,53 @@ export function GptGovernanceSummary({
                     </button>
                 </div>
             )}
-            {/* Circuit Breaker Warning if active */}
-            {telemetry?.circuit_breaker_active && (
-                <div className="flex items-center gap-3 rounded-xl border border-danger/40 bg-danger-soft/60 p-4 text-xs font-medium text-danger-strong">
-                    <ShieldAlert className="h-5 w-5 shrink-0" />
-                    <div>
-                        <strong>AI advice is paused.</strong> No new AI requests
-                        are sent until an administrator resumes it. Existing
-                        proposals can still be reviewed.
-                    </div>
-                </div>
+            {telemetryLoading && (
+                <SectionCard
+                    role="status"
+                    aria-live="polite"
+                    className="p-4 text-sm text-ink-soft"
+                >
+                    Loading AI governance status…
+                </SectionCard>
             )}
-            {/* AI Governance & Spend Telemetry Cards */}
+            {telemetryError && (
+                <SectionCard
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 border-danger/30 p-4"
+                >
+                    <p className="text-sm text-danger-strong">
+                        {telemetryError}
+                    </p>
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void refreshTelemetry()}
+                    >
+                        Retry governance status
+                    </Button>
+                </SectionCard>
+            )}
+        </>
+    );
+}
+
+export function GptUsageAndCost({
+    state,
+}: {
+    state: GptRecommendationsSurfaceState;
+}) {
+    'use no memo';
+
+    const { telemetry } = state;
+
+    if (!telemetry) {
+        return null;
+    }
+
+    return (
+        <GptDisclosure title="Usage and cost">
             {telemetry?.blocker_advice && (
-                <SectionCard className="mb-3 p-3.5 text-xs text-ink-soft">
+                <SectionCard className="p-3.5 text-xs text-ink-soft">
                     <span className="font-semibold text-ink">
                         Resource blocker advice this month
                     </span>
@@ -116,71 +149,34 @@ export function GptGovernanceSummary({
 
                     <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                         <span className="text-xs font-medium text-ink-soft">
-                            Monthly token volume
+                            Tokens used this month
                         </span>
                         <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
                             {telemetry.total_tokens.toLocaleString()}
                         </p>
                         <p className="mt-0.5 text-xs text-ink-soft">
-                            Prompt &amp; completion
+                            Sent and received
                         </p>
                     </div>
 
                     <div className="rounded-xl border border-line bg-surface p-3.5 shadow-sm">
                         <span className="text-xs font-medium text-ink-soft">
-                            Average model latency
+                            Average wait for advice
                         </span>
                         <p className="mt-1 text-2xl font-bold text-ink tabular-nums">
-                            {telemetry.avg_latency_ms} ms
+                            {(telemetry.avg_latency_ms / 1000).toFixed(1)} s
                         </p>
                         <p className="mt-0.5 text-xs text-ink-soft">
-                            Structured inference
+                            From asking to answer
                         </p>
                     </div>
                 </div>
             )}
-            {telemetryLoading && (
-                <SectionCard
-                    role="status"
-                    aria-live="polite"
-                    className="p-4 text-sm text-ink-soft"
-                >
-                    Loading AI governance status…
-                </SectionCard>
-            )}
-            {telemetryError && (
-                <SectionCard
-                    role="alert"
-                    className="flex flex-wrap items-center justify-between gap-3 border-danger/30 p-4"
-                >
-                    <p className="text-sm text-danger-strong">
-                        {telemetryError}
-                    </p>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void refreshTelemetry()}
-                    >
-                        Retry governance status
-                    </Button>
-                </SectionCard>
-            )}
-            {/* Informational Guidance Banner */}
-            <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-subtle p-4">
-                <Bot
-                    className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft"
-                    aria-hidden="true"
-                />
-                <div className="text-xs text-ink">
-                    <span className="font-semibold text-ink">
-                        How AI advice works:
-                    </span>{' '}
-                    it suggests crews and equipment from credentials,
-                    availability, and schedule conflicts. Nothing is assigned
-                    until a manager accepts it. Proposals expire after 15
-                    minutes, and every request has a cost cap.
-                </div>
-            </div>
-        </>
+            <p className="text-xs text-ink-soft">
+                Advice is based on credentials, availability and schedule
+                conflicts. Proposals expire after 15 minutes, and every request
+                has a cost cap.
+            </p>
+        </GptDisclosure>
     );
 }

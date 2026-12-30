@@ -9,8 +9,10 @@ import {
 } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { auditChanges } from '@/components/workspace/audit/audit-labels';
 import { AuditSurface } from '@/components/workspace/audit/audit-surface';
 import { discardDrafts } from '@/hooks/use-kept-draft';
+import { formatDateTime } from '@/lib/formatters';
 
 vi.mock('@inertiajs/react', () => ({
     router: { reload: vi.fn(), post: vi.fn() },
@@ -321,5 +323,66 @@ describe('AuditSurface', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('names who acted and which dispatch on every width, and searches by reference', async () => {
+        fetchMock.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: () =>
+                Promise.resolve({
+                    ...page,
+                    events: [
+                        {
+                            ...page.events[0],
+                            action: 'dispatch.status_updated',
+                            subject_type: 'App\\Models\\DispatchJob',
+                            subject_id: 125,
+                            subject_reference: 'DSP-SCN-1413',
+                        },
+                    ],
+                }),
+        });
+        render(<AuditSurface />);
+
+        const action = await screen.findByText('Dispatch status changed');
+        const row = action.closest('tr') as HTMLElement;
+
+        // Once in its own column and once under the action for narrow screens.
+        expect(within(row).getAllByText(/Ada Admin/)).toHaveLength(2);
+        expect(within(row).getAllByText(/DSP-SCN-1413/)).toHaveLength(2);
+        expect(within(row).queryByText(/Dispatch job #125/)).toBeNull();
+        expect(
+            screen.getByPlaceholderText(
+                'Action, reason, or dispatch reference',
+            ),
+        ).toBeInTheDocument();
+    });
+});
+
+describe('auditChanges', () => {
+    it('shows recorded date-times in Manila time', () => {
+        const [change] = auditChanges(
+            { scheduled_start: '2026-12-30T23:00:00+00:00' },
+            { scheduled_start: '2026-12-31T01:30:00.000000Z' },
+        );
+
+        expect(change.before).toBe(
+            formatDateTime('2026-12-30T23:00:00Z', '', 'Asia/Manila'),
+        );
+        expect(change.before).toMatch(/31.*7:00/);
+        expect(change.after).not.toContain('T01:30');
+    });
+
+    it('leaves other values as recorded', () => {
+        const [change] = auditChanges(
+            { note: '2026-12-30' },
+            { note: 'Moved to 2026-12-30T23:00:00Z later' },
+        );
+
+        expect(change).toMatchObject({
+            before: '2026-12-30',
+            after: 'Moved to 2026-12-30T23:00:00Z later',
+        });
     });
 });

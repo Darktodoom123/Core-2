@@ -146,7 +146,7 @@ final class UserManagementController extends Controller
             'phone' => ['nullable', 'string', 'max:32'],
             'role' => ['required', Rule::in($this->assignableRoles())],
             'generate_temp_password' => ['sometimes', 'boolean'],
-        ]);
+        ], ['username.regex' => Username::RULE_MESSAGE]);
 
         $tempPassword = ! empty($validated['generate_temp_password'])
             ? Str::password(14, true, true, true)

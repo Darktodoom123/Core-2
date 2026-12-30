@@ -169,6 +169,7 @@ export function CreateAccountModal({
                             required
                             aria-invalid={Boolean(createErrors.role)}
                         >
+                            <option value="">Choose a role</option>
                             {ROLE_OPTIONS.map((option) => (
                                 <option key={option.value} value={option.value}>
                                     {option.label}

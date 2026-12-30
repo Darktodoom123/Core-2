@@ -225,7 +225,7 @@ export function AuditSurface({
                                 <Input
                                     type="search"
                                     value={search}
-                                    placeholder="Action, reason, or request ID"
+                                    placeholder="Action, reason, or dispatch reference"
                                     className="pl-9"
                                     onChange={(event) =>
                                         resetPage(setSearch)(event.target.value)
@@ -432,7 +432,10 @@ export function AuditSurface({
                                 audit.loading && 'opacity-60',
                             )}
                         >
-                            <table className="w-full text-left text-sm @lg:min-w-[46rem]">
+                            <table
+                                aria-label="Audit events"
+                                className="w-full text-left text-sm @lg:min-w-[46rem]"
+                            >
                                 <thead className="bg-surface-subtle text-xs text-ink-soft">
                                     <tr>
                                         <th
@@ -508,6 +511,17 @@ export function AuditSurface({
                                                             event.action,
                                                         )}
                                                     </p>
+                                                    <p className="mt-0.5 text-xs text-ink-soft @md:hidden">
+                                                        {event.actor?.name ??
+                                                            'System'}
+                                                    </p>
+                                                    {event.subject_reference && (
+                                                        <p className="mt-0.5 text-xs text-ink-soft @lg:hidden">
+                                                            {
+                                                                event.subject_reference
+                                                            }
+                                                        </p>
+                                                    )}
                                                     {event.reason && (
                                                         <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">
                                                             {event.reason}
@@ -515,10 +529,12 @@ export function AuditSurface({
                                                     )}
                                                 </td>
                                                 <td className="hidden px-4 py-3 text-xs text-ink-soft @lg:table-cell">
-                                                    {auditSubjectLabel(
-                                                        event.subject_type,
-                                                        event.subject_id,
-                                                    ) ?? '—'}
+                                                    {event.subject_reference ??
+                                                        auditSubjectLabel(
+                                                            event.subject_type,
+                                                            event.subject_id,
+                                                        ) ??
+                                                        '—'}
                                                 </td>
                                                 <td className="px-2 py-2 text-right @md:px-4">
                                                     <Button

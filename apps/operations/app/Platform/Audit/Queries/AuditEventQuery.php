@@ -2,14 +2,17 @@
 
 namespace App\Platform\Audit\Queries;
 
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Enums\AuditCategory;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Audit\Support\DispatchJobSubject;
 use App\Platform\Identity\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class AuditEventQuery
 {
@@ -106,7 +109,15 @@ final class AuditEventQuery
             $query->where(static function (Builder $search) use ($term): void {
                 $search->whereRaw("LOWER(action) LIKE ? ESCAPE '\\'", [$term])
                     ->orWhereRaw("LOWER(COALESCE(reason, '')) LIKE ? ESCAPE '\\'", [$term])
-                    ->orWhereRaw("LOWER(COALESCE(CAST(request_id AS TEXT), '')) LIKE ? ESCAPE '\\'", [$term]);
+                    ->orWhereRaw("LOWER(COALESCE(CAST(request_id AS TEXT), '')) LIKE ? ESCAPE '\\'", [$term])
+                    // "Who changed this job?" is asked by the reference on the dispatch screens.
+                    ->orWhere(static function (Builder $job) use ($term): void {
+                        $job->whereIn('subject_type', DispatchJobSubject::TYPES)
+                            ->whereIn(DB::raw('CAST(subject_id AS TEXT)'), DispatchJob::withTrashed()
+                                ->toBase()
+                                ->selectRaw('CAST(id AS TEXT)')
+                                ->whereRaw("LOWER(reference) LIKE ? ESCAPE '\\'", [$term]));
+                    });
             });
         }
 

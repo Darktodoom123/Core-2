@@ -68,6 +68,7 @@ function urlSearch(url: string): string {
 export function LiveWorkspaceShell({
     navigation,
     section,
+    helpPage,
     stale,
     refreshing,
     updatedAt = null,
@@ -97,6 +98,8 @@ export function LiveWorkspaceShell({
 }: PropsWithChildren<{
     navigation: WorkspaceNavigationItem[];
     section: WorkspaceSection | null;
+    /** A page with its own help inside its section. */
+    helpPage?: 'job';
     stale: boolean;
     refreshing: boolean;
     /** When the workspace data was last refreshed; shown in the header when stale or refreshing. */
@@ -687,6 +690,7 @@ export function LiveWorkspaceShell({
                         onClose={() => setHelpOpen(false)}
                         pageTitle={title}
                         section={isAccountActive ? 'account' : section}
+                        page={helpPage}
                     />
 
                     <CommandPaletteModal

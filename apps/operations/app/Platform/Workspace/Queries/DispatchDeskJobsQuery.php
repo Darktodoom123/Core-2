@@ -36,7 +36,7 @@ final class DispatchDeskJobsQuery
             ->orderByRaw("CASE WHEN status IN ('dispatched', 'accepted', 'en_route', 'arrived', 'working') THEN 0 WHEN status IN ('draft', 'pending_approval', 'scheduled') THEN 1 ELSE 2 END")
             ->orderByRaw("CASE WHEN status NOT IN ('completed', 'cancelled') AND scheduled_start IS NULL THEN 0 ELSE 1 END")
             ->orderByRaw("CASE WHEN status NOT IN ('completed', 'cancelled') THEN scheduled_start END ASC")
-            ->orderByRaw("CASE WHEN status IN ('completed', 'cancelled') THEN updated_at END DESC")
+            ->orderByRaw("CASE WHEN status IN ('completed', 'cancelled') THEN COALESCE(completed_at, cancelled_at, updated_at) END DESC")
             ->orderByDesc('id')
             ->paginate(
                 ($filters['calendar'] ?? false) ? self::CALENDAR_LIMIT : self::PER_PAGE,

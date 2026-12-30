@@ -37,7 +37,11 @@ Code: `app/Platform/Identity/`.
   leave), employee number and emergency contact are set from **Edit profile**
   on the Personnel row (`PATCH /operations/users/{user}/personnel-profile`,
   audited with before and after values). Users see and can revoke their own
-  sessions and mobile tokens.
+  sessions and mobile tokens: **My account** lists signed-in browsers and
+  unexpired phone tokens, **Sign out other sessions** ends both, and each is
+  audited. The Personnel credentials table is searched, counted and paged (25
+  rows) by the server over everyone (`GET /operations/personnel-credentials`,
+  `users.manage`).
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
   stored in the phone's secure storage. A revoked token fails closed: the phone
   also drops its offline session and cached wallet, so the account cannot be
@@ -133,11 +137,11 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   `unclassified`, but a classified incident cannot revert to `unclassified`.
 - **BR-SOS-003** · Implemented — Statuses: `active` → `acknowledged` →
   `resolved`; `active` → `escalated` when not acknowledged in time;
+  `acknowledged` → `active` when SOS is pressed again (BR-SOS-009);
   `cancelled` for a false alarm. Only `active` or `escalated` incidents can be
   acknowledged. An Operator has at most one open incident: another SOS raised
   while it is open is added to that incident (`TriggerSosIncident`).
 - **BR-SOS-004** · Implemented — Raising an SOS broadcasts on the
-  `acknowledged` → `active` when SOS is pressed again (BR-SOS-009);
   `operations.sos` channel and queues responder notifications (database and
   real-time) on the `emergency` queue. The alerts are queued before the
   broadcast, and a failed broadcast is reported but never stops an alert or
@@ -190,7 +194,11 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   with acknowledgement, responder and escalation state. SOS history is
   web-only and supports both a synchronized past-incidents list and a
   multi-pin history map plotting the last coordinates sent with a press,
-  retained within the 30-day window (`BR-SOS-008`), filtered by outcome and search query.
+  retained within the 30-day window (`BR-SOS-008`). The server searches
+  (reference, reporter, job, unit, reason), filters by outcome and by the Manila
+  days SOS was received, counts and pages the history 25 at a time; the map pins
+  the page on screen. The **Reports** SOS log uses the same list and also shows
+  open incidents.
 - **FR-SOS-004** · Implemented — While an SOS is open, every web screen that
   lists its worker, unit or job marks it: the Assign roster, person panel and
   picker, Fleet rows and map list, the asset header, Today's dispatches, the
@@ -420,7 +428,8 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
   managerial override of a maintenance release records the open defect and the
   state of the repair as well ([BR-AST-005](m3-fleet.md)).
 - **BR-AUD-002** · Implemented — Audit events are not edited or deleted
-  through the product. Viewing needs `audit.view`.
+  through the product. Viewing needs `audit.view`. The trail is searched by
+  action, reason, request ID or dispatch reference.
 
 ## S.8 Real-time updates
 

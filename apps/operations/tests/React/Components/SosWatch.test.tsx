@@ -100,6 +100,30 @@ describe('useSosWatch', () => {
         expect(reload).toHaveBeenCalledTimes(2);
     });
 
+    it('asks at once when the tab is shown again, one request at a time', () => {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get');
+        const show = (state: DocumentVisibilityState) => {
+            visibility.mockReturnValue(state);
+            document.dispatchEvent(new Event('visibilitychange'));
+        };
+        const { unmount } = renderHook(() => useSosWatch(true));
+
+        show('hidden');
+        expect(reload).not.toHaveBeenCalled();
+
+        show('visible');
+        show('visible');
+        expect(reload).toHaveBeenCalledTimes(1);
+
+        finish();
+        expect(reload).toHaveBeenCalledTimes(1);
+
+        unmount();
+        show('visible');
+        expect(reload).toHaveBeenCalledTimes(1);
+        visibility.mockRestore();
+    });
+
     it('stops when the page goes, and never starts when not wanted', () => {
         const { unmount } = renderHook(() => useSosWatch(true));
         unmount();

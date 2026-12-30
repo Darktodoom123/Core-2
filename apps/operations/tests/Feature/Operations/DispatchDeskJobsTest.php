@@ -250,3 +250,16 @@ it('requires a calendar window of at most six weeks', function (array $query, st
     'over 42 days' => [['view' => 'schedule', 'ends_after' => '2026-09-01T00:00:00Z', 'starts_before' => '2026-10-13T00:00:01Z'], 'starts_before'],
     'not a calendar view' => [['view' => 'history', 'ends_after' => '2026-09-01T00:00:00Z', 'starts_before' => '2026-09-02T00:00:00Z'], 'calendar'],
 ]);
+
+it('orders history by the day each job closed, newest first', function (): void {
+    $user = deskJobsUser();
+    $older = deskJobsFixture($user, ['reference' => 'CLOSED-FIRST']);
+    $newer = deskJobsFixture($user, ['reference' => 'CANCELLED-LATER', 'status' => 'cancelled']);
+    $older->forceFill(['completed_at' => '2026-09-01 01:00:00', 'updated_at' => '2026-09-20 01:00:00'])->saveQuietly();
+    $newer->forceFill(['cancelled_at' => '2026-09-10 01:00:00', 'updated_at' => '2026-09-11 01:00:00'])->saveQuietly();
+
+    $this->actingAs($user)->getJson('/operations/dispatch-desk/jobs?view=history')
+        ->assertOk()
+        ->assertJsonPath('jobs.0.id', $newer->id)
+        ->assertJsonPath('jobs.1.id', $older->id);
+});

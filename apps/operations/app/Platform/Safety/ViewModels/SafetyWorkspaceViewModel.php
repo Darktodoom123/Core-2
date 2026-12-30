@@ -14,14 +14,15 @@ use Illuminate\Support\Collection;
 final class SafetyWorkspaceViewModel
 {
     /**
-     * @param  Collection<int, Model>  $incidents
+     * @param  Collection<int, covariant Model>  $incidents
      * @return array<int, array<string, mixed>>
      */
     public static function activeSosIncidents(Collection $incidents, bool $canRespond): array
     {
         SosPresses::load($incidents);
+        $places = self::sosPlaces($incidents);
 
-        return $incidents->map(static function (Model $incident) use ($canRespond): array {
+        return $incidents->map(static function (Model $incident) use ($canRespond, $places): array {
             $presses = new SosPresses($incident);
             $reporter = self::sosRelation($incident, 'reporter');
             $acknowledgedBy = self::sosRelation($incident, 'acknowledgedBy');
@@ -78,7 +79,7 @@ final class SafetyWorkspaceViewModel
                     'code' => (string) $asset->getAttribute('code'),
                     'name' => (string) $asset->getAttribute('name'),
                 ],
-                'location' => self::sosLocation($location ?? $located),
+                'location' => self::sosLocation($location ?? $located, $places),
                 'last_repeat_at' => $presses->lastRepeatAt(),
                 'repeat_count' => $presses->repeatCount(),
                 'presses' => $presses->list(),
@@ -178,8 +179,26 @@ final class SafetyWorkspaceViewModel
         return $value instanceof CarbonInterface ? $value->toIso8601String() : (is_string($value) ? $value : null);
     }
 
-    /** @return array<string, mixed>|null */
-    private static function sosLocation(Model $model): ?array
+    /**
+     * The place names of every shown position, read once for the whole list.
+     *
+     * @param  Collection<int, covariant Model>  $incidents
+     * @return array<string, array<string, string|null>>
+     */
+    private static function sosPlaces(Collection $incidents): array
+    {
+        return app(PlaceNameResolver::class)->describeMany($incidents->map(static function (Model $incident): array {
+            $model = self::sosRelation($incident, 'location') ?? (new SosPresses($incident))->currentlyLocated();
+
+            return [$model->getAttribute('latitude'), $model->getAttribute('longitude')];
+        }));
+    }
+
+    /**
+     * @param  array<string, array<string, string|null>>  $places
+     * @return array<string, mixed>|null
+     */
+    private static function sosLocation(Model $model, array $places): ?array
     {
         $latitude = $model->getAttribute('latitude');
         $longitude = $model->getAttribute('longitude');
@@ -199,7 +218,7 @@ final class SafetyWorkspaceViewModel
             'captured_at' => $capturedAt,
             'freshness_status' => $age === null || $age > 1800 ? 'offline' : ($age >= 900 ? 'stale' : ($age > 180 ? 'delayed' : 'fresh')),
             'context' => $model->getAttribute('location_context'),
-            'place' => app(PlaceNameResolver::class)->describe($latitude, $longitude),
+            'place' => $places[PlaceNameResolver::key((float) $latitude, (float) $longitude)] ?? null,
         ];
     }
 

@@ -8,7 +8,7 @@ export function CredentialUploadModal({
     state: PersonnelWorkspaceState;
 }) {
     const {
-        users,
+        roster,
         setUploadTargetUserId,
         uploadMode,
         modalTrigger,
@@ -16,6 +16,7 @@ export function CredentialUploadModal({
         uploadForm,
         handleUploadSubmit,
     } = state;
+    const people = roster?.people ?? [];
 
     return (
         <>
@@ -59,7 +60,7 @@ export function CredentialUploadModal({
                         onSubmit={handleUploadSubmit}
                         className="space-y-4"
                     >
-                        {uploadMode === 'header' && users.length > 1 && (
+                        {uploadMode === 'header' && people.length > 1 && (
                             <div>
                                 <label
                                     htmlFor="upload-personnel-user"
@@ -77,9 +78,9 @@ export function CredentialUploadModal({
                                     }
                                     className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
-                                    {users.map((u) => (
+                                    {people.map((u) => (
                                         <option key={u.id} value={u.id}>
-                                            {u.name} ({u.role_label ?? u.role})
+                                            {u.name} ({u.role_label})
                                         </option>
                                     ))}
                                 </select>

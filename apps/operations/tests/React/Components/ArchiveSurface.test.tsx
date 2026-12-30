@@ -68,6 +68,17 @@ describe('ArchiveSurface (A06, AF03)', () => {
         expect(screen.getByText('Nothing archived yet.')).toBeInTheDocument();
     });
 
+    it('is named like its sidebar entry and speaks plainly', () => {
+        const { container } = render(
+            <ArchiveSurface jobs={[]} capabilities={baseCapabilities} />,
+        );
+
+        expect(
+            screen.getByRole('heading', { name: 'Archived dispatches' }),
+        ).toBeInTheDocument();
+        expect(container).not.toHaveTextContent(/soft-deleted|cancell?ed/i);
+    });
+
     it('keeps Restore out of table rows, opens DetailPanel with gold Restore dispatch, and autofocuses Cancel in AF03', async () => {
         render(
             <ArchiveSurface

@@ -12,6 +12,7 @@ import {
 import { SectionCard } from '@/components/ui/surface';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
+import { GptDisclosure } from './gpt-disclosure';
 import {
     isRecommendationExpired,
     recommendationStatusLabel,
@@ -47,20 +48,20 @@ export function GptHistorySection({
         navigateHistoryPage,
     } = state;
 
+    const failedCount = history.filter((rec) => rec.status === 'failed').length;
+
     return (
         <>
-            {/* Historical AI Decision Table */}
-            <div className="space-y-4 pt-4">
+            <GptDisclosure
+                title="Recommendation decision history"
+                hint={failedCount > 0 ? `${failedCount} failed` : undefined}
+                defaultOpen={(historyPagination?.current_page ?? 1) > 1}
+            >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h3 className="text-base font-semibold text-ink">
-                            Recommendation decision history
-                        </h3>
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                            Retained decisions are available for 90 days.
-                            Filters apply to the current page.
-                        </p>
-                    </div>
+                    <p className="text-xs text-ink-soft">
+                        Retained decisions are available for 90 days. Filters
+                        apply to the current page.
+                    </p>
                     {history.length > 0 && (
                         <div
                             className="flex flex-wrap gap-1 rounded-lg bg-surface-subtle p-1 text-xs"
@@ -249,7 +250,7 @@ export function GptHistorySection({
                                                 className="font-mono font-semibold whitespace-nowrap text-ink"
                                             >
                                                 #{rec.id}
-                                                <span className="block text-[10px] font-normal text-ink-soft">
+                                                <span className="block text-xs font-normal text-ink-soft">
                                                     Dispatch #{rec.subject_id}
                                                 </span>
                                             </TableCell>
@@ -278,7 +279,7 @@ export function GptHistorySection({
                                                         : '—'}
                                                 </span>
                                                 {rec.usage && (
-                                                    <span className="block text-[10px] text-ink-soft">
+                                                    <span className="block text-xs text-ink-soft">
                                                         {rec.usage.total_tokens.toLocaleString()}{' '}
                                                         tok
                                                     </span>
@@ -420,7 +421,7 @@ export function GptHistorySection({
                         </Button>
                     </nav>
                 )}
-            </div>
+            </GptDisclosure>
         </>
     );
 }

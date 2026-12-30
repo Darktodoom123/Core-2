@@ -542,7 +542,7 @@ export function useAccountSettings({
             onSuccess: () => {
                 setRevokeOthersModalOpen(false);
                 revokeOthersForm.reset();
-                setFeedbackMessage('All other sessions signed out.');
+                setFeedbackMessage('All other browsers and phones signed out.');
             },
         });
     };

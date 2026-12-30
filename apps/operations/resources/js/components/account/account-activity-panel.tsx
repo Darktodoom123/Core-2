@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { ActivityEventIcon, DeviceIcon, LocationBadge } from './account-icons';
 import type { AccountSettingsState } from './use-account-settings';
@@ -47,9 +48,15 @@ export function AccountActivityPanel({
                             Where you’re signed in
                         </h4>
                         <p className="mt-0.5 text-xs text-ink-soft">
-                            Active sessions currently logged into your account.
+                            Browsers and phones signed in to your account.
                         </p>
                     </div>
+
+                    {currentSession && otherSessions.length === 0 && (
+                        <p className="text-xs text-ink-soft">
+                            You are only signed in here.
+                        </p>
+                    )}
 
                     {otherSessions.length > 0 && (
                         <Button
@@ -117,9 +124,10 @@ export function AccountActivityPanel({
                     {otherSessions.map((session) => (
                         <div
                             key={session.id}
+                            data-testid={`session-${session.id}`}
                             className="flex items-center justify-between gap-4 px-5 py-3.5"
                         >
-                            <div className="flex items-start gap-3.5">
+                            <div className="flex min-w-0 items-start gap-3.5">
                                 <div className="mt-0.5 text-ink-soft">
                                     <DeviceIcon
                                         deviceType={session.device_type}
@@ -130,18 +138,27 @@ export function AccountActivityPanel({
                                     <span className="text-sm font-medium text-ink">
                                         {session.device_label}
                                     </span>
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                                        <span className="font-mono text-xs">
-                                            {session.ip_address}
-                                        </span>
-                                        <span>·</span>
-                                        <LocationBadge
-                                            location={session.location}
-                                            ip={session.ip_address}
-                                        />
-                                        <span>·</span>
-                                        <span>{session.last_active_human}</span>
-                                    </div>
+                                    {session.is_phone ? (
+                                        <p className="text-xs text-ink-soft">
+                                            Field app ·{' '}
+                                            {session.last_active_human}
+                                        </p>
+                                    ) : (
+                                        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                                            <span className="font-mono text-xs">
+                                                {session.ip_address}
+                                            </span>
+                                            <span>·</span>
+                                            <LocationBadge
+                                                location={session.location}
+                                                ip={session.ip_address}
+                                            />
+                                            <span>·</span>
+                                            <span>
+                                                {session.last_active_human}
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
 
@@ -178,7 +195,10 @@ export function AccountActivityPanel({
                     </p>
                 </div>
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
+                    <table
+                        aria-label="Recent activity"
+                        className="w-full text-left text-xs"
+                    >
                         <thead className="border-b border-line bg-surface text-[11px] font-semibold tracking-[0.06em] text-ink-soft uppercase">
                             <tr>
                                 <th className="px-5 py-2.5">Event</th>
@@ -250,9 +270,9 @@ export function AccountActivityPanel({
                                                 </span>
                                                 <span className="text-[11px] text-ink-soft">
                                                     {event.occurred_at
-                                                        ? new Date(
+                                                        ? formatDateTime(
                                                               event.occurred_at,
-                                                          ).toLocaleString()
+                                                          )
                                                         : ''}
                                                 </span>
                                             </div>

@@ -6,7 +6,11 @@ export function PersonnelOverview({
 }: {
     state: PersonnelWorkspaceState;
 }) {
-    const { personnelOverview } = state;
+    const overview = state.roster?.overview;
+
+    if (!overview) {
+        return null;
+    }
 
     return (
         <section
@@ -18,7 +22,7 @@ export function PersonnelOverview({
                     className="font-semibold text-ink tabular-nums"
                     data-testid="personnel-overview-people"
                 >
-                    {personnelOverview.people}
+                    {overview.people}
                 </span>
                 <span className="text-ink-soft">people</span>
             </p>
@@ -31,7 +35,7 @@ export function PersonnelOverview({
                     className="font-semibold text-ink tabular-nums"
                     data-testid="personnel-overview-credentials"
                 >
-                    {personnelOverview.credentials}
+                    {overview.credentials}
                 </span>
                 <span className="text-ink-soft">credentials on file</span>
             </p>
@@ -47,12 +51,10 @@ export function PersonnelOverview({
                 <span
                     className={cn(
                         'font-medium tabular-nums',
-                        personnelOverview.expired > 0
-                            ? 'text-danger'
-                            : 'text-ink',
+                        overview.expired > 0 ? 'text-danger' : 'text-ink',
                     )}
                 >
-                    {personnelOverview.expired} expired
+                    {overview.expired} expired
                 </span>
                 <span aria-hidden="true" className="text-ink-soft">
                     ·
@@ -60,20 +62,20 @@ export function PersonnelOverview({
                 <span
                     className={cn(
                         'font-medium tabular-nums',
-                        personnelOverview.expiringSoon > 0
+                        overview.expiring_soon > 0
                             ? 'text-warning-strong'
                             : 'text-ink',
                     )}
                 >
-                    {personnelOverview.expiringSoon} expiring soon
+                    {overview.expiring_soon} expiring soon
                 </span>
-                {personnelOverview.missing > 0 && (
+                {overview.missing > 0 && (
                     <>
                         <span aria-hidden="true" className="text-ink-soft">
                             ·
                         </span>
                         <span className="font-medium text-danger tabular-nums">
-                            {personnelOverview.missing} missing
+                            {overview.missing} missing
                         </span>
                     </>
                 )}

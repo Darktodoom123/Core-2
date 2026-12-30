@@ -13,6 +13,7 @@ import {
     useAuditSummary,
     useSystemHealth,
 } from '@/components/dashboards/admin/use-admin-data';
+import { isUnresolvedSos } from '@/components/dashboards/manager/manager-dashboard-model';
 import { useNow } from '@/components/dashboards/manager/use-now';
 import type {
     SosIncidentViewModel,
@@ -37,8 +38,8 @@ export interface AdminTodayProps {
 
 /**
  * Today for the System Administrator (Penpot A01): the same "Do now" pattern,
- * fed by platform health, accounts missing credentials, AI spend and SOS
- * (view only), with health, AI and recent audit activity beside it.
+ * fed by platform health, accounts missing credentials and AI spend, with
+ * health, AI and recent audit activity beside it. SOS stays in the top strip.
  */
 export function AdminToday({
     users = EMPTY_USERS,
@@ -64,16 +65,17 @@ export function AdminToday({
         accounts,
         ai: governance.data,
     });
-    const doNow = buildAdminDoNow(attention, activeSosIncidents, now);
+    const doNow = buildAdminDoNow(attention);
     const accountScopeNote = accounts.partial
         ? `Account and credential checks cover the first ${accounts.total} accounts loaded on Today. Open Users & access to review all accounts.`
         : undefined;
 
     return (
-        <div className="grid gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
             <div className="min-h-0 space-y-5 xl:overflow-y-auto">
                 <DoNowList
                     items={doNow}
+                    sosActive={activeSosIncidents.some(isUnresolvedSos)}
                     loadingNote={accountScopeNote}
                     onNavigate={onNavigate}
                 />

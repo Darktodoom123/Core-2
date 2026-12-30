@@ -12,6 +12,7 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Services\DeviceTrustService;
 use App\Platform\Identity\Services\EmailOtpService;
 use App\Platform\Identity\Support\IpLocationResolver;
+use App\Platform\Identity\Support\SignedInPhones;
 use App\Platform\Identity\Support\UserAgentParser;
 use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
@@ -51,6 +52,7 @@ final class AccountSettingsController extends Controller
             return [
                 'id' => (string) $s->id,
                 'is_current' => $s->id === $currentSessionId,
+                'is_phone' => false,
                 'ip_address' => $s->ip_address ?: 'Unknown IP',
                 'browser' => $parsed['browser'],
                 'platform' => $parsed['platform'],
@@ -61,6 +63,7 @@ final class AccountSettingsController extends Controller
                 'last_active_human' => Carbon::createFromTimestamp($s->last_activity)->diffForHumans(),
             ];
         })->values()->all();
+        $sessionsData = [...$sessionsData, ...SignedInPhones::sessionsFor($user)];
 
         // Query active trusted devices for this user
         $currentTrustCookieStr = DeviceTrustService::readCookieToken($request);
@@ -111,8 +114,8 @@ final class AccountSettingsController extends Controller
                     'user.password_changed' => 'Password changed',
                     'user.email_otp_enabled' => 'Email code sign-in enabled',
                     'user.email_otp_disabled' => 'Email code sign-in disabled',
-                    'user.session_revoked' => 'Web session revoked',
-                    'user.other_sessions_revoked' => 'Other web sessions revoked',
+                    'user.session_revoked' => 'Session signed out',
+                    'user.other_sessions_revoked' => 'Other sessions signed out',
                     'user.email_updated' => 'Email address updated',
                     'user.profile_updated' => 'Contact details updated',
                 ];

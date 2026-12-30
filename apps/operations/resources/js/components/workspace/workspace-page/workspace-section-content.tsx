@@ -110,7 +110,6 @@ export function WorkspaceSectionContent({
                             incidents={props.activeSosIncidents}
                             history={props.sosHistory ?? []}
                             escalationContacts={props.sosEmergencyContacts}
-                            historyLoading={!('sosHistory' in props)}
                             initialTab={
                                 pageParams.get('sos_tab') === 'history'
                                     ? 'history'

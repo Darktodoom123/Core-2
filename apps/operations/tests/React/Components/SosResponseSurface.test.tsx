@@ -1,7 +1,14 @@
 import { router } from '@inertiajs/react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     describeSosStrip,
     SOS_ESCALATED_COPY,
@@ -10,6 +17,7 @@ import { SosIncidentDetail } from '@/components/sos/sos-incident-detail';
 import { SosResponseQueue } from '@/components/sos/sos-response-queue';
 import { stripSegments } from '@/components/sos/sos-top-strip';
 import type { SosIncidentViewModel } from '@/types/workspace';
+import { stubSosHistory } from '../support/sos-history-fetch';
 
 vi.mock('@inertiajs/react', () => ({
     router: {
@@ -157,6 +165,8 @@ function createIncident(
         ...overrides,
     };
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('SOS incident response detail (Wave 5)', () => {
     beforeEach(() => {
@@ -335,7 +345,7 @@ describe('SOS incident response detail (Wave 5)', () => {
 });
 
 describe('SOS response queue tabs & closed incident history', () => {
-    it('provides an accessible tablist with valid panel links, keyboard tab navigation, and an empty-state CTA to past incidents', () => {
+    it('provides an accessible tablist with valid panel links, keyboard tab navigation, and an empty-state CTA to past incidents', async () => {
         const resolvedIncident = createIncident({
             id: 'sos-2001-resolved',
             status: { value: 'resolved', label: 'Resolved' },
@@ -365,12 +375,8 @@ describe('SOS response queue tabs & closed incident history', () => {
             can_cancel: false,
         });
 
-        render(
-            <SosResponseQueue
-                incidents={[]}
-                history={[resolvedIncident, cancelledIncident]}
-            />,
-        );
+        stubSosHistory([resolvedIncident, cancelledIncident]);
+        render(<SosResponseQueue incidents={[]} />);
 
         const tablist = screen.getByRole('tablist', {
             name: 'SOS incident views',
@@ -396,7 +402,7 @@ describe('SOS response queue tabs & closed incident history', () => {
 
         // Empty state shortcut switches directly to History
         fireEvent.click(
-            screen.getByRole('button', { name: 'Show resolved (2)' }),
+            await screen.findByRole('button', { name: 'Show resolved (2)' }),
         );
         expect(historyTab).toHaveAttribute('aria-selected', 'true');
 
@@ -424,7 +430,9 @@ describe('SOS response queue tabs & closed incident history', () => {
         // Filter to False alarms & inspect pruned-coordinate retention state
         fireEvent.click(screen.getByRole('button', { name: 'False alarms' }));
         expect(
-            screen.getByRole('heading', { name: 'False alarm cancellation' }),
+            await screen.findByRole('heading', {
+                name: 'False alarm cancellation',
+            }),
         ).toBeInTheDocument();
         expect(
             screen.getByText('Pocket press during rig inspection.'),
@@ -439,13 +447,17 @@ describe('SOS response queue tabs & closed incident history', () => {
             screen.getByRole('searchbox', {
                 name: 'Search past SOS incidents',
             }),
-            { target: { value: 'evacuated safely' } },
+            { target: { value: 'Elena' } },
         );
-        const pastList = screen.getByRole('list', {
-            name: 'Past SOS incidents',
+        await waitFor(() => {
+            const pastList = screen.getByRole('list', {
+                name: 'Past SOS incidents',
+            });
+            expect(within(pastList).getAllByRole('button')).toHaveLength(1);
+            expect(
+                within(pastList).getByText('Elena Santos'),
+            ).toBeInTheDocument();
         });
-        expect(within(pastList).getAllByRole('button')).toHaveLength(1);
-        expect(within(pastList).getByText('Elena Santos')).toBeInTheDocument();
     });
 
     it('switches between History List and Map views, avoids duplicate maps, and syncs pin clicks with the list and detail pane', async () => {
@@ -492,13 +504,8 @@ describe('SOS response queue tabs & closed incident history', () => {
             can_cancel: false,
         });
 
-        render(
-            <SosResponseQueue
-                incidents={[]}
-                history={[firstMapped, secondMapped, prunedCancelled]}
-                initialTab="history"
-            />,
-        );
+        stubSosHistory([firstMapped, secondMapped, prunedCancelled]);
+        render(<SosResponseQueue incidents={[]} initialTab="history" />);
 
         const viewGroup = screen.getByRole('group', {
             name: 'History view mode',
@@ -542,7 +549,7 @@ describe('SOS response queue tabs & closed incident history', () => {
             screen.queryByTestId('mock-sos-precise-map'),
         ).not.toBeInTheDocument();
         expect(
-            screen.getByText('2 of 3 matching past incidents pinned on map'),
+            screen.getByText('2 of 3 incidents on this page pinned on map'),
         ).toBeInTheDocument();
         expect(
             screen.getByText(
@@ -567,7 +574,9 @@ describe('SOS response queue tabs & closed incident history', () => {
             within(outcomeGroup).getByRole('button', { name: 'False alarms' }),
         );
         expect(
-            screen.getByText('0 of 1 matching past incidents pinned on map'),
+            await screen.findByText(
+                '0 of 1 incidents on this page pinned on map',
+            ),
         ).toBeInTheDocument();
         expect(
             screen.getByText(
@@ -648,16 +657,14 @@ describe('SOS response queue tabs & closed incident history', () => {
     });
 });
 describe('SOS history tab while loading', () => {
-    it('shows no number until the past incidents have arrived', () => {
-        const { rerender } = render(
-            <SosResponseQueue incidents={[]} historyLoading />,
-        );
+    it('shows no number until the past incidents have arrived', async () => {
+        stubSosHistory([]);
+        render(<SosResponseQueue incidents={[]} />);
         const tab = () => screen.getByRole('tab', { name: /History/ });
 
         expect(tab()).not.toHaveTextContent('0');
 
-        rerender(<SosResponseQueue incidents={[]} history={[]} />);
-        expect(tab()).toHaveTextContent('0');
+        await waitFor(() => expect(tab()).toHaveTextContent('0'));
     });
 });
 
@@ -726,7 +733,7 @@ describe('SOS location and contacts wording', () => {
 });
 
 describe('SosResponseQueue deep links', () => {
-    it('opens the history tab on the incident named by ?sos_incident=', () => {
+    it('opens the history tab on the incident named by ?sos_incident=', async () => {
         window.history.replaceState(
             null,
             '',
@@ -751,12 +758,14 @@ describe('SosResponseQueue deep links', () => {
         });
 
         try {
+            stubSosHistory([resolved, cancelled]);
             render(
                 <SosResponseQueue
                     incidents={[]}
                     history={[resolved, cancelled]}
                 />,
             );
+            await screen.findByRole('list', { name: 'Past SOS incidents' });
 
             expect(
                 screen.getByRole('tab', { name: 'History' }),

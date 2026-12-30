@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
 import type {
     AssetViewModel,
+    SosIncidentViewModel,
     DispatchJobViewModel,
     FuelRequestViewModel,
     LocationUpdateViewModel,
@@ -388,5 +389,39 @@ describe('OperationsOverviewDashboard', () => {
         expect(doNow).toHaveTextContent('1 credential expired');
         expect(doNow).toHaveTextContent('1 account suspended');
         expect(await screen.findByText('System health')).toBeInTheDocument();
+    });
+
+    it('leaves an active SOS to the strip and does not call the day all clear', () => {
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={[]}
+                activeSosIncidents={[
+                    {
+                        id: 'sos-1',
+                        status: { value: 'active', label: 'Active' },
+                        category: { value: 'medical', label: 'Medical' },
+                        worker: { id: 9, name: 'Rey Santos' },
+                        received_at: new Date().toISOString(),
+                    } as unknown as SosIncidentViewModel,
+                ]}
+                capabilities={capabilities}
+                availableSections={['overview', 'sos']}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+
+        expect(doNow).not.toHaveTextContent('Rey Santos');
+        expect(
+            within(doNow).queryByRole('button', { name: /View incident/ }),
+        ).not.toBeInTheDocument();
+        expect(doNow).not.toHaveTextContent('All clear');
+        expect(doNow).toHaveTextContent('Nothing else is waiting');
     });
 });

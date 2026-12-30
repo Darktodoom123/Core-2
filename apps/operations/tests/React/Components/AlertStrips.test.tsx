@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
 import {
     SOS_ESCALATED_COPY,
     describeSosEscalation,
@@ -194,45 +193,6 @@ describe('SOS strip', () => {
                 now,
             ).status,
         ).toBe('8 min, not acknowledged');
-    });
-});
-
-describe('SOS header badge', () => {
-    it('shows a compact red SOS badge that opens the incident queue', () => {
-        const onOpen = vi.fn();
-        render(<SosHeaderBadge incidents={[incident()]} onOpen={onOpen} />);
-        const badge = screen.getByRole('button', {
-            name: /SOS: Site accident · Browser Crane Operator · Job site: Pier 4 yard · .*escalated, not acknowledged\. Open SOS incident$/,
-        });
-
-        expect(badge).toHaveTextContent('SOS');
-        expect(badge).toHaveTextContent('R6-BROWSER-003');
-        expect(badge).toHaveClass('bg-danger-solid');
-
-        fireEvent.click(badge);
-
-        expect(onOpen).toHaveBeenCalledTimes(1);
-    });
-
-    it('counts several incidents and offers to open them all', () => {
-        render(
-            <SosHeaderBadge
-                incidents={[incident(), incident({ id: 'sos-2' })]}
-                onOpen={() => undefined}
-            />,
-        );
-
-        const badge = screen.getByRole('button', {
-            name: /\+1 more\. Open SOS incidents \(2\)$/,
-        });
-        expect(badge).toHaveTextContent('SOS');
-        expect(badge).toHaveTextContent('+1');
-    });
-
-    it('renders no badge while nothing is unresolved', () => {
-        render(<SosHeaderBadge incidents={[]} onOpen={() => undefined} />);
-
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 });
 

@@ -464,7 +464,7 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Help' }));
         expect(
             screen.getByText(
-                'Your profile, password, two-step sign-in and trusted devices.',
+                'Profile holds your details, Security your password and two-step sign-in, and Sign-in Activity the browsers and phones signed in to your account.',
             ),
         ).toBeInTheDocument();
     });

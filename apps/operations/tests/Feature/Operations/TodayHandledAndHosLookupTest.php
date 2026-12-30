@@ -138,6 +138,13 @@ it('counts handledToday by the Manila day, not the UTC day', function (): void {
     expect(array_column(AuditWorkspaceViewModel::handledToday($manager), 'id'))->toBe([$own->id]);
 });
 
+it('names a repeated SOS press in plain words', function (): void {
+    $manager = createUserWithRole(RoleName::OperationsManager, 'Mia Manager');
+    recordAuditRow($manager, 'safety.sos_repeated', now());
+
+    expect(array_column(AuditWorkspaceViewModel::handledToday($manager), 'label'))->toBe(['SOS pressed again']);
+});
+
 it('leaves sign-in and session events out of handledToday', function (): void {
     $manager = createUserWithRole(RoleName::OperationsManager, 'Mia Manager');
     $todayStart = now('Asia/Manila')->startOfDay()->utc();

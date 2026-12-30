@@ -111,8 +111,8 @@ export function ArchiveSurface({
             <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
                 <SectionCard className="min-w-0">
                     <SectionCardHeader
-                        title="Archived & canceled dispatches"
-                        description="Inspect soft-deleted or canceled operational dispatches, review archive reasons, and restore dispatches from the detail drawer."
+                        title="Archived dispatches"
+                        description="Dispatches taken off the active list. Open one to see why, or to restore it."
                         actions={
                             totalCount > 0 ? (
                                 <span className="font-mono text-xs text-ink-soft tabular-nums">
@@ -170,7 +170,7 @@ export function ArchiveSurface({
                         <EmptyState
                             icon={Archive}
                             title="Nothing archived yet."
-                            message="Dispatches soft-deleted or archived by administrators will appear here for audit and restoration."
+                            message="A dispatch an administrator archives appears here and can be restored."
                         />
                     ) : jobs.length === 0 ? (
                         <EmptyState

@@ -4,12 +4,15 @@ import {
 } from '@/components/dispatch-detail/next-action';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
 import { Button } from '@/components/ui';
+import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     DispatchDetailPageProps,
     DispatchTimelineEntry,
 } from '@/types/workspace';
 import { timelineDotTone, timelineWhen } from './dispatch-detail-page-helpers';
+
+const manila = (value: string) => formatDateTime(value, '', 'Asia/Manila');
 
 /** v3 M14 "Timeline & audit": what happened to this job, oldest first. */
 export function DispatchTimelineCard({
@@ -46,7 +49,7 @@ export function DispatchTimelineCard({
                                 )}
                             />
                             {index < events.length - 1 && (
-                                <span className="absolute top-[13px] h-[30px] w-0.5 bg-divider" />
+                                <span className="absolute top-[13px] -bottom-[17px] w-0.5 bg-divider" />
                             )}
                         </span>
                         <span className="min-w-0">
@@ -57,6 +60,17 @@ export function DispatchTimelineCard({
                                 {timelineWhen(event.occurred_at)} ·{' '}
                                 {event.actor}
                             </span>
+                            {event.moved && (
+                                <span className="mt-0.5 block text-xs text-ink-soft">
+                                    {manila(event.moved.from)} →{' '}
+                                    {manila(event.moved.to)}
+                                </span>
+                            )}
+                            {event.reason && (
+                                <span className="mt-0.5 block text-xs wrap-break-word text-ink-soft">
+                                    {event.reason}
+                                </span>
+                            )}
                         </span>
                     </li>
                 ))}

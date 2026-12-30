@@ -62,4 +62,24 @@ describe('Login Page Component', () => {
             'Account is temporarily locked.',
         );
     });
+
+    it('tabs from username to password before the forgot link', () => {
+        mockErrors = {};
+        render(<Login />);
+        const password = screen.getByLabelText('Password', {
+            selector: 'input',
+        });
+        const forgot = screen.getByRole('link', { name: 'Forgot?' });
+
+        expect(
+            screen
+                .getByLabelText('Username')
+                .compareDocumentPosition(password) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+            password.compareDocumentPosition(forgot) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+    });
 });

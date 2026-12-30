@@ -122,6 +122,7 @@ export default function DispatchDetail(
             <LiveWorkspaceShell
                 navigation={navigation}
                 section="dispatch"
+                helpPage="job"
                 stale={false}
                 refreshing={false}
                 title={isAssignView ? 'Assign crew & equipment' : job.reference}

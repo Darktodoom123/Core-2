@@ -2,8 +2,10 @@ import { router } from '@inertiajs/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DispatchTimelineCard } from '@/components/dispatch-detail/page/dispatch-detail-page-parts';
 import { ActiveSosContext } from '@/components/sos/active-sos';
 import { discardDrafts } from '@/hooks/use-kept-draft';
+import { formatDateTime } from '@/lib/formatters';
 import DispatchDetail from '@/pages/dispatch-detail';
 import type {
     DispatchDetailPageProps,
@@ -1102,5 +1104,43 @@ describe('active dispatch', () => {
                 name: 'Cancel active dispatch DSP-42?',
             }),
         ).toBeInTheDocument();
+    });
+});
+
+describe('DispatchTimelineCard', () => {
+    it('adds the recorded reason, and the old and new start of a move', () => {
+        render(
+            <DispatchTimelineCard
+                events={[
+                    {
+                        id: 1,
+                        label: 'Rescheduled',
+                        occurred_at: '2026-12-30T01:00:00Z',
+                        actor: 'Elena',
+                        reason: 'Client moved the lift',
+                        moved: {
+                            from: '2026-12-30T23:00:00Z',
+                            to: '2026-12-31T01:00:00Z',
+                        },
+                    },
+                    {
+                        id: 2,
+                        label: 'Activated',
+                        occurred_at: '2026-12-30T02:00:00Z',
+                        actor: 'Elena',
+                        reason: null,
+                        moved: null,
+                    },
+                ]}
+            />,
+        );
+        const [moved, activated] = screen.getAllByRole('listitem');
+        const at = (value: string) => formatDateTime(value, '', 'Asia/Manila');
+
+        expect(moved).toHaveTextContent('Client moved the lift');
+        expect(moved.textContent).toContain(
+            `${at('2026-12-30T23:00:00Z')} → ${at('2026-12-31T01:00:00Z')}`,
+        );
+        expect(activated.textContent).not.toContain('→');
     });
 });
