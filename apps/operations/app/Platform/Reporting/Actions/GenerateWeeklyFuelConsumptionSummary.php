@@ -2,22 +2,42 @@
 
 namespace App\Platform\Reporting\Actions;
 
-use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Fuel\AssetBurnRate;
+use App\Platform\Reporting\Fuel\WeeklyFuelInsights;
+use App\Platform\Reporting\Support\ReportPeriod;
+use App\Shared\Time\ManilaWeek;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Validation\ValidationException;
 
 class GenerateWeeklyFuelConsumptionSummary
 {
+    /** A longer period than this many fills must be split, because every fill is read to judge its burn rate. */
+    public const MAX_LOGS = 10000;
+
+    public function __construct(private readonly WeeklyFuelInsights $insights) {}
+
     /** @return array<string, mixed> */
-    public function execute(User $user, ?CarbonInterface $date = null, ?FuelSource $fuelSource = null): array
+    public function execute(User $user, ?CarbonInterface $date = null, ?FuelSource $fuelSource = null, int $logsPage = 1): array
     {
-        $targetDate = $date ?? now();
-        $startOfWeek = $targetDate->copy()->startOfWeek();
-        $endOfWeek = $targetDate->copy()->endOfWeek();
+        return $this->forPeriod($user, ReportPeriod::ofWeek(ManilaWeek::containing($date ?? now())), $fuelSource, $logsPage);
+    }
+
+    /**
+     * The same figures for any report period, compared with the same number of days before it.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException when the period holds more than MAX_LOGS fills
+     */
+    public function forPeriod(User $user, ReportPeriod $period, ?FuelSource $fuelSource = null, int $logsPage = 1): array
+    {
+        [$startOfWeek, $endOfWeek] = $period->utcRange();
 
         $visibleRequestIds = FuelRequest::query()
             ->visibleTo($user)
@@ -25,11 +45,15 @@ class GenerateWeeklyFuelConsumptionSummary
             ->select('id');
 
         $logsQuery = FuelLog::query()
-            ->with(['request.asset', 'request.job', 'recorder'])
+            ->with(['request.asset', 'request.job'])
             ->whereIn('fuel_request_id', $visibleRequestIds)
-            ->whereBetween('recorded_at', [$startOfWeek, $endOfWeek]);
+            ->whereBetween('recorded_at', [$startOfWeek, $endOfWeek])
+            ->orderBy('id');
 
-        $logs = $logsQuery->get();
+        $logs = $logsQuery->limit(self::MAX_LOGS + 1)->get();
+        if ($logs->count() > self::MAX_LOGS) {
+            throw self::tooManyLogs();
+        }
 
         $totalLitresRequested = (float) FuelRequest::query()
             ->visibleTo($user)
@@ -66,9 +90,11 @@ class GenerateWeeklyFuelConsumptionSummary
                 $anomaliesCount++;
                 $anomaliesList[] = [
                     'log_id' => $log->id,
+                    'fuel_request_id' => $log->fuel_request_id,
                     'reference' => $log->request->reference,
                     'po_number' => $log->request->po_number,
                     'fuel_source' => $log->request->fuel_source?->value,
+                    'asset_id' => $log->request->asset?->id,
                     'asset_code' => $log->request->asset?->code,
                     'quantity_litres' => $qty,
                     'variance_litres' => $log->variance_litres !== null ? (float) $log->variance_litres : null,
@@ -92,19 +118,11 @@ class GenerateWeeklyFuelConsumptionSummary
                     'asset_name' => $asset !== null ? $asset->name : 'Unassigned Equipment',
                     'total_litres' => 0.0,
                     'total_cost' => 0.0,
-                    'burn_rates' => [],
-                    'log_burn_rate_unit' => null,
-                    'burn_rate_unit' => $asset?->burn_rate_unit,
-                    'baseline_burn_rate' => $asset?->baseline_burn_rate !== null ? (float) $asset->baseline_burn_rate : null,
                     'anomaly_count' => 0,
                 ];
             }
             $assetStats[$assetKey]['total_litres'] += $qty;
             $assetStats[$assetKey]['total_cost'] += $cost;
-            if ($log->effective_burn_rate !== null) {
-                $assetStats[$assetKey]['burn_rates'][] = (float) $log->effective_burn_rate;
-                $assetStats[$assetKey]['log_burn_rate_unit'] ??= $log->burn_rate_unit;
-            }
             if ($log->is_anomaly) {
                 $assetStats[$assetKey]['anomaly_count']++;
             }
@@ -192,32 +210,17 @@ class GenerateWeeklyFuelConsumptionSummary
             }
         }
 
-        $formattedAssetBreakdown = array_values(array_map(static function (array $item): array {
-            if ($item['burn_rate_unit'] === null || $item['burn_rate_unit'] === '') {
-                if ($item['log_burn_rate_unit'] === FuelBurnRateUnit::LitresPerKm->value) {
-                    $item['burn_rate_unit'] = FuelBurnRateUnit::KmPerLitre->value;
-                } elseif ($item['log_burn_rate_unit'] !== null) {
-                    $item['burn_rate_unit'] = $item['log_burn_rate_unit'];
-                }
-            }
-
-            $rates = $item['burn_rates'];
-            $avgBurnRate = count($rates) > 0 ? array_sum($rates) / count($rates) : null;
-            if ($avgBurnRate !== null) {
-                if (strcasecmp((string) $item['burn_rate_unit'], FuelBurnRateUnit::KmPerLitre->value) === 0
-                    && $item['log_burn_rate_unit'] === FuelBurnRateUnit::LitresPerKm->value) {
-                    $avgBurnRate = $avgBurnRate > 0.0 ? round(1.0 / $avgBurnRate, 2) : null;
-                } else {
-                    $avgBurnRate = round($avgBurnRate, 2);
-                }
-            }
-            unset($item['burn_rates'], $item['log_burn_rate_unit']);
-            $item['average_burn_rate'] = $avgBurnRate;
-            $item['total_litres'] = round($item['total_litres'], 2);
-            $item['total_cost'] = round($item['total_cost'], 2);
-
-            return $item;
-        }, $assetStats));
+        $logsByAsset = $logs->groupBy(static fn (FuelLog $log): string => (string) ($log->request->asset->id ?? 'unassigned'));
+        $formattedAssetBreakdown = [];
+        foreach ($assetStats as $assetKey => $item) {
+            $assetLogs = $logsByAsset->get($assetKey) ?? collect();
+            $formattedAssetBreakdown[] = [
+                ...$item,
+                'total_litres' => round($item['total_litres'], 2),
+                'total_cost' => round($item['total_cost'], 2),
+                ...AssetBurnRate::summarize($assetLogs->first()?->request->asset, $assetLogs),
+            ];
+        }
 
         $petronLitres = (float) ($sourceStats[FuelSource::PetronPartner->value]['total_litres'] ?? 0.0);
         $otherRetailLitres = (float) ($sourceStats[FuelSource::OtherRetail->value]['total_litres'] ?? 0.0);
@@ -258,8 +261,18 @@ class GenerateWeeklyFuelConsumptionSummary
         $unpricedLitres = round(max(0.0, $totalLitresConsumed - $pricedLitres), 2);
 
         return [
-            'week_starting' => $startOfWeek->toDateString(),
-            'week_ending' => $endOfWeek->toDateString(),
+            'week' => [
+                'start' => $period->from->toDateString(),
+                'end' => $period->to->toDateString(),
+                'previous' => $period->previous()->from->toDateString(),
+                'next' => $period->to->addDay()->toDateString(),
+                'label' => $period->label(),
+                'timezone' => ReportPeriod::TIMEZONE,
+                'is_current' => $period->isThisWeek(),
+            ],
+            'period' => $period->toArray(),
+            'week_starting' => $period->from->toDateString(),
+            'week_ending' => $period->to->toDateString(),
             'summary' => [
                 'total_litres_requested' => round($totalLitresRequested, 2),
                 'total_litres_consumed' => round($totalLitresConsumed, 2),
@@ -278,13 +291,84 @@ class GenerateWeeklyFuelConsumptionSummary
                 'superseded_po_count' => $poHygiene['superseded_po_count'],
                 'cancelled_po_count' => $poHygiene['cancelled_po_count'],
             ],
+            'previous_summary' => $this->totals($user, $period->previous(), $fuelSource),
             'po_hygiene' => $poHygiene,
+            'over_expected' => $this->insights->overExpected($formattedAssetBreakdown, $logs),
+            'not_evaluated' => $this->insights->notEvaluated($formattedAssetBreakdown, $logs),
+            'flagged_quantity' => $this->insights->flaggedQuantity($logs),
+            'logs' => $this->insights->logsPage($logs, $logsPage),
             'anomalies' => $anomaliesList,
             'by_asset' => $formattedAssetBreakdown,
             'by_job' => array_values($jobStats),
             'by_fuel_type' => array_values($fuelTypeStats),
             'by_fuel_source' => $formattedSourceBreakdown,
             'by_station' => $formattedStationBreakdown,
+        ];
+    }
+
+    /**
+     * How many units (with "no unit" as one) the period has, without reading each fill.
+     *
+     * @throws ValidationException when the period holds more than MAX_LOGS fills
+     */
+    public function countUnits(User $user, ReportPeriod $period, ?FuelSource $fuelSource = null): int
+    {
+        /** @var object{logs: int|string, units: int|string, unassigned: int|string} $row */
+        $row = FuelLog::query()
+            ->join('fuel_requests', 'fuel_requests.id', '=', 'fuel_logs.fuel_request_id')
+            ->whereIn('fuel_requests.id', FuelRequest::query()
+                ->visibleTo($user)
+                ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
+                ->select('id'))
+            ->leftJoin('operational_assets', static fn (JoinClause $join) => $join
+                ->on('operational_assets.id', '=', 'fuel_requests.operational_asset_id')
+                ->whereNull('operational_assets.deleted_at'))
+            ->whereBetween('fuel_logs.recorded_at', $period->utcRange())
+            ->toBase()
+            ->selectRaw('COUNT(*) AS logs, COUNT(DISTINCT operational_assets.id) AS units,
+                COUNT(CASE WHEN operational_assets.id IS NULL THEN 1 END) AS unassigned')
+            ->first();
+        if ((int) $row->logs > self::MAX_LOGS) {
+            throw self::tooManyLogs();
+        }
+
+        return (int) $row->units + ((int) $row->unassigned > 0 ? 1 : 0);
+    }
+
+    private static function tooManyLogs(): ValidationException
+    {
+        return ValidationException::withMessages(['to' => 'This period has more than '.number_format(self::MAX_LOGS).' refuels, too many for one report or file. Choose a shorter period.']);
+    }
+
+    /**
+     * The main figures alone, without reading each fill.
+     *
+     * @return array{total_litres_consumed: float, total_spend: float, average_price_per_litre: float|null, anomalies_count: int, logs_count: int, priced_litres: float}
+     */
+    public function totals(User $user, ReportPeriod $period, ?FuelSource $fuelSource = null): array
+    {
+        /** @var object{litres?: float|string|null, spend?: float|string|null, priced?: float|string|null, anomalies?: int|string|null, logs?: int|string|null}|null $row */
+        $row = FuelLog::query()
+            ->whereIn('fuel_request_id', FuelRequest::query()
+                ->visibleTo($user)
+                ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
+                ->select('id'))
+            ->whereBetween('recorded_at', $period->utcRange())
+            ->toBase()
+            ->selectRaw('SUM(quantity_litres) AS litres, SUM(total_cost) AS spend,
+                SUM(CASE WHEN total_cost > 0 THEN quantity_litres ELSE 0 END) AS priced,
+                COUNT(CASE WHEN is_anomaly = ? THEN 1 END) AS anomalies, COUNT(*) AS logs', [true])
+            ->first();
+        $spend = (float) ($row->spend ?? 0);
+        $priced = (float) ($row->priced ?? 0);
+
+        return [
+            'total_litres_consumed' => round((float) ($row->litres ?? 0), 2),
+            'total_spend' => round($spend, 2),
+            'average_price_per_litre' => $priced > 0.0 ? round($spend / $priced, 2) : null,
+            'anomalies_count' => (int) ($row->anomalies ?? 0),
+            'logs_count' => (int) ($row->logs ?? 0),
+            'priced_litres' => round($priced, 2),
         ];
     }
 

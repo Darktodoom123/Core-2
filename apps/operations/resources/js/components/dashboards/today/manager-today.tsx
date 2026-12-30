@@ -33,6 +33,7 @@ import type {
 import type { DoNowNavigate } from './do-now-list';
 import { ReadinessPanel } from './readiness-panel';
 import { TodayAgenda } from './today-agenda';
+import { TodayChecking } from './today-checking';
 import { AlsoWaiting, HandledToday, TodayHero } from './today-decisions';
 import type { DoNowItem } from './today-model';
 import {
@@ -54,6 +55,7 @@ export interface ManagerTodayProps {
     assets: AssetViewModel[];
     assetsTotal?: number;
     fuelRequests: FuelRequestViewModel[];
+    flaggedRefuels?: number;
     locations: LocationUpdateViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     approvals: ApprovalViewModel[];
@@ -84,6 +86,7 @@ export function ManagerToday({
     assets,
     assetsTotal,
     fuelRequests,
+    flaggedRefuels,
     locations,
     activeSosIncidents = EMPTY_INCIDENTS,
     approvals,
@@ -134,6 +137,7 @@ export function ManagerToday({
                     assets,
                     approvals,
                     fuelRequests,
+                    flaggedRefuels,
                     capabilities,
                     todayJobs,
                     tomorrowJobs,
@@ -151,6 +155,7 @@ export function ManagerToday({
             assets,
             availableSections,
             capabilities,
+            flaggedRefuels,
             fuelRequests,
             gptRecommendations,
             now,
@@ -172,6 +177,14 @@ export function ManagerToday({
 
     const isChecking =
         today.status === 'loading' || tomorrow.status === 'loading';
+    // Only the first check holds the list back: a later one never empties it.
+    const [hasChecked, setHasChecked] = useState(!isChecking);
+
+    if (!isChecking && !hasChecked) {
+        setHasChecked(true);
+    }
+
+    const isFirstCheck = isChecking && !hasChecked;
     const hasFailedCheck =
         today.status === 'error' ||
         tomorrow.status === 'error' ||
@@ -277,52 +290,61 @@ export function ManagerToday({
         <>
             <div className="grid gap-5 px-4 pb-6 md:pt-1 md:pr-6 md:pl-8 xl:grid-cols-[minmax(0,1fr)_388px]">
                 <div className="min-w-0 space-y-5">
-                    {hero ? (
-                        <TodayHero
-                            item={hero}
-                            position={heroIndex + 1}
-                            total={isChecking ? null : decisions.length}
-                            whenLabel={heroWhen(hero.job)}
-                            nextFreeCrane={freeCranes}
-                            onSkip={
-                                decisions.length > 1
-                                    ? () => setSkipped((value) => value + 1)
-                                    : null
-                            }
-                            onNavigate={onNavigate}
-                            onOpenHos={setHosAssetId}
-                        />
+                    {isFirstCheck ? (
+                        <TodayChecking known={decisions} />
                     ) : (
-                        <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
-                            <h2 className="text-xl font-bold text-ink">
-                                {isChecking
-                                    ? 'Checking what needs you…'
-                                    : hasFailedCheck
-                                      ? 'Some dispatches could not be checked'
-                                      : 'Nothing needs you right now'}
-                            </h2>
-                            <p className="mt-1.5 text-sm text-ink-soft">
-                                {hasFailedCheck && !isChecking
-                                    ? 'Nothing else needs you. Open Dispatch to check today and tomorrow.'
-                                    : 'New blockers, conflicts and requests will appear here as they arrive.'}
-                            </p>
-                            {snapshotScopeNote && (
-                                <p
-                                    className="mt-3 text-xs text-muted"
-                                    role="note"
-                                >
-                                    {snapshotScopeNote}
-                                </p>
+                        <>
+                            {hero ? (
+                                <TodayHero
+                                    item={hero}
+                                    position={heroIndex + 1}
+                                    total={isChecking ? null : decisions.length}
+                                    whenLabel={heroWhen(hero.job)}
+                                    nextFreeCrane={freeCranes}
+                                    onSkip={
+                                        decisions.length > 1
+                                            ? () =>
+                                                  setSkipped(
+                                                      (value) => value + 1,
+                                                  )
+                                            : null
+                                    }
+                                    onNavigate={onNavigate}
+                                    onOpenHos={setHosAssetId}
+                                />
+                            ) : (
+                                <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
+                                    <h2 className="text-xl font-bold text-ink">
+                                        {isChecking
+                                            ? 'Checking what needs you…'
+                                            : hasFailedCheck
+                                              ? 'Some dispatches could not be checked'
+                                              : 'Nothing needs you right now'}
+                                    </h2>
+                                    <p className="mt-1.5 text-sm text-ink-soft">
+                                        {hasFailedCheck && !isChecking
+                                            ? 'Nothing else needs you. Open Dispatch to check today and tomorrow.'
+                                            : 'New blockers, conflicts and requests will appear here as they arrive.'}
+                                    </p>
+                                    {snapshotScopeNote && (
+                                        <p
+                                            className="mt-3 text-xs text-muted"
+                                            role="note"
+                                        >
+                                            {snapshotScopeNote}
+                                        </p>
+                                    )}
+                                </section>
                             )}
-                        </section>
+                            <AlsoWaiting
+                                items={alsoWaiting}
+                                isChecking={isChecking}
+                                onNavigate={onNavigate}
+                                onOpenHos={setHosAssetId}
+                            />
+                        </>
                     )}
-                    <AlsoWaiting
-                        items={alsoWaiting}
-                        isChecking={isChecking}
-                        onNavigate={onNavigate}
-                        onOpenHos={setHosAssetId}
-                    />
-                    {hero && snapshotScopeNote && (
+                    {hero && !isFirstCheck && snapshotScopeNote && (
                         <p className="text-xs text-muted" role="note">
                             {snapshotScopeNote}
                         </p>
@@ -337,11 +359,13 @@ export function ManagerToday({
                             {scheduleNote}
                         </p>
                     )}
-                    <HandledToday
-                        entries={handledToday}
-                        availableSections={availableSections}
-                        onNavigate={onNavigate}
-                    />
+                    {!isFirstCheck && (
+                        <HandledToday
+                            entries={handledToday}
+                            availableSections={availableSections}
+                            onNavigate={onNavigate}
+                        />
+                    )}
                 </div>
                 <div className="min-w-0 space-y-5">
                     <TodayAgenda

@@ -2,19 +2,14 @@ import type { RequestPayload } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { useEscapeClose } from '@/hooks/use-escape-close';
+import { fuelExportReadiness } from '@/lib/section-readiness';
 import {
     FUEL_SOURCE_LABELS,
     fuelCounts,
     fuelRecords,
     TAB_FILTERS,
 } from '../fuel-helpers';
-import type { WeeklyFuelSummaryData } from '../fuel-helpers';
-import {
-    ConsumptionSummary,
-    FuelConsumptionTable,
-    FuelLogTable,
-    WeeklyFuelSummaryPanel,
-} from '../fuel-records-panel';
+import { FuelConsumptionTable, FuelLogTable } from '../fuel-records-panel';
 import {
     FuelEmptyState,
     FuelListSkeleton,
@@ -22,8 +17,11 @@ import {
 } from '../fuel-request-table';
 import type { FuelEmptyCause } from '../fuel-request-table';
 import { useFuelQuery } from '../use-fuel-query';
+import { fuelRequestHref } from '../weekly/fuel-week';
+import { useWeeklyFuelReport } from '../weekly/use-weekly-fuel-report';
 import { TABS } from './fuel-surface-options';
 import type { FuelSurfaceProps } from './fuel-surface-options';
+import { forgetDecided } from './just-decided';
 
 export function useFuelSurface({
     requests,
@@ -35,7 +33,7 @@ export function useFuelSurface({
     fuelConfig,
     hasReportsNav = true,
 }: FuelSurfaceProps) {
-    // Moved out of FuelSurface, which React Compiler cannot compile (try/finally and throw inside try/catch), so this code has never been memoised; keep it opted out until memoising it is tested.
+    // Moved out of FuelSurface when React Compiler could not compile it, so this code has never been memoised; keep it opted out until memoising it is tested.
     'use no memo';
 
     const query = useFuelQuery();
@@ -48,18 +46,9 @@ export function useFuelSurface({
     const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
     const [exportOpen, setExportOpen] = useState(false);
     const [exportSession, setExportSession] = useState(0);
-    const [exportNotice, setExportNotice] = useState<string | null>(null);
-    const [loadedSummary, setLoadedSummary] = useState<{
-        source: string;
-        data: WeeklyFuelSummaryData;
-    } | null>(null);
-    // Never show one fuel source's figures under another source's filter.
-    const weeklySummary =
-        loadedSummary?.source === state.fuelSource ? loadedSummary.data : null;
-    const [summaryLoading, setSummaryLoading] = useState(false);
-    const [summaryError, setSummaryError] = useState<string | null>(null);
     const detailRef = useRef<HTMLDivElement>(null);
     const openedRowRef = useRef<string | null>(null);
+    const focusDetailRef = useRef(false);
 
     // Shell header "Export fuel" button opens the fuel export modal (Penpot F31).
     useEffect(() => {
@@ -68,96 +57,38 @@ export function useFuelSurface({
         }
 
         const handleOpenExport = () => {
-            setExportNotice(null);
             setExportSession((session) => session + 1);
             setExportOpen(true);
         };
 
         window.addEventListener('core2:fuel-export', handleOpenExport);
+        const stopListening = fuelExportReadiness.listen();
 
-        return () =>
+        return () => {
+            stopListening();
             window.removeEventListener('core2:fuel-export', handleOpenExport);
+        };
     }, [capabilities.export_reports]);
 
     const canViewSummary = capabilities.view_fuel_summary !== false;
 
-    useEffect(() => {
-        if (state.tab !== 'consumption' || !canViewSummary) {
-            return;
-        }
-
-        const controller = new AbortController();
-
-        const load = async () => {
-            await Promise.resolve();
-
-            if (controller.signal.aborted) {
-                return;
-            }
-
-            setSummaryLoading(true);
-            setSummaryError(null);
-
-            try {
-                const params = new URLSearchParams();
-
-                if (state.fuelSource !== 'all') {
-                    params.set('fuel_source', state.fuelSource);
-                }
-
-                const qs = params.toString();
-                const summaryUrl = qs
-                    ? `/operations/reports/weekly-fuel-summary?${qs}`
-                    : '/operations/reports/weekly-fuel-summary';
-
-                const response = await fetch(summaryUrl, {
-                    signal: controller.signal,
-                    credentials: 'same-origin',
-                    headers: { Accept: 'application/json' },
-                });
-
-                if (!response.ok) {
-                    throw new Error('Could not load weekly fuel summary.');
-                }
-
-                const payload = (await response.json()) as {
-                    data?: WeeklyFuelSummaryData;
-                };
-
-                if (!controller.signal.aborted && payload.data) {
-                    setLoadedSummary({
-                        source: state.fuelSource,
-                        data: payload.data,
-                    });
-                }
-            } catch (error: unknown) {
-                if (!controller.signal.aborted) {
-                    setSummaryError(
-                        error instanceof Error
-                            ? error.message
-                            : 'Could not load weekly fuel summary.',
-                    );
-                }
-            } finally {
-                if (!controller.signal.aborted) {
-                    setSummaryLoading(false);
-                }
-            }
-        };
-
-        void load();
-
-        return () => controller.abort();
-        // An action such as a proxy refuel changes the totals, so it reloads them.
-    }, [state.tab, state.fuelSource, canViewSummary, actionRevision]);
+    const isWeekly = state.tab === 'consumption';
+    const weeklyReport = useWeeklyFuelReport({
+        enabled: isWeekly && canViewSummary,
+        fuelSource: state.fuelSource,
+        // An action such as an office refuel changes the totals.
+        revision: actionRevision,
+    });
 
     const counts = fuelCounts(stats, requests);
     const records = fuelRecords(requests);
     const selected =
         requests.find((request) => request.id === state.selectedId) ?? null;
-    const availableTabs = canViewSummary
-        ? TABS
-        : TABS.filter((item) => item.value !== 'consumption');
+    // A link to a summary the user may not open still says so on its own tab.
+    const availableTabs =
+        canViewSummary || isWeekly
+            ? TABS
+            : TABS.filter((item) => item.value !== 'consumption');
     const tab =
         availableTabs.find((item) => item.value === state.tab) ??
         availableTabs[0];
@@ -165,6 +96,10 @@ export function useFuelSurface({
     const rows = state.tab === 'requests' ? requests.length : records.length;
 
     const visibleFilters = TAB_FILTERS[state.tab].filter((filter) => {
+        if (filter === 'withdrawn') {
+            return counts.withdrawn > 0 || state.status === 'withdrawn';
+        }
+
         if (filter === 'approved') {
             return counts.approved > 0 || state.status === 'approved';
         }
@@ -180,7 +115,12 @@ export function useFuelSurface({
         return true;
     });
 
-    const post = (url: string, data: RequestPayload, id: string) => {
+    const post = (
+        url: string,
+        data: RequestPayload,
+        id: string,
+        onDone?: () => void,
+    ) => {
         router.post(url, data, {
             preserveScroll: true,
             onStart: () => {
@@ -189,6 +129,7 @@ export function useFuelSurface({
             },
             onSuccess: () => {
                 setServerErrors({});
+                onDone?.();
                 setActionRevision((rev) => rev + 1);
             },
             onError: (errors) =>
@@ -214,10 +155,15 @@ export function useFuelSurface({
         });
     };
 
-    const select = (id: number) => {
+    const rememberOpenedRow = () => {
         // One request can have several log rows; remember which one was used.
         const row = document.activeElement?.id ?? '';
         openedRowRef.current = row.startsWith('fuel-') ? row : null;
+    };
+
+    const select = (id: number) => {
+        forgetDecided();
+        rememberOpenedRow();
         setServerErrors({});
         query.selectRequest(id);
         setMobileDetail(true);
@@ -228,6 +174,35 @@ export function useFuelSurface({
             window.requestAnimationFrame(() => detailRef.current?.focus());
         }
     };
+
+    // The weekly summary names requests that are not in the loaded list.
+    const openFromWeek = (id: number) => {
+        if (requests.some((request) => request.id === id)) {
+            select(id);
+
+            return;
+        }
+
+        rememberOpenedRow();
+        setServerErrors({});
+        setMobileDetail(true);
+        focusDetailRef.current = true;
+        query.openRequest(id);
+    };
+
+    const selectedId = selected?.id ?? null;
+
+    useEffect(() => {
+        if (selectedId === null || !focusDetailRef.current) {
+            return;
+        }
+
+        focusDetailRef.current = false;
+
+        if (!window.matchMedia?.('(min-width: 1024px)').matches) {
+            detailRef.current?.focus();
+        }
+    }, [selectedId]);
 
     // Return focus to the row that opened the detail.
     const focusSelectedRow = () => {
@@ -246,6 +221,7 @@ export function useFuelSurface({
     };
 
     const closeDetail = () => {
+        forgetDecided();
         focusSelectedRow();
         query.selectRequest(null);
         setMobileDetail(false);
@@ -268,38 +244,19 @@ export function useFuelSurface({
             ? FUEL_SOURCE_LABELS[state.fuelSource]
             : null;
     const hasUnexportedListFilters =
-        state.status !== 'all' || state.search.trim() !== '';
-
-    const loggedLitresTotal = records.reduce(
-        (sum, item) => sum + (Number(item.log.quantity_litres) || 0),
-        0,
-    );
-    const globalAnomalyCount = counts.anomalies;
-    const isMultiPage = Boolean(pagination && pagination.last_page > 1);
-    const awaitingReviewCount = counts.pending ?? 0;
+        !isWeekly && (state.status !== 'all' || state.search.trim() !== '');
 
     const list =
         rows === 0 ? (
             query.pending ? (
                 <FuelListSkeleton />
             ) : (
-                <>
-                    {state.tab === 'consumption' && canViewSummary && (
-                        <WeeklyFuelSummaryPanel
-                            summary={weeklySummary}
-                            loading={summaryLoading}
-                            error={summaryError}
-                        />
-                    )}
-                    <FuelEmptyState
-                        cause={emptyCause}
-                        readyToRefuel={counts.verified}
-                        onClearFilters={query.clearFilters}
-                        onReadyToRefuel={() =>
-                            query.setTab('requests', 'verified')
-                        }
-                    />
-                </>
+                <FuelEmptyState
+                    cause={emptyCause}
+                    readyToRefuel={counts.verified}
+                    onClearFilters={query.clearFilters}
+                    onReadyToRefuel={() => query.setTab('requests', 'verified')}
+                />
             )
         ) : state.tab === 'requests' ? (
             <FuelRequestTable
@@ -307,28 +264,18 @@ export function useFuelSurface({
                 selectedId={selected?.id ?? null}
                 onSelect={select}
             />
-        ) : state.tab === 'logs' ? (
-            <FuelLogTable
+        ) : state.status === 'anomalies' ? (
+            <FuelConsumptionTable
                 records={records}
                 selectedId={selected?.id ?? null}
                 onSelect={select}
             />
         ) : (
-            <>
-                {canViewSummary && (
-                    <WeeklyFuelSummaryPanel
-                        summary={weeklySummary}
-                        loading={summaryLoading}
-                        error={summaryError}
-                    />
-                )}
-                <ConsumptionSummary records={records} />
-                <FuelConsumptionTable
-                    records={records}
-                    selectedId={selected?.id ?? null}
-                    onSelect={select}
-                />
-            </>
+            <FuelLogTable
+                records={records}
+                selectedId={selected?.id ?? null}
+                onSelect={select}
+            />
         );
 
     const showMobileDetail = selected !== null && mobileDetail;
@@ -356,13 +303,12 @@ export function useFuelSurface({
         setExportOpen,
         exportSession,
         setExportSession,
-        exportNotice,
-        setExportNotice,
-        weeklySummary,
-        summaryLoading,
-        setSummaryLoading,
-        summaryError,
-        setSummaryError,
+        isWeekly,
+        weeklyReport,
+        openFromWeek: {
+            href: (id: number) => fuelRequestHref(id, weeklyReport.week),
+            open: openFromWeek,
+        },
         detailRef,
         canViewSummary,
         counts,
@@ -382,10 +328,6 @@ export function useFuelSurface({
         emptyCause,
         exportFilterSummary,
         hasUnexportedListFilters,
-        loggedLitresTotal,
-        globalAnomalyCount,
-        isMultiPage,
-        awaitingReviewCount,
         list,
         showMobileDetail,
     };

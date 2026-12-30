@@ -31,6 +31,63 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         ).toBeVisible();
     });
 
+    test('Scenario 1b: Open SOS uncovers the page at once, also while it still loads', async ({
+        page,
+    }) => {
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const openSos = page
+            .locator('#sos-alert-strip')
+            .getByRole('button', { name: /Open SOS/ });
+        const dialogs = page.locator('[role="dialog"]:visible');
+
+        // A dialog of the section that is left behind.
+        await page.goto('/?view=fuel');
+        // The header button is there first; the section answers it.
+        await expect(page.getByText('No fuel requests yet')).toBeVisible();
+        await page.getByRole('button', { name: 'Export fuel' }).click();
+        await expect(dialogs).toHaveCount(1);
+        await page.route(/sos-response-queue|view=sos/, async (route) => {
+            await held;
+            await route.continue();
+        });
+        await openSos.click();
+        await expect(page.getByText('Loading sos data.')).toBeAttached();
+        await expect(dialogs).toHaveCount(0, { timeout: 500 });
+        await expect(page.locator('#workspace-content')).toBeFocused();
+
+        release();
+        const queue = page.getByRole('heading', {
+            name: 'Emergency Response Queue',
+        });
+        await expect(queue).toBeVisible();
+        await expect(dialogs).toHaveCount(0);
+
+        // A page of its own: it stays until the SOS page answers, uncovered.
+        await page.unrouteAll({ behavior: 'wait' });
+        await page.goto('/account');
+        await page.getByRole('button', { name: 'Help', exact: true }).click();
+        await expect(dialogs).toHaveCount(1);
+        let answer = () => {};
+        const waiting = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        await page.route(/view=sos/, async (route) => {
+            await waiting;
+            await route.continue();
+        });
+        await openSos.click();
+        await expect(dialogs).toHaveCount(0, { timeout: 500 });
+        expect(new URL(page.url()).pathname).toBe('/account');
+
+        answer();
+        await expect(queue).toBeVisible();
+        await expect(dialogs).toHaveCount(0);
+        await expect(page.locator('#workspace-content')).toBeFocused();
+    });
+
     test('Scenario 2: Operations Manager can inspect emergency incident details in queue', async ({
         page,
     }) => {

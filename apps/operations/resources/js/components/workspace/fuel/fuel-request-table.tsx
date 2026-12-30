@@ -235,11 +235,11 @@ export function FuelEmptyState({
                 announce
                 icon={Fuel}
                 title="No fuel logs yet"
-                message="A log appears once an operator records the fuel received against a verified request."
+                message="A log appears once an operator records the fuel received against a released request."
                 primaryAction={
                     readyToRefuel > 0 ? (
                         <Button variant="secondary" onClick={onReadyToRefuel}>
-                            {`View requests ready to refuel (${readyToRefuel})`}
+                            {`View released requests (${readyToRefuel})`}
                         </Button>
                     ) : undefined
                 }

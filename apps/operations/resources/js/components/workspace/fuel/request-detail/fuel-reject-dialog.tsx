@@ -97,7 +97,7 @@ export function FuelRejectDialog({ state }: { state: FuelRequestDetailState }) {
                         </span>
                     </label>
                     <p id={hintId} className="text-xs text-ink-soft">
-                        Explain why this fuel request is being declined.
+                        Explain why this fuel request is being rejected.
                     </p>
                     <textarea
                         ref={reasonRef}
@@ -124,7 +124,7 @@ export function FuelRejectDialog({ state }: { state: FuelRequestDetailState }) {
                                 rejectReason.trim() === ''
                             ) {
                                 setRejectError(
-                                    'Add a reason so the requester knows why it was declined.',
+                                    'Add a reason so the requester knows why it was rejected.',
                                 );
                             }
                         }}

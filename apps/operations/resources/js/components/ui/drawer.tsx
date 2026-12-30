@@ -3,8 +3,10 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { useAsideForSos } from '@/hooks/use-aside-for-sos';
 import { isInsideNestedOverlay, useFocusTrap } from '@/hooks/use-focus-trap';
 import { useOverlayLayer } from '@/hooks/use-overlay-stack';
+import { useScrollLock } from '@/hooks/use-scroll-lock';
 import { cn } from '@/lib/utils';
 
 export type DrawerWidth = 'default' | 'wide' | 'full';
@@ -81,6 +83,8 @@ export function Drawer({
     const panelRef = useRef<HTMLDivElement>(null);
     const onCloseRef = useRef(onClose);
     const [detectedSosStrip, setDetectedSosStrip] = useState(false);
+    const isAside = useAsideForSos(open);
+    const isActive = open && !isAside;
 
     useEffect(() => {
         onCloseRef.current = onClose;
@@ -114,7 +118,7 @@ export function Drawer({
     // Declared before the focus trap so its cleanup lifts `inert` first and
     // the trigger can take focus back.
     useEffect(() => {
-        if (!open) {
+        if (!isActive) {
             return;
         }
 
@@ -124,11 +128,12 @@ export function Drawer({
         targets.forEach(holdInert);
 
         return () => targets.forEach(releaseInert);
-    }, [open]);
+    }, [isActive]);
 
-    const isTopLayer = useOverlayLayer(open);
+    const isTopLayer = useOverlayLayer(isActive);
+    useScrollLock(isActive);
 
-    useFocusTrap(panelRef, open, {
+    useFocusTrap(panelRef, isActive, {
         returnFocusTo,
         initialFocusRef,
         skipInitialSelector: '[data-skip-sos]',
@@ -155,7 +160,7 @@ export function Drawer({
     };
 
     useEffect(() => {
-        if (!open) {
+        if (!isActive) {
             return;
         }
 
@@ -180,7 +185,7 @@ export function Drawer({
         window.addEventListener('keydown', handleKeyDown);
 
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isTopLayer, open]);
+    }, [isActive, isTopLayer]);
 
     if (!open || typeof document === 'undefined') {
         return null;
@@ -189,6 +194,7 @@ export function Drawer({
     return createPortal(
         <div
             data-drawer-root=""
+            hidden={isAside}
             className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-drawer)"
         >
             <motion.div

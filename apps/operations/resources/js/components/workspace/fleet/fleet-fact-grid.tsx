@@ -226,7 +226,7 @@ export function FleetFactGrid({
                 />
                 <TextFact label="Permits" fact={permitsFact(asset)} />
                 <SnapshotFact
-                    label="Fuel this week"
+                    label="Fuel logged this week"
                     snapshot={snapshot}
                     read={fuelFact}
                 />

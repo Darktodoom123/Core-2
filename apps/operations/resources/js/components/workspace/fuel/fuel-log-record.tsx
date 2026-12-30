@@ -11,12 +11,15 @@ import { cn } from '@/lib/utils';
 import type { FuelLogViewModel, FuelSourceViewModel } from '@/types/workspace';
 import { FuelPoCopyButton } from './fuel-authorization-dialogs';
 import {
+    flagHeadlines,
     formatDisplayBurnRate,
     formatLitres,
     formatPeso,
     isStationMismatch,
     isUnreviewedAnomaly,
     meterReading,
+    overExpectedText,
+    pumpTimeSource,
 } from './fuel-helpers';
 import { FuelVarianceBadge } from './fuel-variance-badge';
 
@@ -191,6 +194,15 @@ export function FuelLogRecord({
         viewButton.current?.focus();
     };
     const burnRateText = formatDisplayBurnRate(log);
+    const headlines = flagHeadlines(log);
+    // The stored words, less what the headlines already say verbatim.
+    const flagDetail = (log.anomaly_reason ?? '')
+        .split(' | ')
+        .filter((part) => !headlines.includes(part.trim()))
+        .join(' | ');
+    const overText = log.over_expected
+        ? overExpectedText(log.over_expected)
+        : null;
     const unreviewedAnomaly = isUnreviewedAnomaly(log);
     const hasQuantityOrAnomaly =
         (log.variance_percentage !== null &&
@@ -258,11 +270,20 @@ export function FuelLogRecord({
                     label="Burn rate"
                     value={burnRateText ?? 'Not evaluated'}
                 />
+                {overText && !headlines.includes(overText) && (
+                    <Row label="Against expected" value={overText} />
+                )}
                 <Row label="Station" value={log.fuel_station || 'On-site'} />
                 <Row
                     label="Logged"
                     value={`${formatWhen(log.recorded_at)}${log.recorded_by ? ` by ${log.recorded_by.name}` : ''}`}
                 />
+                {log.pumped_at && (
+                    <Row
+                        label="Pumped"
+                        value={`${formatWhen(log.pumped_at)} (${pumpTimeSource(log.is_proxy_recorded)})`}
+                    />
+                )}
             </dl>
 
             {log.is_proxy_recorded && (
@@ -317,10 +338,11 @@ export function FuelLogRecord({
                         displayBurnRate={log.display_burn_rate ?? null}
                         displayBurnRateUnit={log.display_burn_rate_unit ?? null}
                         isAnomaly={Boolean(log.is_anomaly)}
+                        headlines={headlines}
                     />
-                    {log.is_anomaly && log.anomaly_reason && (
+                    {log.is_anomaly && flagDetail && (
                         <p className="mt-1 text-xs font-medium text-danger">
-                            {log.anomaly_reason}
+                            {flagDetail}
                         </p>
                     )}
                     {unreviewedAnomaly ? (

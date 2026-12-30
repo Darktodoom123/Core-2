@@ -8,19 +8,24 @@ import {
     within,
 } from '@testing-library/react';
 import React, { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-    burnRateVariancePercent,
     isStationMismatch,
     readFuelUrl,
 } from '@/components/workspace/fuel/fuel-helpers';
-import { WeeklyFuelSummaryPanel } from '@/components/workspace/fuel/fuel-records-panel';
 import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
+import { forgetDecided } from '@/components/workspace/fuel/surface/just-decided';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type {
     FuelRequestViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import {
+    jsonResponse,
+    weeklyFuelSummary,
+    weeklyFuelUnit,
+} from '../fixtures/weekly-fuel-summary';
 
 let mockAuthUser: { id: number; name: string } | null = {
     id: 1,
@@ -28,10 +33,14 @@ let mockAuthUser: { id: number; name: string } | null = {
 };
 const mockPost = vi.fn();
 const mockPatch = vi.fn();
-let lastUseFormInitial: Record<string, unknown> | null = null;
 
 vi.mock('@inertiajs/react', () => {
     return {
+        Link: ({ children, href, ...props }: React.ComponentProps<'a'>) => (
+            <a href={href} {...props}>
+                {children}
+            </a>
+        ),
         usePage: () => ({
             props: {
                 auth: mockAuthUser ? { user: mockAuthUser } : undefined,
@@ -46,7 +55,6 @@ vi.mock('@inertiajs/react', () => {
             version: null,
         }),
         useForm: (initialValues: any) => {
-            lastUseFormInitial = initialValues;
             const [data, setDataState] = useState(initialValues);
             const [errors, setErrors] = useState<Record<string, string>>({});
             const [processing, setProcessing] = useState(false);
@@ -146,6 +154,13 @@ function createCapabilities(
     };
 }
 
+/** The page header owns the one export button and opens the dialog by event. */
+function openFuelExport() {
+    act(() => {
+        window.dispatchEvent(new CustomEvent('core2:fuel-export'));
+    });
+}
+
 function createSampleRequests(): FuelRequestViewModel[] {
     return [
         {
@@ -233,7 +248,7 @@ function createSampleRequests(): FuelRequestViewModel[] {
             quantity_litres: '250',
             fuel_type: 'diesel',
             purpose: 'Excavation footing work',
-            status: { value: 'verified', label: 'Verified' },
+            status: { value: 'verified', label: 'Released' },
             logs: [],
         },
         {
@@ -345,7 +360,7 @@ describe('Fuel workbench (UI Phase 4)', () => {
             'All (102)',
             'Pending review (7)',
             'Approved (3)',
-            'Verified (2)',
+            'Released (2)',
             'Logged (90)',
         ]) {
             expect(
@@ -542,7 +557,7 @@ describe('Fuel workbench (UI Phase 4)', () => {
         });
 
         fireEvent.click(
-            within(detail).getByRole('button', { name: 'Approve & release…' }),
+            within(detail).getByRole('button', { name: 'Approve & release' }),
         );
         const approveDialog = screen.getByRole('dialog', {
             name: 'Approve & release fuel',
@@ -622,7 +637,7 @@ describe('Fuel workbench (UI Phase 4)', () => {
         expect(screen.getByText('No fuel logs yet')).toBeInTheDocument();
         fireEvent.click(
             screen.getByRole('button', {
-                name: 'View requests ready to refuel (2)',
+                name: 'View released requests (2)',
             }),
         );
         expect(lastVisitUrl().searchParams.get('fuel_status')).toBe('verified');
@@ -707,11 +722,11 @@ describe('Fuel workbench (UI Phase 4)', () => {
         expect(screen.getByTestId('receipt-exception')).toBeInTheDocument();
     });
 
-    it('explains consumption when there is not enough data yet', () => {
+    it('lists flagged logs of every week for review, also from an older weekly link', () => {
         window.history.replaceState(
             {},
             '',
-            '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            '/?view=fuel&fuel_tab=consumption&fuel_status=anomalies',
         );
         const unevaluated = createSampleRequests()[4];
         unevaluated.logs![0].effective_burn_rate = null;
@@ -719,30 +734,27 @@ describe('Fuel workbench (UI Phase 4)', () => {
 
         const { rerender } = render(
             <FuelSurface
-                requests={[unevaluated]}
-                capabilities={createCapabilities()}
-            />,
-        );
-        expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
-        expect(screen.getAllByText('Not evaluated')).toHaveLength(2);
-
-        rerender(
-            <FuelSurface
-                requests={[createSampleRequests()[4]]}
-                capabilities={createCapabilities()}
-            />,
-        );
-        expect(
-            screen.getByText('All evaluated logs are within the baseline'),
-        ).toBeInTheDocument();
-
-        rerender(
-            <FuelSurface
                 requests={[withAnomaly(createSampleRequests()[4])]}
                 capabilities={createCapabilities()}
             />,
         );
-        expect(screen.getByText('1 flagged anomaly')).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Fuel logs' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
+        const logs = screen.getByRole('region', { name: 'Fuel logs' });
+        expect(logs).toHaveTextContent('· Flagged');
+        expect(
+            screen.getByRole('button', { name: /^Flagged, to review/ }),
+        ).toHaveAttribute('aria-pressed', 'true');
+
+        rerender(
+            <FuelSurface
+                requests={[unevaluated]}
+                capabilities={createCapabilities()}
+            />,
+        );
+        expect(within(logs).getAllByText('Not evaluated')).toHaveLength(2);
     });
 
     it('moves between pages on the server', () => {
@@ -807,7 +819,7 @@ describe('FuelRequestDetail', () => {
             screen.queryByRole('button', { name: 'Approve request' }),
         ).toBeNull();
         expect(
-            screen.queryByRole('button', { name: /verify allocation/i }),
+            screen.queryByRole('button', { name: /release fuel/i }),
         ).toBeNull();
     });
 
@@ -834,7 +846,7 @@ describe('FuelRequestDetail', () => {
             ),
         ).toBeInTheDocument();
         fireEvent.click(
-            screen.getByRole('button', { name: 'Approve & release…' }),
+            screen.getByRole('button', { name: 'Approve & release' }),
         );
 
         const dialog = screen.getByRole('dialog', {
@@ -949,7 +961,7 @@ describe('FuelRequestDetail', () => {
         ).toBeNull();
     });
 
-    it('verifies an approved request', () => {
+    it('releases an approved request', () => {
         const onTransition = vi.fn();
 
         render(
@@ -960,13 +972,11 @@ describe('FuelRequestDetail', () => {
             />,
         );
 
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Verify allocation' }),
-        );
+        fireEvent.click(screen.getByRole('button', { name: 'Release fuel' }));
         expect(onTransition).toHaveBeenCalledWith(103, 'verified');
     });
 
-    it('keeps the requester from verifying their own approved request', () => {
+    it('keeps the requester from releasing their own approved request', () => {
         mockAuthUser = { id: 30, name: 'Foreman Dan' };
 
         render(
@@ -979,10 +989,10 @@ describe('FuelRequestDetail', () => {
         );
 
         expect(screen.getByTestId('self-review-guard')).toHaveTextContent(
-            /another manager has to verify it/i,
+            /another manager has to release it/i,
         );
         expect(
-            screen.queryByRole('button', { name: 'Verify allocation' }),
+            screen.queryByRole('button', { name: 'Release fuel' }),
         ).toBeNull();
     });
 
@@ -1063,7 +1073,7 @@ describe('FuelRequestDetail', () => {
         expect(within(progress).getAllByRole('listitem')).toHaveLength(5);
         expect(
             within(progress).getByRole('listitem', {
-                name: /Verified: complete/,
+                name: /Released: complete/,
             }),
         ).toBeInTheDocument();
         expect(
@@ -1158,7 +1168,7 @@ describe('FuelRequestDetail', () => {
             'Exceeds authorized weekly allocation quota',
         );
         expect(
-            screen.getByRole('listitem', { name: /Declined: declined/ }),
+            screen.getByRole('listitem', { name: /Rejected: rejected/ }),
         ).toHaveAttribute('aria-current', 'step');
         expect(screen.getByText('No equipment linked')).toBeInTheDocument();
     });
@@ -1182,81 +1192,94 @@ describe('FuelRequestDetail', () => {
 });
 
 describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
-    it('renders Weekly summary tab with live KPIs and burn-rate vs baseline table', async () => {
-        const fetchMock = vi.fn().mockResolvedValue({
-            ok: true,
-            json: async () => ({
-                data: {
-                    week_starting: '2026-11-16',
-                    week_ending: '2026-11-22',
-                    summary: {
-                        total_litres_requested: 500,
-                        total_litres_consumed: 545,
-                        net_variance_litres: 45,
-                        net_variance_percentage: 9,
-                        total_spend: 35425,
-                        average_price_per_litre: 65,
-                        logs_count: 2,
-                        anomalies_count: 1,
-                    },
-                    by_asset: [
-                        {
-                            asset_id: 5,
-                            asset_code: 'TRK-505',
-                            asset_name: 'Hino Prime Mover',
-                            total_litres: 545,
-                            total_cost: 35425,
-                            average_burn_rate: 2.0,
-                            burn_rate_unit: 'km/L',
-                            baseline_burn_rate: 3.0,
-                            anomaly_count: 1,
-                        },
-                    ],
-                },
-            }),
-        });
+    it('shows the weekly summary on its tab and opens a refuel outside the loaded list beside it', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValue(jsonResponse(weeklyFuelSummary()));
         vi.stubGlobal('fetch', fetchMock);
 
         try {
             window.history.replaceState(
                 {},
                 '',
-                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+                '/?view=fuel&fuel_tab=consumption&fuel_week=2026-11-18',
             );
 
-            render(
+            const { rerender } = render(
+                <FuelSurface
+                    requests={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
+
+            expect(
+                screen.getByRole('tab', { name: 'Weekly summary' }),
+            ).toHaveAttribute('aria-selected', 'true');
+            const summary = await screen.findByTestId('weekly-fuel-summary');
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/reports/weekly-fuel-summary?date=2026-11-18',
+                expect.objectContaining({ credentials: 'same-origin' }),
+            );
+            expect(within(summary).getAllByText('545 L').length).toBe(3);
+            expect(
+                within(summary).getByText('50% over · 1 flagged'),
+            ).toBeInTheDocument();
+            // Status and search belong to the lists, not to a week.
+            expect(screen.queryByRole('searchbox')).toBeNull();
+
+            const refuel = within(summary).getByRole('link', {
+                name: /FUEL-REQ-105/,
+            });
+            refuel.focus();
+            fireEvent.click(refuel);
+            const url = lastVisitUrl();
+            expect(url.searchParams.get('fuel_request')).toBe('105');
+            expect(url.searchParams.get('fuel_tab')).toBe('consumption');
+            expect(url.searchParams.get('fuel_week')).toBe('2026-11-18');
+
+            rerender(
                 <FuelSurface
                     requests={[createSampleRequests()[4]]}
                     capabilities={createCapabilities()}
                 />,
             );
+            expect(
+                screen.getByRole('region', { name: 'Fuel request details' }),
+            ).toHaveTextContent('FUEL-REQ-105');
+            expect(fetchMock).toHaveBeenCalledTimes(1);
 
-            const weeklyTab = screen.getByRole('tab', {
-                name: 'Weekly summary',
-            });
-            expect(weeklyTab).toHaveAttribute('aria-selected', 'true');
-
-            const summary = await screen.findByTestId('weekly-fuel-summary');
-            expect(fetchMock).toHaveBeenCalledWith(
-                '/operations/reports/weekly-fuel-summary',
-                expect.objectContaining({
-                    credentials: 'same-origin',
-                }),
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Close request details' }),
             );
+            await waitFor(() => expect(refuel).toHaveFocus());
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('says on its own tab that the weekly summary is not allowed', () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption',
+            );
+            render(
+                <FuelSurface
+                    requests={createSampleRequests()}
+                    capabilities={createCapabilities({
+                        view_fuel_summary: false,
+                    })}
+                />,
+            );
+
             expect(
-                within(summary).getByText('Litres logged'),
+                screen.getByText('You cannot open the weekly fuel summary'),
             ).toBeInTheDocument();
-            expect(within(summary).getAllByText('545 L')).toHaveLength(2);
-            expect(
-                within(summary).getByText('Units fuelled'),
-            ).toBeInTheDocument();
-            expect(within(summary).getByText('Anomalies')).toBeInTheDocument();
-            expect(within(summary).getByText('TRK-505')).toBeInTheDocument();
-            expect(within(summary).getByText('2 km/L')).toBeInTheDocument();
-            expect(within(summary).getByText('3 km/L')).toBeInTheDocument();
-            expect(
-                within(summary).getByText('+50% · 1 flagged'),
-            ).toBeInTheDocument();
+            expect(fetchMock).not.toHaveBeenCalled();
         } finally {
             vi.unstubAllGlobals();
         }
@@ -1269,7 +1292,8 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
                 capabilities={createCapabilities({ export_reports: false })}
             />,
         );
-        expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+        openFuelExport();
+        expect(screen.queryByRole('dialog')).toBeNull();
         unmount();
 
         render(
@@ -1279,47 +1303,65 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        // The page header has the export button, so the screen adds no second one.
+        expect(screen.queryByRole('button', { name: /export/i })).toBeNull();
+        openFuelExport();
         const dialog = screen.getByRole('dialog', {
             name: 'Export fuel records',
         });
         expect(
             within(dialog).getByRole('button', { name: 'Cancel' }),
         ).toHaveFocus();
-        expect(dialog).toHaveTextContent(/This will/i);
-
-        fireEvent.click(
-            within(dialog).getByRole('radio', {
-                name: /Weekly consumption summary/i,
+        expect(
+            within(dialog).getByRole('link', {
+                name: 'See past fuel exports in Reports',
             }),
+        ).toHaveAttribute('href', '/?view=reports&report=exports');
+        fireEvent.change(within(dialog).getByLabelText('Report'), {
+            target: { value: 'weekly_fuel_consumption' },
+        });
+        fireEvent.change(within(dialog).getByLabelText(/^From/), {
+            target: { value: '2026-09-21' },
+        });
+        fireEvent.change(within(dialog).getByLabelText(/^To/), {
+            target: { value: '2026-09-27' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('radio', { name: /Document \(PDF\)/ }),
         );
         fireEvent.click(
-            within(dialog).getByRole('radio', { name: /PDF summary/i }),
-        );
-        fireEvent.click(
-            within(dialog).getByRole('button', { name: 'Start export' }),
+            within(dialog).getByRole('button', { name: 'Prepare file' }),
         );
 
         expect(mockPost).toHaveBeenCalledWith(
             '/operations/reports/exports',
+            expect.objectContaining({
+                export_type: 'weekly_fuel_consumption',
+                format: 'pdf',
+            }),
             expect.objectContaining({
                 preserveScroll: true,
                 preserveState: true,
             }),
         );
 
-        const postOptions = mockPost.mock.calls[0][1] as {
-            onSuccess?: () => void;
+        const postOptions = mockPost.mock.calls[0][2] as {
+            onSuccess?: (page: unknown) => void;
         };
         act(() => {
-            postOptions.onSuccess?.();
+            postOptions.onSuccess?.({
+                props: { flash: { report_export_id: 'file-1' } },
+            });
         });
-        await waitFor(() => {
-            expect(screen.queryByRole('dialog')).toBeNull();
+        const ready = screen.getByRole('dialog', {
+            name: 'Your file is being prepared',
         });
         expect(
-            screen.getByText(/export queued/i).closest('[role="status"]'),
-        ).not.toBeNull();
+            within(ready).getByRole('link', { name: 'Open Generated files' }),
+        ).toHaveAttribute('href', '/?view=reports&report=exports');
+        expect(
+            screen.queryByRole('region', { name: 'Recent fuel exports' }),
+        ).toBeNull();
     });
 
     it('renders neutral filter chips without gold brand background classes', () => {
@@ -1414,7 +1456,7 @@ describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web
             ...createSampleRequests()[3],
             id: 204,
             reference: 'FUEL-REQ-204',
-            status: { value: 'verified', label: 'Verified' },
+            status: { value: 'verified', label: 'Released' },
             fuel_source: {
                 value: 'petron_partner',
                 label: 'Petron partner (PO)',
@@ -1784,14 +1826,17 @@ describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web
         );
 
         // Open export modal and confirm fuel_source flows into prefilled filters and form state.
-        fireEvent.click(
-            within(filters).getByRole('button', { name: 'Export' }),
-        );
+        openFuelExport();
         const exportDialog = screen.getByRole('dialog', {
             name: 'Export fuel records',
         });
         expect(exportDialog).toHaveTextContent('Petron PO');
-        expect(lastUseFormInitial?.fuel_source).toBe('petron_partner');
+        fireEvent.click(
+            within(exportDialog).getByRole('button', { name: 'Prepare file' }),
+        );
+        expect(mockPost.mock.calls.at(-1)?.[1]).toMatchObject({
+            fuel_source: 'petron_partner',
+        });
     });
 
     it('gates Record refuel (office proxy) action by record_proxy_fuel and self-actor guard, submits multipart payload, and shows proxy callout on logged record', () => {
@@ -2051,7 +2096,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             id: 401,
             reference: 'FUEL-REQ-401',
             requester: { id: 1, name: 'Manager Alice' },
-            status: { value: 'verified', label: 'Verified' },
+            status: { value: 'verified', label: 'Released' },
             fuel_source: {
                 value: 'petron_partner',
                 label: 'Petron partner (PO)',
@@ -2159,7 +2204,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(onSelectRequest).toHaveBeenCalledWith(404, 'FPO-2026-0404');
     });
 
-    it('uses global anomalies count and (this page) in ribbon, and wires Weekly summary fuel_source, error banner, PO hygiene, and view_fuel_summary gate', async () => {
+    it('leads to the flagged refuels, and wires the weekly fuel source, purchase orders and error', async () => {
         const { unmount } = render(
             <FuelSurface
                 requests={createSampleRequests()}
@@ -2173,64 +2218,29 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
                     anomalies: 4,
                     receipt_review: 0,
                 }}
-                pagination={{
-                    current_page: 1,
-                    last_page: 2,
-                    per_page: 25,
-                    total: 30,
-                }}
             />,
         );
 
         expect(
-            screen.getByText(
-                (_, node) =>
-                    node?.tagName === 'P' &&
-                    /395 L\s+logged \(this page\) ·\s+4 variance flags/i.test(
-                        node.textContent ?? '',
-                    ),
-            ),
-        ).toBeInTheDocument();
-        expect(
             screen.queryByRole('tab', { name: 'Weekly summary' }),
         ).toBeNull();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Review flagged refuels (4)' }),
+        );
+        expect(lastVisitUrl().searchParams.get('fuel_tab')).toBe('logs');
+        expect(lastVisitUrl().searchParams.get('fuel_status')).toBe(
+            'anomalies',
+        );
         unmount();
 
-        // Now enable view_fuel_summary and test fuel_source query param + PO hygiene + error banner
         const fetchMock = vi
             .fn()
-            .mockResolvedValueOnce({
-                ok: true,
-                json: async () => ({
-                    data: {
-                        week_starting: '2026-11-16',
-                        week_ending: '2026-11-22',
-                        summary: {
-                            total_litres_requested: 500,
-                            total_litres_consumed: 545,
-                            unpriced_litres: 120,
-                            net_variance_litres: 45,
-                            net_variance_percentage: 9,
-                            total_spend: 35425,
-                            average_price_per_litre: 65,
-                            logs_count: 2,
-                            anomalies_count: 1,
-                            petron_compliance_percentage: 82.5,
-                        },
-                        po_hygiene: {
-                            active_po_count: 3,
-                            expired_po_count: 1,
-                            superseded_po_count: 2,
-                            cancelled_po_count: 1,
-                        },
-                        by_asset: [],
-                    },
-                }),
-            })
-            .mockResolvedValueOnce({
-                ok: false,
-                json: async () => ({}),
-            });
+            .mockResolvedValueOnce(
+                jsonResponse(
+                    weeklyFuelSummary({ summary: { unpriced_litres: 120 } }),
+                ),
+            )
+            .mockResolvedValueOnce(jsonResponse(null, 500));
         vi.stubGlobal('fetch', fetchMock);
 
         try {
@@ -2256,64 +2266,40 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             );
             expect(
                 within(summary).getByTestId('weekly-petron-compliance'),
-            ).toHaveTextContent('Petron compliance: 82.5%');
+            ).toHaveTextContent('82.5%');
             expect(
                 within(summary).getByTestId('weekly-unpriced-litres'),
-            ).toHaveTextContent('120 L unpriced (awaiting SOA)');
+            ).toHaveTextContent('120 L has no price yet');
             expect(
                 within(summary).getByTestId('weekly-po-hygiene'),
-            ).toHaveTextContent(
-                'Active POs: 3Expired POs: 1Superseded: 2Cancelled: 1',
-            );
+            ).toHaveTextContent('3 open, 1 expired, 2 replaced, 1 cancelled');
 
-            // Change fuel_source -> triggers refetch and renders error alert on failure
             fireEvent.change(
                 screen.getByRole('combobox', { name: 'Fuel source' }),
                 { target: { value: 'on_site_bowser' } },
             );
 
-            await waitFor(() => {
-                expect(
-                    screen.getByText('Could not load weekly fuel summary.'),
-                ).toBeInTheDocument();
-            });
-            expect(
-                screen
-                    .getByText('Could not load weekly fuel summary.')
-                    .closest('[role="alert"]'),
-            ).not.toBeNull();
+            expect(await screen.findByRole('alert')).toHaveTextContent(
+                'Could not load the fuel summary',
+            );
+            expect(screen.queryByTestId('weekly-fuel-summary')).toBeNull();
         } finally {
             vi.unstubAllGlobals();
         }
     });
 
     it('never shows one fuel source under another source filter', async () => {
-        const summary = {
-            week_starting: '2026-11-16',
-            week_ending: '2026-11-22',
-            summary: {
-                total_litres_requested: 500,
-                total_litres_consumed: 545,
-                unpriced_litres: 120,
-                net_variance_litres: 45,
-                net_variance_percentage: 9,
-                total_spend: 35425,
-                average_price_per_litre: 65,
-                logs_count: 2,
-                anomalies_count: 1,
-                petron_compliance_percentage: 82.5,
-            },
-            po_hygiene: null,
-            by_asset: [],
-        };
         vi.stubGlobal(
             'fetch',
             vi
                 .fn()
-                .mockResolvedValueOnce({
-                    ok: true,
-                    json: async () => ({ data: summary }),
-                })
+                .mockResolvedValueOnce(
+                    jsonResponse(
+                        weeklyFuelSummary({
+                            summary: { unpriced_litres: 120 },
+                        }),
+                    ),
+                )
                 .mockReturnValue(new Promise(() => undefined)),
         );
 
@@ -2331,13 +2317,13 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
                     })}
                 />,
             );
-            await screen.findByText(/120 L unpriced/);
+            await screen.findByText(/120 L has no price yet/);
 
             fireEvent.change(
                 screen.getByRole('combobox', { name: 'Fuel source' }),
                 { target: { value: 'on_site_bowser' } },
             );
-            expect(screen.queryByText(/120 L unpriced/)).toBeNull();
+            expect(screen.queryByText(/120 L has no price yet/)).toBeNull();
         } finally {
             vi.unstubAllGlobals();
         }
@@ -2451,89 +2437,118 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(parsed.searchParams.get('fuel_search')).toBe('FPO-2026-0902');
     });
 
-    it('computes burnRateVariancePercent via consumption for km/L and renders consistent variance signs in WeeklyFuelSummaryPanel', () => {
-        expect(burnRateVariancePercent(5.0, 10.0, 'km/L')).toBe(100);
-        expect(burnRateVariancePercent(12.5, 10.0, 'km/L')).toBe(-20);
-        expect(burnRateVariancePercent(10.0, 10.0, ' km/l ')).toBe(0);
-        expect(burnRateVariancePercent(0, 10.0, 'km/L')).toBeNull();
-        expect(burnRateVariancePercent(-2, 10.0, 'km/L')).toBeNull();
-        expect(burnRateVariancePercent(15.0, 10.0, 'L/hr')).toBe(50);
-        expect(burnRateVariancePercent(8.0, 10.0, 'L/hr')).toBe(-20);
-        expect(burnRateVariancePercent(0.3, 0.2, 'L/km')).toBe(50);
-        expect(burnRateVariancePercent(15.0, 10.0)).toBe(50);
-
-        render(
-            <WeeklyFuelSummaryPanel
-                loading={false}
-                error={null}
-                summary={{
-                    week_starting: '2026-12-01',
-                    week_ending: '2026-12-07',
-                    summary: {
-                        total_litres_requested: 900,
-                        total_litres_consumed: 950,
-                        net_variance_litres: 50,
-                        net_variance_percentage: 5.6,
-                        total_spend: 61750,
-                        average_price_per_litre: 65,
-                        logs_count: 3,
-                        anomalies_count: 2,
-                    },
-                    by_asset: [
-                        {
-                            asset_id: 11,
-                            asset_code: 'TRK-HIGH',
-                            asset_name: 'High-Burn Truck',
-                            total_litres: 400,
-                            total_cost: 26000,
-                            average_burn_rate: 5.0,
-                            burn_rate_unit: 'km/L',
-                            baseline_burn_rate: 10.0,
-                            anomaly_count: 1,
-                        },
-                        {
-                            asset_id: 12,
-                            asset_code: 'TRK-ECON',
-                            asset_name: 'Efficient Truck',
-                            total_litres: 200,
-                            total_cost: 13000,
-                            average_burn_rate: 12.5,
-                            burn_rate_unit: 'km/L',
-                            baseline_burn_rate: 10.0,
-                            anomaly_count: 0,
-                        },
-                        {
-                            asset_id: 13,
-                            asset_code: 'CRN-501',
-                            asset_name: 'Tadano 50T Mobile Crane',
-                            total_litres: 350,
-                            total_cost: 22750,
-                            average_burn_rate: 15.0,
-                            burn_rate_unit: 'L/hr',
-                            baseline_burn_rate: 10.0,
-                            anomaly_count: 1,
-                        },
-                    ],
-                }}
-            />,
+    it('shows how far each unit is over or under as the server compared it', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue(
+                jsonResponse(
+                    weeklyFuelSummary({
+                        by_asset: [
+                            // For km/L a lower rate is worse; the server knows.
+                            weeklyFuelUnit({
+                                asset_id: 11,
+                                asset_code: 'TRK-HIGH',
+                                average_burn_rate: 5,
+                                baseline_burn_rate: 10,
+                                over_percent: 100,
+                            }),
+                            weeklyFuelUnit({
+                                asset_id: 12,
+                                asset_code: 'TRK-ECON',
+                                average_burn_rate: 12.5,
+                                baseline_burn_rate: 10,
+                                over_percent: -20,
+                                anomaly_count: 0,
+                            }),
+                            weeklyFuelUnit({
+                                asset_id: 13,
+                                asset_code: 'CRN-501',
+                                average_burn_rate: 15,
+                                baseline_burn_rate: 10,
+                                burn_rate_unit: 'L/hr',
+                                over_percent: 50,
+                            }),
+                        ],
+                    }),
+                ),
+            ),
         );
 
-        const summary = screen.getByTestId('weekly-fuel-summary');
-        const rows = within(summary).getAllByRole('row').slice(1);
-        expect(rows).toHaveLength(3);
-        expect(rows[0]).toHaveTextContent('TRK-HIGH');
-        expect(rows[0]).toHaveTextContent('+100% · 1 flagged');
-        expect(rows[1]).toHaveTextContent('TRK-ECON');
-        expect(rows[1]).toHaveTextContent('-20%');
-        expect(rows[2]).toHaveTextContent('CRN-501');
-        expect(rows[2]).toHaveTextContent('+50% · 1 flagged');
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption',
+            );
+            render(
+                <FuelSurface
+                    requests={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
+
+            const rows = within(
+                await screen.findByRole('table', {
+                    name: 'Litres, cost and fuel rate by unit',
+                }),
+            )
+                .getAllByRole('row')
+                .slice(1);
+            expect(rows).toHaveLength(3);
+            expect(rows[0]).toHaveTextContent('TRK-HIGH');
+            expect(rows[0]).toHaveTextContent('100% over · 1 flagged');
+            expect(rows[1]).toHaveTextContent('TRK-ECON');
+            expect(rows[1]).toHaveTextContent('20% under');
+            expect(rows[2]).toHaveTextContent('15 L/hr');
+            expect(rows[2]).toHaveTextContent('50% over · 1 flagged');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('exports the week that is on screen', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue(jsonResponse(weeklyFuelSummary())),
+        );
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_week=2026-11-18',
+            );
+            render(
+                <FuelSurface
+                    requests={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
+            await screen.findByTestId('weekly-fuel-summary');
+            openFuelExport();
+
+            const dialog = screen.getByRole('dialog', {
+                name: 'Export fuel records',
+            });
+            expect(within(dialog).getByLabelText('Report')).toHaveValue(
+                'weekly_fuel_consumption',
+            );
+            expect(within(dialog).getByLabelText(/^From/)).toHaveValue(
+                '2026-11-16',
+            );
+            expect(within(dialog).getByLabelText(/^To/)).toHaveValue(
+                '2026-11-22',
+            );
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('keeps FuelExportModal truthful when status and search filters are active and only applies fuel_source', () => {
         window.history.replaceState(
             {},
             '',
-            '/?view=fuel&fuel_tab=consumption&fuel_status=anomalies&fuel_source=petron_partner&fuel_search=CRN-01',
+            '/?view=fuel&fuel_tab=logs&fuel_status=anomalies&fuel_source=petron_partner&fuel_search=CRN-01',
         );
 
         const { unmount } = render(
@@ -2546,27 +2561,30 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        openFuelExport();
 
         const dialog = screen.getByRole('dialog', {
             name: 'Export fuel records',
         });
         expect(dialog).toHaveTextContent('Petron PO');
-        expect(dialog).toHaveTextContent(
-            'Include weekly consumption & burn-rate variance (Petron PO)',
+        expect(within(dialog).getByLabelText('Report')).toHaveValue(
+            'fuel_logs',
         );
         expect(dialog).toHaveTextContent(
             'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
         );
         expect(dialog).not.toHaveTextContent('search: "CRN-01"');
-        expect(dialog).not.toHaveTextContent('(Anomalies');
-        expect(lastUseFormInitial?.fuel_source).toBe('petron_partner');
+        expect(dialog).not.toHaveTextContent('Flagged, to review');
 
         fireEvent.click(
-            within(dialog).getByRole('button', { name: 'Start export' }),
+            within(dialog).getByRole('button', { name: 'Prepare file' }),
         );
         expect(mockPost).toHaveBeenCalledWith(
             '/operations/reports/exports',
+            expect.objectContaining({
+                export_type: 'fuel_logs',
+                fuel_source: 'petron_partner',
+            }),
             expect.objectContaining({
                 preserveScroll: true,
                 preserveState: true,
@@ -2588,7 +2606,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        openFuelExport();
         const noSourceDialog = screen.getByRole('dialog', {
             name: 'Export fuel records',
         });
@@ -2598,7 +2616,14 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(noSourceDialog).toHaveTextContent(
             'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
         );
-        expect(lastUseFormInitial?.fuel_source).toBeNull();
+        fireEvent.click(
+            within(noSourceDialog).getByRole('button', {
+                name: 'Prepare file',
+            }),
+        );
+        expect(mockPost.mock.calls.at(-1)?.[1]).not.toHaveProperty(
+            'fuel_source',
+        );
     });
 
     it('appends inline=1 to API attachment PDF URLs while preserving query and hash and leaving image URLs untouched', () => {
@@ -2679,7 +2704,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
             ...createSampleRequests()[3],
             id: 210,
             reference: 'FUEL-REQ-210',
-            status: { value: 'verified', label: 'Verified' },
+            status: { value: 'verified', label: 'Released' },
             fuel_source: {
                 value: 'petron_partner',
                 label: 'Petron partner (PO)',
@@ -2756,7 +2781,7 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         );
     });
 
-    it('renders Recent fuel exports filtered to fuel datasets with retry, download, auto-polling, and admin copy', () => {
+    it('keeps Recent fuel exports on Fuel for users without Reports, filtered to fuel datasets with retry, download, auto-polling, and admin copy', () => {
         vi.useFakeTimers();
 
         try {
@@ -2896,23 +2921,28 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
                 only: ['reportExports'],
             });
 
-            fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+            openFuelExport();
             const dialog = screen.getByRole('dialog', {
                 name: 'Export fuel records',
             });
+            expect(within(dialog).queryByRole('link')).toBeNull();
             fireEvent.click(
-                within(dialog).getByRole('button', { name: 'Start export' }),
+                within(dialog).getByRole('button', { name: 'Prepare file' }),
             );
-            const postOpts = mockPost.mock.calls.at(-1)?.[1] as {
-                onSuccess?: () => void;
+            const postOpts = mockPost.mock.calls.at(-1)?.[2] as {
+                onSuccess?: (page: unknown) => void;
             };
             act(() => {
-                postOpts.onSuccess?.();
+                postOpts.onSuccess?.({
+                    props: { flash: { report_export_id: 'file-1' } },
+                });
             });
             expect(
-                screen.getByText(/Recent fuel exports below/i),
-            ).toBeInTheDocument();
-            expect(screen.queryByText(/Reports → Exports/i)).toBeNull();
+                screen.getByRole('dialog', {
+                    name: 'Your file is being prepared',
+                }),
+            ).toHaveTextContent('Recent fuel exports');
+            expect(screen.queryByRole('link', { name: /Reports/ })).toBeNull();
         } finally {
             vi.useRealTimers();
         }
@@ -3020,5 +3050,176 @@ describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
         expect(screen.getByTestId('anomaly-reviewed-meta')).toHaveTextContent(
             /Manager Carlos/i,
         );
+    });
+});
+
+describe('the footer beside a filtered list', () => {
+    const released = (id: number) =>
+        createSampleRequests().map((request) =>
+            request.id === id
+                ? ({
+                      ...request,
+                      status: { value: 'verified', label: 'Released' },
+                  } as FuelRequestViewModel)
+                : request,
+        );
+    const surface = (
+        requests: FuelRequestViewModel[],
+        total: number,
+        keptOpenId?: number,
+    ) => (
+        <FuelSurface
+            requests={requests.filter((request) =>
+                [101, 102].includes(request.id),
+            )}
+            capabilities={createCapabilities()}
+            pagination={{
+                current_page: 1,
+                last_page: 1,
+                per_page: 25,
+                total,
+                kept_open_id: keptOpenId,
+            }}
+        />
+    );
+
+    beforeEach(() => forgetDecided());
+    afterEach(() => vi.restoreAllMocks());
+
+    const approveThenReturn = () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_request=101',
+        );
+        mockPost.mockImplementation((_url, _data, options) => {
+            options?.onSuccess?.();
+            options?.onFinish?.();
+        });
+        const view = render(surface(createSampleRequests(), 2));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Approve & release' }),
+        );
+        fireEvent.click(
+            within(
+                screen.getByRole('dialog', { name: 'Approve & release fuel' }),
+            ).getByRole('button', { name: 'Approve & release' }),
+        );
+        view.unmount();
+    };
+
+    it('no longer says "just" a minute later', () => {
+        approveThenReturn();
+        const later = Date.now() + 61_000;
+        vi.spyOn(Date, 'now').mockReturnValue(later);
+
+        render(surface(released(101), 1, 101));
+
+        expect(screen.getByText('1 waiting, 1 also open')).toBeInTheDocument();
+    });
+
+    it('does not say "just" to someone else in the same tab', () => {
+        approveThenReturn();
+        mockAuthUser = { id: 2, name: 'Manager Bob' };
+
+        render(surface(released(101), 1, 101));
+
+        expect(screen.getByText('1 waiting, 1 also open')).toBeInTheDocument();
+    });
+
+    it('counts the released request apart from those still waiting', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_request=101',
+        );
+        mockPost.mockImplementation((_url, _data, options) => {
+            options?.onSuccess?.();
+            options?.onFinish?.();
+        });
+        const view = render(surface(createSampleRequests(), 2));
+        expect(screen.getByText('2 requests')).toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Approve & release' }),
+        );
+        fireEvent.click(
+            within(
+                screen.getByRole('dialog', { name: 'Approve & release fuel' }),
+            ).getByRole('button', { name: 'Approve & release' }),
+        );
+        view.rerender(surface(released(101), 1, 101));
+
+        expect(
+            screen.getByText('1 waiting, 1 just released'),
+        ).toBeInTheDocument();
+    });
+
+    it('still says so after the section reloads with a new surface', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_request=101',
+        );
+        mockPost.mockImplementation((_url, _data, options) => {
+            options?.onSuccess?.();
+            options?.onFinish?.();
+        });
+        const view = render(surface(createSampleRequests(), 2));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Approve & release' }),
+        );
+        fireEvent.click(
+            within(
+                screen.getByRole('dialog', { name: 'Approve & release fuel' }),
+            ).getByRole('button', { name: 'Approve & release' }),
+        );
+        view.unmount();
+
+        render(surface(released(101), 1, 101));
+
+        expect(
+            screen.getByText('1 waiting, 1 just released'),
+        ).toBeInTheDocument();
+    });
+
+    it('says a request opened from a link is only kept open', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_request=101',
+        );
+        render(surface(released(101), 1, 101));
+
+        expect(screen.getByText('1 waiting, 1 also open')).toBeInTheDocument();
+    });
+});
+
+describe('an export form left for an SOS', () => {
+    it('is pointed out on the Fuel page', () => {
+        discardDrafts('');
+        const surface = (
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />
+        );
+        const first = render(surface);
+        act(() => {
+            window.dispatchEvent(new CustomEvent('core2:fuel-export'));
+        });
+        fireEvent.change(screen.getByLabelText(/^From/), {
+            target: { value: '2026-12-23' },
+        });
+        first.unmount();
+
+        render(surface);
+
+        expect(
+            screen.getByText(
+                'Your unfinished export is kept. Open it again to go on.',
+            ),
+        ).toBeInTheDocument();
+        discardDrafts('');
     });
 });

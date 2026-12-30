@@ -120,8 +120,8 @@ export function RecentFuelExportsPanel({
 
             {fuelExports.length === 0 ? (
                 <p className="px-4 py-3 text-xs text-ink-soft">
-                    Fuel logs and weekly consumption exports you queue appear
-                    here when ready to download.
+                    Your fuel log and weekly summary exports appear here when
+                    they are ready to download.
                 </p>
             ) : (
                 <ul className="divide-y divide-line">
@@ -152,6 +152,11 @@ export function RecentFuelExportsPanel({
                                             {item.status.label}
                                         </span>
                                     </p>
+                                    {item.period_label && (
+                                        <p className="text-xs text-ink">
+                                            {`Period: ${item.period_label}`}
+                                        </p>
+                                    )}
                                     <p className="text-xs text-ink-soft">
                                         {item.error_message ??
                                             (item.created_at

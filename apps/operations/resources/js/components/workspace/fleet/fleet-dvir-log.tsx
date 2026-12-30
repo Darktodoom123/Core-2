@@ -13,6 +13,7 @@ import { useFleetDvirLog } from '@/components/workspace/fleet/use-fleet-dvir-log
 import type {
     FleetDvirCategory,
     FleetDvirQuery,
+    FleetHistoryPeriod,
     FleetDvirRange,
     FleetDvirRecord,
     FleetDvirScope,
@@ -25,6 +26,8 @@ export interface FleetDvirLogProps {
     initialScope?: FleetDvirScope;
     /** Jump to the asset's detail pane in the fleet list. */
     onOpenAsset?: (assetId: number) => void;
+    /** Given by Reports; the log then has no range of its own. */
+    period?: FleetHistoryPeriod;
     /** Figures that follow the list's filters, shown above the records. */
     summary?: (query: FleetDvirQuery, refreshKey: string) => React.ReactNode;
 }
@@ -68,6 +71,7 @@ const chipClass = (selected: boolean) =>
 export function FleetDvirLog({
     initialScope = 'all',
     onOpenAsset,
+    period,
     summary,
 }: FleetDvirLogProps) {
     const formId = useId();
@@ -79,12 +83,13 @@ export function FleetDvirLog({
         search: '',
     });
     const [selected, setSelected] = useState<FleetDvirRecord | null>(null);
-    const log = useFleetDvirLog(query);
+    const log = useFleetDvirLog(query, period);
     const [refreshes, setRefreshes] = useState(0);
     const isFiltered =
         query.filter !== 'all' ||
         query.category !== 'all' ||
         query.range !== 'all' ||
+        Boolean(period) ||
         query.search.trim() !== '';
 
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -181,7 +186,12 @@ export function FleetDvirLog({
                 <form
                     onSubmit={handleSubmit}
                     aria-label="Filter DVIR history"
-                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end"
+                    className={cn(
+                        'grid gap-3 sm:grid-cols-2 lg:items-end',
+                        period === undefined
+                            ? 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]'
+                            : 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]',
+                    )}
                 >
                     <div className="flex flex-col gap-1">
                         <label
@@ -224,26 +234,28 @@ export function FleetDvirLog({
                             ))}
                         </select>
                     </div>
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor={`${formId}-range`}
-                            className="text-xs font-medium text-ink-soft"
-                        >
-                            Period
-                        </label>
-                        <select
-                            id={`${formId}-range`}
-                            name="range"
-                            defaultValue={query.range}
-                            className={fieldClass}
-                        >
-                            {RANGE_OPTIONS.map(([value, label]) => (
-                                <option key={value} value={value}>
-                                    {label}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    {period === undefined && (
+                        <div className="flex flex-col gap-1">
+                            <label
+                                htmlFor={`${formId}-range`}
+                                className="text-xs font-medium text-ink-soft"
+                            >
+                                Period
+                            </label>
+                            <select
+                                id={`${formId}-range`}
+                                name="range"
+                                defaultValue={query.range}
+                                className={fieldClass}
+                            >
+                                {RANGE_OPTIONS.map(([value, label]) => (
+                                    <option key={value} value={value}>
+                                        {label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <Button type="submit" variant="secondary" size="sm">
                         Apply filters
                     </Button>

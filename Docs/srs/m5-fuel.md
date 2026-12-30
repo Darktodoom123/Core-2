@@ -1,6 +1,6 @@
 # Module 5 — Fuel Management
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-30.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Fuel/`.
 
@@ -30,6 +30,10 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `approved`, `rejected`, `verified`, `logged`, `withdrawn`, and `cancelled`.
   Any other transition, or a transition from the wrong stage, is rejected.
   `FuelRequestStatus`, `TransitionFuelRequest`, `CancelFuelRequest`, `ReissueFuelPo`
+  The web uses one word for each state, in pills, filters, buttons, messages,
+  help and files: **Submitted**, **Forwarded**, **Approved**, **Released**
+  (`verified`), **Logged**, **Rejected**, **Withdrawn** and **Cancelled**.
+  `/api/v1` keeps the values above, and the field app keeps its own wording.
 - **BR-FUL-011** · Implemented — Each transition needs its permission:
   forward `fuel.forward`, approve/reject `fuel.approve`, verify
   `fuel.verify`, log `fuel.record` (own request or `fuel.view_all`), office
@@ -42,7 +46,8 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `approved`, and `verified` (plus fuel source and PO issuance) in one
   transaction and sending a single `verified` ("Ready to refuel") notification.
   Split-role reviewers holding `fuel.approve` without `fuel.verify` stop at
-  `approved`, leaving standalone `Verify` as a fallback.
+  `approved`, leaving a separate **Release fuel** step (the `verified`
+  transition) as a fallback.
 - **BR-FUL-013** · Implemented — Rejection, cancellation, PO expiry extension,
   PO reissuance, and approving `other_retail` each require a reason.
   `decision_reason` is preserved across subsequent `verified` and `logged`
@@ -133,6 +138,9 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `L/km` (odometer assets, converting `km/L` baselines via `1 / baseline`) and
   `L/hr` (hour-meter assets), stored at `decimal(10,4)`, and displayed as
   `km/L` for road vehicles and `L/hr` for cranes (`FuelLog::displayBurnRate()`).
+  An expected rate saved in `L/km` is also shown as `km/L`, so a measured and
+  an expected rate are never side by side in different units (Fleet, weekly
+  summary, asset weekly report, request detail and exports).
 - **BR-FUL-032** · Implemented — A log is flagged as an anomaly
   (`is_anomaly = true`, with `anomaly_reason`) when either:
   - dispensed litres exceed requested litres by **15% or more**, or
@@ -151,7 +159,20 @@ verified (0 logs) ──────office reissues──────▶ cancell
   cost, anomalies, `by_fuel_source` (with Petron compliance %), `by_station`,
   PO hygiene counts (`poHygieneCounts` evaluated as-of `min(week_end, now)`),
   and `proxy_logged_count`, and can be filtered by `fuel_source` and exported.
-  `GenerateWeeklyFuelConsumptionSummary`
+  The week runs Monday to Sunday in Manila time, on screen and in the export.
+  The summary also gives the previous week's totals and that week's logs, 25 a
+  page. A refuel counts in the week and day it reached the system
+  (`recorded_at`), which screens and files call **logged**; one saved offline
+  counts when the phone syncs, and a closed week does not change afterwards.
+  The pump time (`dispensed_at`) is shown beside it, as `pumped_at`, only when
+  the request was released, the time is no earlier than 5 minutes before that
+  release, is before `recorded_at` and falls on an earlier Manila day; it says
+  whether it is the phone's time or was entered by the office, and is never
+  used in a total, filter or sort. When no fill of a week has a price, the
+  spend reads `Not recorded`, never zero; spend is not compared while either
+  week has litres without a price. The fuel logs and asset weekly files give
+  `Logged At` in Manila time and a last column `Pumped At`.
+  `GenerateWeeklyFuelConsumptionSummary`, `FuelLog::pumpedAt()`
 - **FR-FUL-021** · Implemented — **Fuel anomaly review.** A verifier holding
   `fuel.verify` (subject to `BR-FUL-014` separation of duties) reviews an
   unreviewed anomaly via
@@ -160,16 +181,54 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `anomaly_review_note` (audited as `fuel.anomaly_reviewed`). Reviewing clears
   the active `"Anomalies"` queue and count while keeping the immutable
   `is_anomaly` and `anomaly_reason` flags intact for audit and exports.
+- **FR-FUL-022** · Implemented — The weekly summary names the units with at
+  least one fill over the expected rate and the fills over the requested
+  quantity, both by the limits of BR-FUL-032, and the units that could not be
+  judged with the reason (no expected rate, or no meter reading). A missing
+  expected rate is reported, never assumed; it has no entry form here.
+  `WeeklyFuelInsights`
+
+- **BR-FUL-034** · Implemented — Over-use is also given as fuel. For a refuel
+  that can be judged, litres over expected are the litres dispensed times
+  `1 - expected/actual` for `L/hr`, and times `1 - actual/expected` for `km/L`,
+  in whole litres, negative when it used less. Pesos are those litres at the
+  refuel's own price (`total_cost / quantity_litres`) and are left out when it
+  has none. A unit's figures are the sum of its judged refuels of the period,
+  under ones included; its pesos are left out when one of them that differs
+  from expected has no price. A refuel or unit without an expected rate or a
+  meter reading is not evaluated, never 0. The weekly screen, its file (columns
+  `Litres Over Expected` and `Cost Over Expected (PHP)`), the request and the
+  flagged list show the same figures, worded "About 73 L more than expected
+  (65%)". A flagged refuel is headed by the reason that flagged it: the burn
+  rate in those words, the quantity as a percentage of the request, and any
+  other warning in its own words. `AssetBurnRate::overExpected`
 
 ## 5.5 Fuel screen
 
 - **FR-FUL-030** · Implemented — The Fuel page counts and filters requests by
-  status (including `cancelled`, `active_po`, `expired_po`, defaulting to
+  status (including `rejected`, `withdrawn`, `cancelled`, `active_po` and
+  `expired_po`; the status counts add up to All, the two PO counts being parts
+  of Released; defaulting to
   `fuel_status=logged` on the **Fuel logs** tab) and `fuel_source`, searches
   by reference/PO #/external PO/station/receipt #, shows decisions, PO
-  controls, embedded **Recent fuel exports**, and `?inline=1` receipt previews
-  beside the list, uses the shared list pager, and keeps the list query in the
-  URL.
+  controls and `?inline=1` receipt previews beside the list, uses the shared
+  list pager, and keeps the list query in the URL. **Fuel logs** also filters
+  the flagged logs that wait for review; its count is the one Today shows as
+  flagged refuels to review, taken from all requests, not only the newest.
+  The number on **Fuel** in the sidebar counts the requests that wait for an
+  office step, the ones Today lists: submitted, forwarded and, for a user who
+  may release, approved; its title says so. Past fuel exports are listed under
+  Reports → Generated files; users who may export but have no Reports page keep
+  **Recent fuel exports** on the Fuel page.
+- **FR-FUL-032** · Implemented — The **Weekly summary** (Fuel, and Reports →
+  Fuel summary) shows one week at a time, chosen with previous, next, this week
+  or a date, and kept in the URL as `fuel_week` (a date in the week; absent for
+  the current week). It shows spend, litres and flagged refuels against the week
+  before, then the units and refuels of FR-FUL-022, each refuel linking to its
+  request, fuel by unit, and the refuels logged in the week. An export started
+  here covers Monday to Sunday of the chosen week, also while the figures are
+  loading or could not be loaded. It needs the same permission as the summary
+  (`view_fuel_summary`).
 - **FR-FUL-031** · Implemented — The phone groups requests as **Ready to
   refuel** (with an offline high-daylight Petron PO / station authorization
   pass card), **In progress** and **Finished** (`logged`, `rejected`,

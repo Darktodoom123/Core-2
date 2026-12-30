@@ -206,7 +206,7 @@ export function fuelNextStep(
         case 'forwarded':
             return capabilities.approve_fuel ? 'Approve or reject' : null;
         case 'approved':
-            return capabilities.verify_fuel ? 'Verify allocation' : null;
+            return capabilities.verify_fuel ? 'Release fuel' : null;
         default:
             return null;
     }
@@ -419,8 +419,53 @@ export function fuelRequestItem(
     };
 }
 
+const REASONS_IN_ONE_LINE = 2;
+
+interface FlaggedRefuel {
+    log: { anomaly_reason?: string | null };
+    request: FuelRequestViewModel;
+}
+
+/** A reason belongs to one refuel: two units never share one figure. */
+function flaggedReasons(
+    refuels: FlaggedRefuel[],
+    assetCodes: string[],
+    count: number,
+): { subject: string; detail: string } {
+    const units =
+        assetCodes.length > 0
+            ? assetCodes.slice(0, 3).join(', ') +
+              (assetCodes.length > 3 ? ` +${assetCodes.length - 3}` : '')
+            : 'Fuel logs';
+
+    if (count === 1 || refuels.length === 0) {
+        return {
+            subject: units,
+            detail:
+                refuels[0]?.log.anomaly_reason ??
+                'Variance or burn rate outside the expected range needs review.',
+        };
+    }
+
+    if (
+        count > REASONS_IN_ONE_LINE ||
+        refuels.length !== count ||
+        refuels.some(({ log }) => !log.anomaly_reason)
+    ) {
+        return { subject: units, detail: '' };
+    }
+
+    const [subject, ...others] = refuels.map(
+        ({ log, request }) =>
+            `${request.asset?.code ?? request.reference}: ${log.anomaly_reason}`,
+    );
+
+    return { subject, detail: others.join(' · ') };
+}
+
 export function fuelAnomalyItem(
     fuelRequests: FuelRequestViewModel[],
+    flaggedRefuels?: number,
 ): ManagerQueueItem | null {
     const anomalies = fuelRequests.flatMap((request) =>
         (request.logs ?? [])
@@ -428,13 +473,17 @@ export function fuelAnomalyItem(
             .map((log) => ({ log, request })),
     );
 
-    if (anomalies.length === 0) {
+    // Only the newest requests are loaded; the server counts every flagged one.
+    const count = flaggedRefuels ?? anomalies.length;
+
+    if (count === 0) {
         return null;
     }
 
-    const latest = [...anomalies].sort((left, right) =>
+    const newestFirst = [...anomalies].sort((left, right) =>
         compareNullableTimestamps(right.log.recorded_at, left.log.recorded_at),
-    )[0];
+    );
+    const latest = newestFirst[0];
     const assetCodes = [
         ...new Set(
             anomalies
@@ -448,18 +497,11 @@ export function fuelAnomalyItem(
         key: 'fuel-anomalies',
         category: 'fuel',
         group: 'decision',
-        count: anomalies.length,
-        title: `${plural(anomalies.length, 'fuel consumption anomaly', 'fuel consumption anomalies')} flagged`,
-        detail:
-            latest.log.anomaly_reason ??
-            'Variance or burn rate outside the expected range needs review.',
-        subject:
-            assetCodes.length > 0
-                ? assetCodes.slice(0, 3).join(', ') +
-                  (assetCodes.length > 3 ? ` +${assetCodes.length - 3}` : '')
-                : 'Fuel logs',
+        count,
+        title: `${plural(count, 'flagged refuel', 'flagged refuels')} to review`,
+        ...flaggedReasons(newestFirst, assetCodes, count),
         subjectDetail: 'Review fuel logs',
-        since: latest.log.recorded_at,
+        since: latest?.log.recorded_at ?? null,
         sinceLabel: 'latest flagged',
     };
 }

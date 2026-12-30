@@ -45,6 +45,22 @@ final class BurnRateComparison
         return $isDistance && $rate > 0.0 ? 1.0 / $rate : null;
     }
 
+    /**
+     * A rate as people read it: road vehicles in km/L, everything else as stored (BR-FUL-031).
+     *
+     * @return array{0: float|null, 1: string|null} the rate and its unit
+     */
+    public static function shown(?float $rate, ?string $unit): array
+    {
+        if (self::unit($unit) !== FuelBurnRateUnit::LitresPerKm) {
+            return [$rate, $unit];
+        }
+
+        $converted = self::convert($rate, $unit, FuelBurnRateUnit::KmPerLitre->value);
+
+        return [$converted === null ? null : round($converted, 2), FuelBurnRateUnit::KmPerLitre->value];
+    }
+
     /** The "litres per something" unit of the same kind of meter. */
     public static function consumptionUnit(?string $unit): ?string
     {

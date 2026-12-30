@@ -187,7 +187,7 @@ describe('FuelLogRecord & FuelConsumptionTable display burn rate units', () => {
         ).toBeInTheDocument();
     });
 
-    it('shows display burn rate and Qty vs requested column in FuelConsumptionTable', () => {
+    it('shows display burn rate and flag-or-difference column in FuelConsumptionTable', () => {
         const request: FuelRequestViewModel = {
             id: 10,
             reference: 'FUEL-TRK-10',
@@ -232,7 +232,7 @@ describe('FuelLogRecord & FuelConsumptionTable display burn rate units', () => {
             screen.getByRole('columnheader', { name: 'Burn rate' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('columnheader', { name: 'Qty vs requested' }),
+            screen.getByRole('columnheader', { name: 'Flag or difference' }),
         ).toBeInTheDocument();
         expect(screen.getByText('3.00 km/L')).toBeInTheDocument();
         expect(

@@ -258,7 +258,7 @@ export function useFuelRequestDetail({
         if (trimmed === '') {
             setRejectInteracted(true);
             setRejectError(
-                'Add a reason so the requester knows why it was declined.',
+                'Add a reason so the requester knows why it was rejected.',
             );
             reasonRef.current?.focus();
 
@@ -289,7 +289,7 @@ export function useFuelRequestDetail({
             label: capabilities.verify_fuel
                 ? isPending('approved')
                     ? 'Releasing…'
-                    : 'Approve & release…'
+                    : 'Approve & release'
                 : isPending('approved')
                   ? 'Approving…'
                   : 'Approve request…',
@@ -327,15 +327,13 @@ export function useFuelRequestDetail({
                     data-testid="self-review-guard"
                     className="rounded-md bg-surface px-3 py-2 text-xs text-ink-soft"
                 >
-                    You requested this fuel, so another manager has to verify
+                    You requested this fuel, so another manager has to release
                     it.
                 </p>
             );
         } else if (capabilities.verify_fuel) {
             primaryAction = {
-                label: isPending('verified')
-                    ? 'Verifying…'
-                    : 'Verify allocation',
+                label: isPending('verified') ? 'Releasing…' : 'Release fuel',
                 busy,
                 onClick: () => onTransition(request.id, 'verified'),
             };
@@ -411,7 +409,7 @@ export function useFuelRequestDetail({
         actionNote =
             isPetronPo && isPoExpired
                 ? 'This PO has expired. Extend its expiry or reissue before the operator refuels.'
-                : 'Ready to refuel. The operator logs the fuel received in the field app.';
+                : 'Released. The operator refuels and logs it in the field app.';
     } else if (status === 'logged' && isPetronPo) {
         secondaryActions = [
             {

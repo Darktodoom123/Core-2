@@ -25,6 +25,8 @@ export interface OperationsOverviewDashboardProps {
     serviceRequests?: ServiceRequestViewModel[];
     assets: AssetViewModel[];
     fuelRequests: FuelRequestViewModel[];
+    /** Every unreviewed flagged refuel, not only those among `fuelRequests`. */
+    flaggedRefuels?: number;
     locations: LocationUpdateViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     approvals: ApprovalViewModel[];
@@ -91,6 +93,7 @@ export function OperationsOverviewDashboard(
             assets={props.assets}
             assetsTotal={props.assetsTotal}
             fuelRequests={props.fuelRequests}
+            flaggedRefuels={props.flaggedRefuels}
             locations={props.locations}
             activeSosIncidents={props.activeSosIncidents}
             approvals={props.approvals}

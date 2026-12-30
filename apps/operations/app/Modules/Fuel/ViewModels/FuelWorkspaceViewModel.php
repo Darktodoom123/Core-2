@@ -7,7 +7,9 @@ use App\Modules\Fuel\Enums\FuelUrgency;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Modules\Fuel\Services\FuelStationCatalog;
+use App\Modules\Fuel\Support\BurnRateComparison;
 use App\Platform\Attachments\Models\Attachment;
+use App\Platform\Reporting\Fuel\AssetBurnRate;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
@@ -28,6 +30,11 @@ final class FuelWorkspaceViewModel
     public static function single(FuelRequest $request): array
     {
         $catalog = app(FuelStationCatalog::class);
+        // BR-FUL-031: the expected rate reads in the same unit as the refuels beside it.
+        [$expectedRate, $rateUnit] = BurnRateComparison::shown(
+            is_numeric($request->asset?->baseline_burn_rate) ? (float) $request->asset->baseline_burn_rate : null,
+            $request->asset?->burn_rate_unit,
+        );
 
         return [
             'id' => (int) $request->getKey(),
@@ -62,8 +69,8 @@ final class FuelWorkspaceViewModel
                 'model' => $request->asset->model,
                 'meter_type' => $request->asset->meter_type,
                 'meter_value' => $request->asset->meter_value !== null ? (string) $request->asset->meter_value : null,
-                'baseline_burn_rate' => $request->asset->baseline_burn_rate !== null ? (string) $request->asset->baseline_burn_rate : null,
-                'burn_rate_unit' => $request->asset->burn_rate_unit,
+                'baseline_burn_rate' => $expectedRate !== null ? (string) $expectedRate : null,
+                'burn_rate_unit' => $rateUnit,
             ],
             'quantity_litres' => (string) $request->quantity_litres,
             'fuel_type' => $request->fuel_type,
@@ -113,59 +120,72 @@ final class FuelWorkspaceViewModel
             'logs' => $request->relationLoaded('logs')
                 ? $request->logs->map(static function (FuelLog $log) use ($request): array {
                     $log->setRelation('request', $request);
-                    $receiptState = $log->receiptState();
 
-                    return [
-                        'id' => (int) $log->getKey(),
-                        'quantity_litres' => (string) $log->quantity_litres,
-                        'odometer_km' => $log->odometer_km,
-                        'hour_meter' => $log->hour_meter !== null ? (string) $log->hour_meter : null,
-                        'price_per_litre' => $log->price_per_litre !== null ? (string) $log->price_per_litre : null,
-                        'total_cost' => $log->total_cost !== null ? (string) $log->total_cost : null,
-                        'fuel_station' => $log->fuel_station,
-                        'remarks' => $log->remarks,
-                        'variance_litres' => $log->variance_litres !== null ? (string) $log->variance_litres : null,
-                        'variance_percentage' => $log->variance_percentage !== null ? (string) $log->variance_percentage : null,
-                        'effective_burn_rate' => $log->effective_burn_rate !== null ? (string) $log->effective_burn_rate : null,
-                        'burn_rate_unit' => $log->burn_rate_unit,
-                        'display_burn_rate' => $log->displayBurnRate(),
-                        'display_burn_rate_unit' => $log->displayBurnRateUnit(),
-                        'is_anomaly' => (bool) $log->is_anomaly,
-                        'anomaly_reason' => $log->anomaly_reason,
-                        'requires_anomaly_review' => $log->requiresAnomalyReview(),
-                        'anomaly_reviewed_at' => $log->anomaly_reviewed_at?->toIso8601String(),
-                        'anomaly_review_note' => $log->anomaly_review_note,
-                        'anomaly_reviewed_by' => $log->relationLoaded('anomalyReviewer') && $log->anomalyReviewer !== null ? [
-                            'id' => (int) $log->anomalyReviewer->getKey(),
-                            'name' => $log->anomalyReviewer->name,
-                        ] : null,
-                        'receipt_path' => $log->receipt_path,
-                        'receipt_url' => self::resolveReceiptUrl($log),
-                        'receipt_mime_type' => self::resolveReceiptMimeType($log),
-                        'receipt_number' => $log->receipt_number,
-                        'receipt_state' => [
-                            'value' => $receiptState->value,
-                            'label' => $receiptState->label(),
-                        ],
-                        'no_receipt_reason' => $log->no_receipt_reason === null ? null : [
-                            'value' => $log->no_receipt_reason,
-                            'label' => FuelNoReceiptReason::tryFrom($log->no_receipt_reason)?->label() ?? $log->no_receipt_reason,
-                        ],
-                        'no_receipt_note' => $log->no_receipt_note,
-                        'requires_receipt_review' => $log->requiresReceiptReview(),
-                        'receipt_reviewed_at' => $log->receipt_reviewed_at?->toIso8601String(),
-                        'receipt_review_note' => $log->receipt_review_note,
-                        'recorded_by' => $log->relationLoaded('recorder') ? [
-                            'id' => (int) $log->recorder->getKey(),
-                            'name' => $log->recorder->name,
-                        ] : null,
-                        'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
-                        'proxy_reason' => $log->proxy_reason,
-                        'recorded_at' => $log->recorded_at?->toIso8601String(),
-                        'dispensed_at' => $log->dispensed_at?->toIso8601String(),
-                    ];
+                    return self::log($log);
                 })->values()->all()
                 : [],
+        ];
+    }
+
+    /**
+     * One fuel log row; the log needs its `request` relation (and reads that request's unit).
+     *
+     * @return array<string, mixed>
+     */
+    public static function log(FuelLog $log): array
+    {
+        $receiptState = $log->receiptState();
+
+        return [
+            'id' => (int) $log->getKey(),
+            'quantity_litres' => (string) $log->quantity_litres,
+            'odometer_km' => $log->odometer_km,
+            'hour_meter' => $log->hour_meter !== null ? (string) $log->hour_meter : null,
+            'price_per_litre' => $log->price_per_litre !== null ? (string) $log->price_per_litre : null,
+            'total_cost' => $log->total_cost !== null ? (string) $log->total_cost : null,
+            'fuel_station' => $log->fuel_station,
+            'remarks' => $log->remarks,
+            'variance_litres' => $log->variance_litres !== null ? (string) $log->variance_litres : null,
+            'variance_percentage' => $log->variance_percentage !== null ? (string) $log->variance_percentage : null,
+            'effective_burn_rate' => $log->effective_burn_rate !== null ? (string) $log->effective_burn_rate : null,
+            'burn_rate_unit' => $log->burn_rate_unit,
+            'display_burn_rate' => $log->displayBurnRate(),
+            'display_burn_rate_unit' => $log->displayBurnRateUnit(),
+            'over_expected' => AssetBurnRate::overExpected($log, $log->request->asset),
+            'is_anomaly' => (bool) $log->is_anomaly,
+            'anomaly_reason' => $log->anomaly_reason,
+            'requires_anomaly_review' => $log->requiresAnomalyReview(),
+            'anomaly_reviewed_at' => $log->anomaly_reviewed_at?->toIso8601String(),
+            'anomaly_review_note' => $log->anomaly_review_note,
+            'anomaly_reviewed_by' => $log->relationLoaded('anomalyReviewer') && $log->anomalyReviewer !== null ? [
+                'id' => (int) $log->anomalyReviewer->getKey(),
+                'name' => $log->anomalyReviewer->name,
+            ] : null,
+            'receipt_path' => $log->receipt_path,
+            'receipt_url' => self::resolveReceiptUrl($log),
+            'receipt_mime_type' => self::resolveReceiptMimeType($log),
+            'receipt_number' => $log->receipt_number,
+            'receipt_state' => [
+                'value' => $receiptState->value,
+                'label' => $receiptState->label(),
+            ],
+            'no_receipt_reason' => $log->no_receipt_reason === null ? null : [
+                'value' => $log->no_receipt_reason,
+                'label' => FuelNoReceiptReason::tryFrom($log->no_receipt_reason)?->label() ?? $log->no_receipt_reason,
+            ],
+            'no_receipt_note' => $log->no_receipt_note,
+            'requires_receipt_review' => $log->requiresReceiptReview(),
+            'receipt_reviewed_at' => $log->receipt_reviewed_at?->toIso8601String(),
+            'receipt_review_note' => $log->receipt_review_note,
+            'recorded_by' => $log->relationLoaded('recorder') ? [
+                'id' => (int) $log->recorder->getKey(),
+                'name' => $log->recorder->name,
+            ] : null,
+            'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
+            'proxy_reason' => $log->proxy_reason,
+            'recorded_at' => $log->recorded_at?->toIso8601String(),
+            'dispensed_at' => $log->dispensed_at?->toIso8601String(),
+            'pumped_at' => $log->pumpedAt()?->toIso8601String(),
         ];
     }
 

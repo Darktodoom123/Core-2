@@ -8,6 +8,8 @@ use App\Modules\Fuel\Enums\FuelReceiptState;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Models\User;
+use App\Shared\Time\ManilaWeek;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -236,6 +238,26 @@ class FuelLog extends Model
         }
 
         return FuelReceiptState::Missing;
+    }
+
+    /**
+     * The day the fuel was pumped, when it is a believable Manila day before the one it was logged.
+     * Shown beside the log time only: weeks, totals, filters and sorting use `recorded_at`.
+     */
+    public function pumpedAt(): ?CarbonInterface
+    {
+        $pumped = $this->dispensed_at;
+        $logged = $this->recorded_at;
+        $released = $this->request->verified_at;
+
+        if ($pumped === null || $logged === null || $released === null
+            || $pumped->lt($released->copy()->subMinutes(5)) || $pumped->gte($logged)) {
+            return null;
+        }
+
+        $day = static fn (CarbonInterface $moment): string => $moment->copy()->setTimezone(ManilaWeek::TIMEZONE)->toDateString();
+
+        return $day($pumped) < $day($logged) ? $pumped : null;
     }
 
     public function displayBurnRate(): ?string

@@ -54,6 +54,13 @@ export type FuelUrgencyValue = 'normal' | 'urgent' | 'critical';
 export type FuelNoReceiptReasonValue =
     'on_site_bowser' | 'vendor_no_receipt' | 'receipt_lost' | 'other';
 
+/** Fuel used beyond the expected rate (negative when under); `cost` only when the refuel has a price. */
+export interface FuelOverExpected {
+    litres: number;
+    cost: number | null;
+    percent: number;
+}
+
 export interface FuelLogViewModel {
     id: number;
     quantity_litres: string;
@@ -69,6 +76,8 @@ export interface FuelLogViewModel {
     burn_rate_unit?: string | null;
     display_burn_rate?: string | null;
     display_burn_rate_unit?: string | null;
+    /** Null when the refuel could not be judged; absent from older responses. */
+    over_expected?: FuelOverExpected | null;
     is_anomaly?: boolean;
     anomaly_reason?: string | null;
     requires_anomaly_review?: boolean;
@@ -102,6 +111,8 @@ export interface FuelLogViewModel {
     proxy_reason?: string | null;
     recorded_at: string | null;
     dispensed_at?: string | null;
+    /** The pump day, only when it is earlier than the day the refuel was logged. */
+    pumped_at?: string | null;
 }
 
 export interface FuelRequestViewModel {
@@ -184,6 +195,8 @@ export interface FuelRequestStatsViewModel {
     approved: number;
     verified: number;
     logged: number;
+    rejected?: number;
+    withdrawn?: number;
     cancelled?: number;
     anomalies: number;
     receipt_review?: number;

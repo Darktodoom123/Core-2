@@ -10,6 +10,7 @@ import { FuelRequestDialogs } from './request-detail/fuel-request-dialogs';
 import { FuelRequestFacts } from './request-detail/fuel-request-facts';
 import { FuelRequestRelated } from './request-detail/fuel-request-related';
 import { useFuelRequestDetail } from './request-detail/use-fuel-request-detail';
+import { FuelApproveDraftNote } from './use-fuel-approve-draft';
 
 export type {
     FuelReviewDecision,
@@ -79,6 +80,11 @@ export function FuelRequestDetail(props: FuelRequestDetailProps) {
                 className="lg:w-full"
             >
                 <div className="space-y-4 text-sm">
+                    <FuelApproveDraftNote
+                        requestId={request.id}
+                        dialogOpen={state.activeDialog === 'approve'}
+                    />
+
                     <FuelRequestAuthorization state={state} />
 
                     <FuelRequestFacts state={state} />

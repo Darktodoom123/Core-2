@@ -14,13 +14,15 @@ final class AssetBurnRate
 {
     /**
      * @param  iterable<FuelLog>  $logs  the unit's logs
-     * @return array{burn_rate_unit: string|null, baseline_burn_rate: float|null, average_burn_rate: float|null, over_percent: float|null}
+     * @return array{burn_rate_unit: string|null, baseline_burn_rate: float|null, average_burn_rate: float|null, over_percent: float|null, over_litres: float|null, over_cost: float|null}
      */
     public static function summarize(?OperationalAsset $asset, iterable $logs): array
     {
         $rates = [];
         $ratios = [];
         $logUnit = null;
+        $overLitres = [];
+        $overCosts = [];
 
         foreach ($logs as $log) {
             $unit = self::logUnit($log, $asset);
@@ -34,14 +36,23 @@ final class AssetBurnRate
             if ($ratio !== null) {
                 $ratios[] = $ratio;
             }
+            $over = self::overExpected($log, $asset);
+            if ($over !== null) {
+                $overLitres[] = $over['litres'];
+                $overCosts[] = $over['litres'] === 0.0 ? 0.0 : $over['cost'];
+            }
         }
 
         $storedUnit = $asset?->burn_rate_unit;
         $hasUnit = $storedUnit !== null && trim($storedUnit) !== '';
-        $unit = $hasUnit ? $storedUnit : self::displayUnit($logUnit);
+        // The unit the expected rate was saved in, or the logs' own when the unit has none.
+        $sourceUnit = $hasUnit ? $storedUnit : $logUnit;
+        $unit = BurnRateComparison::consumptionUnit($sourceUnit) === FuelBurnRateUnit::LitresPerKm->value
+            ? FuelBurnRateUnit::KmPerLitre->value
+            : $sourceUnit;
         $baseline = self::number($asset?->baseline_burn_rate);
-        if (! $hasUnit && $logUnit !== null && $unit !== $logUnit) {
-            $baseline = self::rounded(BurnRateComparison::convert($baseline, $logUnit, $unit));
+        if ($sourceUnit !== null && $unit !== $sourceUnit) {
+            $baseline = self::rounded(BurnRateComparison::convert($baseline, $sourceUnit, $unit));
         }
 
         return [
@@ -50,6 +61,35 @@ final class AssetBurnRate
             'average_burn_rate' => $rates === [] ? null
                 : self::rounded(BurnRateComparison::convert(array_sum($rates) / count($rates), $logUnit, $unit)),
             'over_percent' => $ratios === [] ? null : self::percent(array_sum($ratios) / count($ratios)),
+            'over_litres' => $overLitres === [] ? null : array_sum($overLitres),
+            // A sum that leaves out unpriced fills would understate the cost.
+            'over_cost' => $overCosts === [] || in_array(null, $overCosts, true) ? null : round(array_sum($overCosts), 2),
+        ];
+    }
+
+    /**
+     * What one fill used beyond the expected rate (negative when under), in whole litres so that
+     * fills add up to their unit's figure, and in pesos when the fill has a price. Null when it
+     * cannot be judged.
+     *
+     * @return array{litres: float, cost: float|null, percent: float}|null
+     */
+    public static function overExpected(FuelLog $log, ?OperationalAsset $asset): ?array
+    {
+        $ratio = self::excessRatio($log, $asset);
+        $filled = (float) $log->quantity_litres;
+        if ($ratio === null || $ratio <= -1.0 || $filled <= 0.0) {
+            return null;
+        }
+
+        // Adding 0.0 turns a rounded -0.0 into 0.0.
+        $litres = round($filled * $ratio / (1.0 + $ratio)) + 0.0;
+        $total = self::number($log->total_cost);
+
+        return [
+            'litres' => $litres,
+            'cost' => $total !== null && $total > 0.0 ? round($litres * $total / $filled, 2) + 0.0 : null,
+            'percent' => self::percent($ratio),
         ];
     }
 
@@ -72,13 +112,6 @@ final class AssetBurnRate
     private static function logUnit(FuelLog $log, ?OperationalAsset $asset): ?string
     {
         return $log->burn_rate_unit ?? $asset?->burn_rate_unit;
-    }
-
-    private static function displayUnit(?string $consumptionUnit): ?string
-    {
-        return $consumptionUnit === FuelBurnRateUnit::LitresPerKm->value
-            ? FuelBurnRateUnit::KmPerLitre->value
-            : $consumptionUnit;
     }
 
     private static function number(mixed $value): ?float

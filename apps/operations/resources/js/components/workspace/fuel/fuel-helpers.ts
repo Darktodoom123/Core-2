@@ -1,3 +1,4 @@
+import { formatCurrency } from '@/lib/formatters';
 import type {
     FuelConfigViewModel,
     FuelLogViewModel,
@@ -17,6 +18,8 @@ export type FuelStatusFilter =
     | 'active_po'
     | 'expired_po'
     | 'logged'
+    | 'rejected'
+    | 'withdrawn'
     | 'cancelled'
     | 'anomalies'
     | 'receipt_review';
@@ -33,23 +36,28 @@ export const TAB_FILTERS: Record<FuelTab, readonly FuelStatusFilter[]> = {
         'active_po',
         'expired_po',
         'logged',
+        'rejected',
+        'withdrawn',
         'cancelled',
     ],
     // Only logged requests carry fuel logs.
-    logs: ['logged', 'receipt_review'],
-    consumption: ['logged', 'anomalies'],
+    logs: ['logged', 'anomalies', 'receipt_review'],
+    // The weekly summary picks its logs by week, not by status.
+    consumption: ['logged'],
 };
 
 export const FILTER_LABELS: Record<FuelStatusFilter, string> = {
     all: 'All',
     pending: 'Pending review',
     approved: 'Approved',
-    verified: 'Verified',
+    verified: 'Released',
     active_po: 'Active PO',
     expired_po: 'Expired PO',
     logged: 'Logged',
+    rejected: 'Rejected',
+    withdrawn: 'Withdrawn',
     cancelled: 'Cancelled',
-    anomalies: 'Anomalies',
+    anomalies: 'Flagged, to review',
     receipt_review: 'Receipt review',
 };
 
@@ -146,9 +154,14 @@ export function defaultFilter(tab: FuelTab): FuelStatusFilter {
 export function readFuelUrl(href: string): FuelUrlState {
     const params = new URL(href, 'http://localhost').searchParams;
     const tab = params.get('fuel_tab');
-    const resolvedTab: FuelTab = isTab(tab) ? tab : 'requests';
     const status = (params.get('fuel_status') ??
         params.get('status')) as FuelStatusFilter | null;
+    // Flagged logs of every week are listed under Fuel logs, also for older links.
+    const resolvedTab: FuelTab = !isTab(tab)
+        ? 'requests'
+        : tab === 'consumption' && status === 'anomalies'
+          ? 'logs'
+          : tab;
     const rawSource = params.get('fuel_source') ?? params.get('source');
     const page = Number(params.get('fuel_page') ?? params.get('page'));
     const selectedId = Number(params.get('fuel_request'));
@@ -223,6 +236,8 @@ export function fuelCounts(
             active_po: stats.active_po ?? 0,
             expired_po: stats.expired_po ?? 0,
             logged: stats.logged,
+            rejected: stats.rejected ?? 0,
+            withdrawn: stats.withdrawn ?? 0,
             cancelled: stats.cancelled ?? 0,
             anomalies: stats.anomalies,
             receipt_review: stats.receipt_review ?? 0,
@@ -250,6 +265,8 @@ export function fuelCounts(
             (r) => r.status.value === 'verified' && Boolean(r.is_po_expired),
         ),
         logged: count((r) => r.status.value === 'logged'),
+        rejected: count((r) => r.status.value === 'rejected'),
+        withdrawn: count((r) => r.status.value === 'withdrawn'),
         cancelled: count((r) => r.status.value === 'cancelled'),
         anomalies: count((r) => Boolean(r.logs?.some(isUnreviewedAnomaly))),
         receipt_review: count((r) =>
@@ -429,6 +446,61 @@ export function isStationMismatch(
     );
 }
 
+/** The server's over-use figures in words, the same wherever they appear (BR-FUL-034). */
+export function overExpectedText({
+    litres,
+    cost,
+    percent,
+}: {
+    litres: number;
+    cost: number | null;
+    percent?: number;
+}): string {
+    const share =
+        percent === undefined
+            ? ''
+            : ` (${Math.abs(percent).toLocaleString()}%)`;
+    const pesos = cost ? `, ${formatCurrency(Math.abs(cost))}` : '';
+
+    if (litres === 0) {
+        return percent
+            ? `Less than 1 L ${percent > 0 ? 'more' : 'less'} than expected${share}`
+            : 'As expected';
+    }
+
+    return `About ${formatLitres(Math.abs(litres))} ${litres > 0 ? 'more' : 'less'} than expected${share}${pesos}`;
+}
+
+/** What flagged a refuel, one line for each reason the server stored (BR-FUL-032, 033). */
+export function flagHeadlines(log: FuelLogViewModel): string[] {
+    if (!log.is_anomaly) {
+        return [];
+    }
+
+    const variance = Number(log.variance_percentage);
+
+    return (log.anomaly_reason ?? '')
+        .split(' | ')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .map((part) => {
+            if (/^quantity variance/i.test(part) && Number.isFinite(variance)) {
+                return `+${variance.toFixed(1)}% vs requested`;
+            }
+
+            // The expected rate may have changed since the flag; then keep the stored words.
+            if (
+                /^effective burn rate/i.test(part) &&
+                log.over_expected &&
+                log.over_expected.percent > 0
+            ) {
+                return overExpectedText(log.over_expected);
+            }
+
+            return part;
+        });
+}
+
 export function formatLitres(value: string | number | null): string {
     const litres = Number(value);
 
@@ -538,94 +610,7 @@ export function receiptState(
     return { label: 'Receipt not recorded', tone: 'muted' };
 }
 
-export interface WeeklyFuelAssetSummary {
-    asset_id: number | null;
-    asset_code: string;
-    asset_name: string;
-    total_litres: number;
-    total_cost: number;
-    average_burn_rate: number | null;
-    burn_rate_unit: string | null;
-    baseline_burn_rate: number | null;
-    anomaly_count: number;
-}
-
-export interface WeeklyFuelSourceSummary {
-    fuel_source: string;
-    label: string;
-    short_label: string;
-    total_litres: number;
-    priced_litres?: number;
-    unpriced_litres?: number;
-    total_cost: number;
-    logs_count: number;
-    share_percentage?: number;
-}
-
-export interface WeeklyFuelPoHygiene {
-    active_po_count: number;
-    expired_po_count: number;
-    superseded_po_count: number;
-    cancelled_po_count: number;
-}
-
-export interface WeeklyFuelSummaryData {
-    week_starting: string;
-    week_ending: string;
-    summary: {
-        total_litres_requested: number;
-        total_litres_consumed: number;
-        priced_litres?: number;
-        unpriced_litres?: number;
-        net_variance_litres: number;
-        net_variance_percentage: number;
-        total_spend: number;
-        average_price_per_litre: number | null;
-        logs_count: number;
-        proxy_logged_count?: number;
-        anomalies_count: number;
-        petron_compliance_percentage?: number | null;
-        active_po_count?: number;
-        expired_po_count?: number;
-        superseded_po_count?: number;
-        cancelled_po_count?: number;
-    };
-    po_hygiene?: WeeklyFuelPoHygiene;
-    by_asset: WeeklyFuelAssetSummary[];
-    by_fuel_source?: WeeklyFuelSourceSummary[];
-}
-
-export function burnRateVariancePercent(
-    average: number | null,
-    baseline: number | null,
-    unit?: string | null,
-): number | null {
-    if (
-        average === null ||
-        baseline === null ||
-        !Number.isFinite(average) ||
-        !Number.isFinite(baseline) ||
-        baseline <= 0
-    ) {
-        return null;
-    }
-
-    let rounded: number;
-
-    if (unit?.trim().toLowerCase() === 'km/l') {
-        if (average <= 0) {
-            return null;
-        }
-
-        const actualBurn = 1 / average;
-        const baselineBurn = 1 / baseline;
-
-        rounded =
-            Math.round(((actualBurn - baselineBurn) / baselineBurn) * 1000) /
-            10;
-    } else {
-        rounded = Math.round(((average - baseline) / baseline) * 1000) / 10;
-    }
-
-    return rounded === 0 ? 0 : rounded;
+/** Who gave the pump time: the phone that saved the refuel, or the office that typed it. */
+export function pumpTimeSource(isProxyRecorded: boolean | undefined): string {
+    return isProxyRecorded ? 'entered by office' : 'phone time';
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
 import { focusableWithin } from '@/hooks/use-focus-trap';
 import { useOverlayLayer } from '@/hooks/use-overlay-stack';
 import {
@@ -266,6 +267,8 @@ export function useDateTimePicker({
 
         closeAndRefocus();
     };
+    useCloseForSos(() => setIsOpen(false));
+
     const cancelRef = useRef(cancelAndRefocus);
 
     useEffect(() => {

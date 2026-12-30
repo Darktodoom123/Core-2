@@ -163,6 +163,17 @@ describe('SOS incident response detail (Wave 5)', () => {
         vi.mocked(router.post).mockClear();
     });
 
+    it('gives no instruction about a contact that is not loaded yet', () => {
+        const { container } = render(
+            <SosIncidentDetail incident={createIncident()} />,
+        );
+
+        expect(container).toHaveTextContent(
+            'No answer? Send someone on site. The company emergency contacts are still loading.',
+        );
+        expect(container).not.toHaveTextContent('escalation contact #1');
+    });
+
     it('uses the Penpot crimson emergency header on active SOS, gates resolution until acknowledged, and announces one-click acknowledgement', () => {
         const incident = createIncident();
         const { container } = render(<SosIncidentDetail incident={incident} />);

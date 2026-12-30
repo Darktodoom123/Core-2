@@ -25,12 +25,11 @@ import {
     validateExternalPo,
 } from './fuel-dialog-shared';
 import type { FuelApprovePayload } from './fuel-dialog-shared';
+import { assetTitle, DEFAULT_FUEL_CONFIG, formatLitres } from './fuel-helpers';
 import {
-    assetTitle,
-    DEFAULT_FUEL_CONFIG,
-    formatLitres,
-    smartDefaultFuelSource,
-} from './fuel-helpers';
+    useForgetFuelApproveDraft,
+    useFuelApproveDraft,
+} from './use-fuel-approve-draft';
 
 export interface ApproveReleaseFuelDialogProps {
     open: boolean;
@@ -45,6 +44,7 @@ export interface ApproveReleaseFuelDialogProps {
 
 export function ApproveReleaseFuelDialog(props: ApproveReleaseFuelDialogProps) {
     const resetKey = `${props.open ? 'open' : 'closed'}:${props.request.id}`;
+    useForgetFuelApproveDraft(props.request, props.open);
 
     return <ApproveReleaseFuelDialogInner key={resetKey} {...props} />;
 }
@@ -59,21 +59,18 @@ function ApproveReleaseFuelDialogInner({
     onClose,
     onSubmit,
 }: ApproveReleaseFuelDialogProps) {
-    const initialSource = smartDefaultFuelSource(request);
-    const initialPresets = presetsForSource(fuelConfig, initialSource);
-    const initialStation = resolveInitialStation(initialSource, initialPresets);
-
-    const [fuelSource, setFuelSource] =
-        useState<FuelSourceValue>(initialSource);
-    const [stationCode, setStationCode] = useState(initialStation.selectedCode);
-    const [customStationName, setCustomStationName] = useState(
-        initialStation.customName,
+    const { values, isRestored, change } = useFuelApproveDraft(
+        request,
+        fuelConfig,
     );
-    const [validityHours, setValidityHours] = useState(
-        fuelConfig.po_validity.default_hours || 48,
-    );
-    const [externalPo, setExternalPo] = useState('');
-    const [reason, setReason] = useState('');
+    const {
+        fuelSource,
+        stationCode,
+        customStationName,
+        validityHours,
+        externalPo,
+        reason,
+    } = values;
 
     const [dirtyFields, setDirtyFields] = useState<Record<string, boolean>>({});
     const [submitted, setSubmitted] = useState(false);
@@ -144,11 +141,13 @@ function ApproveReleaseFuelDialogInner({
     const presets = presetsForSource(fuelConfig, fuelSource);
 
     const handleSourceChange = (nextSource: FuelSourceValue) => {
-        setFuelSource(nextSource);
         const nextPresets = presetsForSource(fuelConfig, nextSource);
         const nextStation = resolveInitialStation(nextSource, nextPresets);
-        setStationCode(nextStation.selectedCode);
-        setCustomStationName(nextStation.customName);
+        change({
+            fuelSource: nextSource,
+            stationCode: nextStation.selectedCode,
+            customStationName: nextStation.customName,
+        });
         setStationError(null);
         setExternalPoError(null);
         setReasonError(null);
@@ -237,13 +236,9 @@ function ApproveReleaseFuelDialogInner({
         ? busy
             ? 'Approving…'
             : 'Approve request'
-        : fuelSource === 'petron_partner'
-          ? busy
-              ? 'Issuing PO…'
-              : 'Approve & issue PO'
-          : busy
-            ? 'Releasing…'
-            : 'Approve & release';
+        : busy
+          ? 'Releasing…'
+          : 'Approve & release';
 
     return (
         <StandardDialog
@@ -264,6 +259,16 @@ function ApproveReleaseFuelDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                {isRestored && (
+                    <p
+                        role="status"
+                        className="rounded-md bg-info-soft px-3 py-2 text-xs text-info"
+                    >
+                        What you entered before is filled in again. Check it
+                        before you go on, or cancel to start over.
+                    </p>
+                )}
+
                 <ServerErrorSummary
                     errors={unmappedErrors}
                     summaryRef={serverSummaryRef}
@@ -317,7 +322,7 @@ function ApproveReleaseFuelDialogInner({
                     }}
                     customStationRef={customStationRef}
                     onStationCodeChange={(nextCode) => {
-                        setStationCode(nextCode);
+                        change({ stationCode: nextCode });
                         dismissServerError(
                             'authorized_station_code',
                             'authorized_station_name',
@@ -328,7 +333,7 @@ function ApproveReleaseFuelDialogInner({
                         }
                     }}
                     onCustomStationChange={(next) => {
-                        setCustomStationName(next);
+                        change({ customStationName: next });
                         setDirtyFields((prev) => ({
                             ...prev,
                             customStation: true,
@@ -357,7 +362,7 @@ function ApproveReleaseFuelDialogInner({
                         <p className="rounded-md border border-line bg-surface-subtle/40 px-3 py-2 text-xs text-ink-soft">
                             {canVerify
                                 ? 'PO number (FPO-YYYY-NNNN) generated automatically on release.'
-                                : 'PO number (FPO-YYYY-NNNN) will be generated when verified.'}
+                                : 'PO number (FPO-YYYY-NNNN) will be generated when released.'}
                         </p>
 
                         <PoValidityChips
@@ -368,7 +373,7 @@ function ApproveReleaseFuelDialogInner({
                             firstChipRef={validityFirstChipRef}
                             onChange={(hours) => {
                                 if (hours !== null) {
-                                    setValidityHours(hours);
+                                    change({ validityHours: hours });
                                 }
 
                                 dismissServerError('po_validity_hours');
@@ -382,7 +387,7 @@ function ApproveReleaseFuelDialogInner({
                             error={effectiveExternalPoError}
                             inputRef={externalPoRef}
                             onChange={(next) => {
-                                setExternalPo(next);
+                                change({ externalPo: next });
                                 setDirtyFields((prev) => ({
                                     ...prev,
                                     externalPo: true,
@@ -414,7 +419,7 @@ function ApproveReleaseFuelDialogInner({
                         error={effectiveReasonError}
                         textareaRef={reasonRef}
                         onChange={(next) => {
-                            setReason(next);
+                            change({ reason: next });
                             setDirtyFields((prev) => ({
                                 ...prev,
                                 reason: true,

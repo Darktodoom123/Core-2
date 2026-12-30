@@ -10,6 +10,7 @@ use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelPoNumberGenerator;
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
@@ -21,6 +22,8 @@ use Illuminate\Support\Facades\Storage;
 /** Three weeks of refuels, open fuel requests, duty shifts and tower crane logs. */
 trait SeedsScenarioFuelAndHours
 {
+    private const STATION = 'Petron Valenzuela';
+
     private function seedFuel(): void
     {
         $weekStart = $this->now->startOfWeek();
@@ -69,7 +72,7 @@ trait SeedsScenarioFuelAndHours
                     'quantity_litres' => $litres,
                     'price_per_litre' => 62.5,
                     'total_cost' => round($litres * 62.5, 2),
-                    'fuel_station' => 'Petron Valenzuela',
+                    'fuel_station' => self::STATION,
                     'odometer_km' => $isOdometer ? (int) $meter : null,
                     'hour_meter' => $isOdometer ? null : $meter,
                     'receipt_path' => $missingReceipt ? null : $receipt,
@@ -115,7 +118,14 @@ trait SeedsScenarioFuelAndHours
             'purpose' => 'Refuel for scheduled site work',
             'urgency' => 'normal',
             'status' => $status,
-            'fuel_source' => $verified ? FuelSource::OtherRetail : null,
+            // Every seeded refuel is bought at Petron, so a released request carries a partner PO.
+            'fuel_source' => $verified ? FuelSource::PetronPartner : null,
+            'authorized_station_name' => $verified ? self::STATION : null,
+            'po_number' => $verified ? app(FuelPoNumberGenerator::class)->generate() : null,
+            'po_issued_by' => $verified ? $this->manager->id : null,
+            'po_issued_at' => $verified ? $at->addMinutes(30) : null,
+            'po_expires_at' => $verified ? $at->addMinutes(30)->addHours(48) : null,
+            'po_validity_hours' => $verified ? 48 : null,
             'reviewed_by' => $reviewed ? $this->manager->id : null,
             'reviewed_at' => $reviewed ? $at->addMinutes(10) : null,
             'approved_by' => $decided ? $this->manager->id : null,
@@ -132,20 +142,23 @@ trait SeedsScenarioFuelAndHours
     {
         $lastMonday = $this->now->startOfWeek()->subWeek();
 
-        // [operator, weekday of last week, operating minutes, driving minutes, certified]
+        // [operator, weekday of last week, operating minutes, driving minutes, certified, unit, job of that day]
+        // Every shift names its unit, so hours, fuel and unit use tell one story.
         foreach ([
-            [self::OPERATOR_READY_2, 0, 480, 120, true],
-            [self::OPERATOR_READY_3, 1, 500, 40, true],
-            [self::OPERATOR_DISPATCHED, 2, 420, 60, false],
-            [self::OPERATOR_READY_1, 2, 400, 60, true],
-            [self::OPERATOR_DELAYED, 3, 380, 45, true],
-            [self::OPERATOR_TOWER, 4, 450, 0, true],
-            [self::OPERATOR_READY_1, 4, 420, 50, true],
-        ] as [$username, $weekday, $operating, $driving, $certified]) {
+            [self::OPERATOR_READY_2, 1, 480, 120, true, self::TRUCK_READY, 'DSP-SCN-1101'],
+            [self::OPERATOR_READY_3, 2, 500, 40, true, 'EQP-601', 'DSP-SCN-1102'],
+            [self::OPERATOR_DISPATCHED, 2, 420, 60, false, self::CRANE_FUEL_OVER, null],
+            [self::OPERATOR_READY_1, 0, 400, 60, true, self::CRANE_READY, 'DSP-SCN-1100'],
+            [self::OPERATOR_DELAYED, 3, 380, 45, true, 'CRN-205', null],
+            [self::OPERATOR_TOWER, 4, 450, 0, true, self::TOWER_CRANE, null],
+            [self::OPERATOR_READY_1, 3, 420, 50, true, self::CRANE_READY, 'DSP-SCN-1103'],
+        ] as [$username, $weekday, $operating, $driving, $certified, $unit, $reference]) {
             $start = $lastMonday->addDays($weekday)->setTime(6, 0)->utc();
             $end = $start->addMinutes($operating + $driving + 30);
             $shift = OperatorShift::query()->create([
                 'user_id' => $this->operators[$username]->id,
+                'operational_asset_id' => $this->assets[$unit]->id,
+                'dispatch_job_id' => $reference === null ? null : DispatchJob::query()->where('reference', $reference)->firstOrFail()->id,
                 'status' => ShiftStatus::COMPLETED,
                 'started_at' => $start,
                 'ended_at' => $end,

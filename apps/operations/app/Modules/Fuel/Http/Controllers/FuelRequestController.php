@@ -88,7 +88,7 @@ final class FuelRequestController extends Controller
             'external_po_number' => ['nullable', 'string', 'max:64'],
             'po_validity_hours' => ['nullable', 'integer', 'min:'.$catalog->minValidityHours(), 'max:'.$catalog->maxValidityHours()],
         ], [
-            'reason.required_if' => 'Give the requester a reason for declining.',
+            'reason.required_if' => 'Give the requester a reason for rejecting it.',
         ]);
 
         $fuel = $action->handle(
@@ -107,7 +107,7 @@ final class FuelRequestController extends Controller
 
         $message = $fuel->status === FuelRequestStatus::Verified && $fuel->po_number !== null
             ? "Fuel request {$fuel->reference} approved and released ({$fuel->po_number})."
-            : "Fuel request {$fuel->reference} was {$fuel->status->label()}.";
+            : "Fuel request {$fuel->reference} was ".strtolower($fuel->status->label()).'.';
 
         return back()->with('flash', [
             'tone' => 'success',

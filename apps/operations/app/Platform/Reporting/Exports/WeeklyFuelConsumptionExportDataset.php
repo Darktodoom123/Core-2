@@ -2,18 +2,22 @@
 
 namespace App\Platform\Reporting\Exports;
 
-use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Enums\FuelSource;
-use App\Modules\Fuel\Models\FuelLog;
-use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Actions\GenerateWeeklyFuelConsumptionSummary;
 use App\Platform\Reporting\Enums\ReportExportType;
-use App\Shared\Assets\Models\OperationalAsset;
+use App\Platform\Reporting\Support\ReportPeriod;
 use Generator;
 
+/** The Fuel report as a file: one row per unit and the totals of the screen. Single fills are in `fuel_logs`. */
 final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDataset
 {
+    /** Said instead of a zero spend when nothing was priced. */
+    private const NO_PRICE = 'Not recorded';
+
+    public function __construct(private readonly GenerateWeeklyFuelConsumptionSummary $summary) {}
+
     public function type(): ReportExportType
     {
         return ReportExportType::WeeklyFuelConsumption;
@@ -24,128 +28,71 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
         return $actor->can(PermissionName::FuelReport->value) || $actor->can(PermissionName::FuelViewAll->value);
     }
 
+    public function dateBasisLabel(): string
+    {
+        return 'Time the fuel was logged (Manila)';
+    }
+
     public function headers(): array
     {
         return [
-            'Log ID',
-            'Week Range',
-            'Asset Code',
-            'Asset Name',
-            'Job Reference',
-            'Fuel Type',
-            'Quantity Requested (L)',
-            'Quantity Actual (L)',
-            'Variance (L)',
-            'Variance (%)',
-            'Total Cost (PHP)',
-            'Effective Burn Rate',
-            'Burn Rate Unit',
-            'Baseline Burn Rate',
-            'Is Anomaly',
-            'Anomaly Diagnostic',
-            'Actual Station',
-            'Recorded By',
-            'Recorded At',
-            'Request Ref',
-            'PO Number',
-            'External PO',
-            'Fuel Source',
-            'Authorized Station',
-            'Receipt No.',
-            'Receipt State',
+            'Asset Code', 'Asset Name', 'Litres', 'Total Cost (PHP)', 'Flagged Fills', 'Average Burn Rate', 'Expected Burn Rate', 'Burn Rate Unit',
+            'Over Expected (%)', 'Highest Over Expected (%)', 'Burn Rate Check', 'Litres Over Expected', 'Cost Over Expected (PHP)',
         ];
+    }
+
+    public function count(User $actor, array $filters): int
+    {
+        return $this->summary->countUnits($actor, ReportPeriod::fromFilters($filters), $this->fuelSource($filters));
     }
 
     public function rows(User $actor, array $filters): Generator
     {
-        $fuelSource = is_string($filters['fuel_source'] ?? null)
-            ? FuelSource::tryFrom($filters['fuel_source'])
-            : null;
+        $report = $this->summary->forPeriod($actor, ReportPeriod::fromFilters($filters), $this->fuelSource($filters));
+        $over = array_column($report['over_expected'], 'highest_over_percent', 'asset_id');
+        $notEvaluated = array_column($report['not_evaluated'], 'reason', 'asset_id');
 
-        $visibleRequests = FuelRequest::visibleTo($actor)
-            ->when($fuelSource !== null, fn ($q) => $q->where('fuel_source', $fuelSource->value))
-            ->select('id');
-
-        $query = FuelLog::query()
-            ->with(['request.asset', 'request.job', 'recorder'])
-            ->whereIn('fuel_request_id', $visibleRequests);
-
-        $query = $this->applyDateFilters($query, $filters, 'recorded_at');
-
-        /** @var FuelLog $log */
-        foreach ($query->orderBy('id')->lazyById(500) as $log) {
-            $recordedAt = $log->recorded_at;
-            $weekRange = $recordedAt
-                ? $recordedAt->copy()->startOfWeek()->format('Y-m-d').' to '.$recordedAt->copy()->endOfWeek()->format('Y-m-d')
-                : 'N/A';
-
-            $asset = $log->request->asset;
-            $job = $log->request->job;
-            $fallbackAssetDisplayUnit = $this->displayAssetBurnRateUnit($asset?->burn_rate_unit);
+        foreach ($report['by_asset'] as $unit) {
+            $id = $unit['asset_id'];
 
             yield [
-                $log->id,
-                $weekRange,
-                $asset !== null ? $asset->code : 'N/A',
-                $asset !== null ? $asset->name : 'N/A',
-                $job !== null ? $job->reference : 'N/A',
-                $log->request->fuel_type,
-                $log->request->quantity_litres,
-                $log->quantity_litres,
-                $log->variance_litres ?? '0.00',
-                $log->variance_percentage !== null ? $log->variance_percentage.'%' : '0.00%',
-                $log->total_cost,
-                $log->displayBurnRate() ?? 'N/A',
-                $log->displayBurnRateUnit() ?? $fallbackAssetDisplayUnit ?? 'N/A',
-                $this->displayBaselineBurnRate($asset),
-                $log->is_anomaly ? 'YES' : 'NO',
-                $log->anomaly_reason ?? 'None',
-                $log->fuel_station ?? 'N/A',
-                $log->recorder->name,
-                $recordedAt?->toIso8601String(),
-                $log->request->reference,
-                $log->request->po_number ?? '',
-                $log->request->external_po_number ?? '',
-                $log->request->fuel_source?->shortLabel() ?? 'Unclassified',
-                $log->request->authorized_station_name ?? '',
-                $log->receipt_number ?? '',
-                $log->receiptState()->label(),
+                $unit['asset_code'], $unit['asset_name'], $unit['total_litres'], $unit['total_cost'] > 0 ? $unit['total_cost'] : self::NO_PRICE, $unit['anomaly_count'],
+                $unit['average_burn_rate'], $unit['baseline_burn_rate'], $unit['burn_rate_unit'], $unit['over_percent'], $over[$id] ?? null,
+                match (true) {
+                    $id === null => 'No unit recorded',
+                    isset($over[$id]) => 'Over expected',
+                    ($notEvaluated[$id] ?? null) === 'no_meter_reading' => 'Not checked: no meter reading',
+                    isset($notEvaluated[$id]) => 'Not checked: no expected rate',
+                    default => 'Within expected',
+                },
+                // Blank when the unit could not be judged; negative when it used less than expected.
+                $unit['over_litres'], $unit['over_litres'] === null ? null : ($unit['over_cost'] ?? self::NO_PRICE),
             ];
         }
     }
 
-    private function displayAssetBurnRateUnit(?string $unit): ?string
+    public function summary(User $actor, array $filters): array
     {
-        if ($unit === null || trim($unit) === '') {
-            return null;
-        }
+        $report = $this->summary->forPeriod($actor, ReportPeriod::fromFilters($filters), $this->fuelSource($filters));
+        $totals = $report['summary'];
 
-        if (strcasecmp($unit, FuelBurnRateUnit::LitresPerKm->value) === 0) {
-            return FuelBurnRateUnit::KmPerLitre->value;
-        }
-
-        if (strcasecmp($unit, FuelBurnRateUnit::KmPerLitre->value) === 0) {
-            return FuelBurnRateUnit::KmPerLitre->value;
-        }
-
-        if (strcasecmp($unit, FuelBurnRateUnit::LitresPerHour->value) === 0) {
-            return FuelBurnRateUnit::LitresPerHour->value;
-        }
-
-        return $unit;
+        return [
+            ['Litres requested', $totals['total_litres_requested']],
+            ['Litres used', $totals['total_litres_consumed']],
+            ['Difference (litres)', $totals['net_variance_litres']],
+            ['Total cost (PHP)', $totals['priced_litres'] > 0 || $totals['total_litres_consumed'] <= 0 ? $totals['total_spend'] : self::NO_PRICE],
+            ['Average price per litre (PHP)', $totals['average_price_per_litre'] ?? 'Not recorded'],
+            ['Litres without a price', $totals['unpriced_litres']],
+            ['Fills', $totals['logs_count']],
+            ['Flagged fills', $totals['anomalies_count']],
+            ['Units over the expected burn rate', count($report['over_expected'])],
+            ['Units not checked', count($report['not_evaluated'])],
+        ];
     }
 
-    private function displayBaselineBurnRate(?OperationalAsset $asset): string
+    /** @param array<string, mixed> $filters */
+    private function fuelSource(array $filters): ?FuelSource
     {
-        if ($asset === null || $asset->baseline_burn_rate === null) {
-            return 'N/A';
-        }
-
-        $baseline = (float) $asset->baseline_burn_rate;
-        if (strcasecmp((string) $asset->burn_rate_unit, FuelBurnRateUnit::LitresPerKm->value) === 0) {
-            return $baseline > 0.0 ? number_format(1.0 / $baseline, 2, '.', '') : 'N/A';
-        }
-
-        return number_format($baseline, 2, '.', '');
+        return FuelSource::tryFrom(self::text($filters, 'fuel_source', ''));
     }
 }

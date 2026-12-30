@@ -36,6 +36,9 @@ interface TodayDispatchesState {
 
 class ScheduleAccessDenied extends Error {}
 
+/** Today waits for this answer before it lists anything to press. */
+const ANSWER_LIMIT_MS = 15_000;
+
 const SCHEDULE_ERROR =
     "Today's schedule could not be loaded. Other dashboard data is unaffected.";
 
@@ -127,7 +130,13 @@ export function useTodayDispatches({
         }
 
         const controller = new AbortController();
+        let limit: number | undefined;
         const timer = window.setTimeout(() => {
+            const request = new AbortController();
+            const stop = () => request.abort();
+            controller.signal.addEventListener('abort', stop);
+            limit = window.setTimeout(stop, ANSWER_LIMIT_MS);
+
             // Another day's jobs say nothing about this one.
             const hasThisDay = (current: TodayDispatchesState) =>
                 current.status === 'ready' && current.loadedDay === dayStart;
@@ -138,7 +147,7 @@ export function useTodayDispatches({
                 refreshing: hasThisDay(current),
             }));
 
-            fetchTodaySchedule(dayStart, controller.signal)
+            fetchTodaySchedule(dayStart, request.signal)
                 .then((result) => {
                     if (controller.signal.aborted) {
                         return;
@@ -177,11 +186,13 @@ export function useTodayDispatches({
                                   error: SCHEDULE_ERROR,
                               },
                     );
-                });
+                })
+                .finally(() => window.clearTimeout(limit));
         }, 0);
 
         return () => {
             window.clearTimeout(timer);
+            window.clearTimeout(limit);
             controller.abort();
         };
     }, [attempt, dayStart, enabled, refreshKey]);

@@ -50,7 +50,7 @@ function noAnswerStep(
     contacts: SosEscalationContactSummary[] | undefined,
 ): string {
     if (contacts === undefined) {
-        return 'No answer? Call company escalation contact #1 from your company directory.';
+        return 'No answer? Send someone on site. The company emergency contacts are still loading.';
     }
 
     return contacts[0]

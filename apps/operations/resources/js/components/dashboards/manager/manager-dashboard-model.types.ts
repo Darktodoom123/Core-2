@@ -43,6 +43,8 @@ export interface ManagerQueueInput {
     assets: AssetViewModel[];
     approvals: ApprovalViewModel[];
     fuelRequests: FuelRequestViewModel[];
+    /** The server's count of unreviewed flagged refuels, when it was sent. */
+    flaggedRefuels?: number;
     capabilities: WorkspaceCapabilities;
 }
 
