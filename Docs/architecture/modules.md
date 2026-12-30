@@ -154,12 +154,12 @@ Core Transaction 2 is structured as a two-service monorepo:
 - `auth/*`: Authentication surfaces (Login, Reset Password, Verify Email).
 
 ### B. Live Workspace Components (`resources/js/components/workspace/`)
-- `dispatch-workspace-entry.tsx`: Authoritative workspace router between the modern Dispatch Desk, legacy/field workspace, and Resource Coverage.
+- `dispatch-workspace-entry.tsx`: Hands the workspace data to the Dispatch Desk and gives it the Resource Coverage view.
 - `dispatch-desk/`: Primary modern dispatch desk implementation (`dispatch-desk.tsx`, `dispatch-resources.tsx`, `use-dispatch-search.ts`, `use-dispatch-desk-state.ts`, etc.) supporting paginated search, selection, and resource inspection.
 - `direct-dispatch/`: Direct manual operational dispatch creation modals and summaries.
-- `live-dispatch-workspace.tsx`: Incumbent dispatch board preserved for compatibility (`dispatch_workspace=classic` or operator field mode).
+- `live-dispatch/`: The day board (`schedule-board-table.tsx`) and its helpers, used by the desk.
 - `live-dispatch-intake.tsx`: Multi-stream intake hub (Manual, Service Request, Rental).
-- `schedule-board-week-view.tsx` & `schedule-board-month-view.tsx`: Multi-scale schedule calendar boards.
+- `dispatch-desk/week-board.tsx` & `dispatch-desk/month-board.tsx`: Week and month boards.
 - `project-planning-workspace.tsx` & `project-planning/`: Resource coverage timeline, phase reservations, weekly shift rostering, and allocation preview.
 - `tracking-workspace-section.tsx`: Real-time MapLibre tracking, weather telemetry, and fleet telemetry view.
 - `reports-workspace-section.tsx`: Completion records (read-only list and detail with SHA-256 checksums, PDF/CSV export) and the asset weekly report.
@@ -167,7 +167,6 @@ Core Transaction 2 is structured as a two-service monorepo:
 - `exports-workspace-section.tsx`: Asynchronous CSV/PDF data exports manager.
 - `gpt-workspace/` (re-exported by `gpt-workspace-section.tsx`) & `dispatch-gpt-advisory.tsx` / `dispatch-advisory-card.tsx`: AI advisory reviews, recommendation confidence, resource commitments, and one-click acceptance.
 - `archive-workspace-section.tsx`: Soft-deleted dispatch recovery and restoration.
-- `live-workspace-sections.tsx`: Credential tracking, audit log viewer, approvals, overview, and dispatch desk panels.
 - `live-workspace-shell.tsx`: Main workspace layout shell, top navigation, system health indicator, and emergency SOS broadcast banner.
 
 ### C. MapLibre GIS Components (`resources/js/components/maplibre/`)

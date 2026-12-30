@@ -1,8 +1,8 @@
 import { Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/ui';
-import { ScheduleBoardTable } from '@/components/workspace/live-dispatch-workspace';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
+import { ScheduleBoardTable } from '@/components/workspace/live-dispatch/schedule-board-table';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import type { DispatchDeskMode, DispatchDeskProps } from '../types';
 

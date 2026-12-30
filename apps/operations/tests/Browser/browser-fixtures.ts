@@ -172,3 +172,33 @@ export async function browserFetch(
         body: await response.text(),
     };
 }
+
+/** A quiet live-updates socket, so pages settle without a Reverb server. */
+export async function mockWorkspaceRealtime(page: Page) {
+    await page.routeWebSocket(/\/app\//, (socket) => {
+        socket.onMessage((message) => {
+            if (typeof message !== 'string') {
+                return;
+            }
+
+            try {
+                const event = JSON.parse(message) as { event?: string };
+
+                if (event.event === 'pusher:ping') {
+                    socket.send(JSON.stringify({ event: 'pusher:pong' }));
+                }
+            } catch {
+                // Layout assertions do not depend on realtime payloads.
+            }
+        });
+        socket.send(
+            JSON.stringify({
+                event: 'pusher:connection_established',
+                data: JSON.stringify({
+                    socket_id: '1.1',
+                    activity_timeout: 120,
+                }),
+            }),
+        );
+    });
+}

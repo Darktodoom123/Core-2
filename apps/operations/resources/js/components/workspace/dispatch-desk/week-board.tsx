@@ -1,7 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useSosJobIds } from '@/components/sos/active-sos';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { AssetViewModel, DispatchJobViewModel } from '@/types/workspace';
@@ -303,7 +303,12 @@ export function WeekBoard({
                     {pageNote}
                 </p>
             )}
-            <div className="mt-3 flex-1 overflow-x-auto">
+            <div
+                role="region"
+                aria-label="Week schedule days"
+                tabIndex={0}
+                className="workspace-scroll-region mt-3 flex-1"
+            >
                 <div
                     role="grid"
                     aria-label="Dispatches by unit and day"

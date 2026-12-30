@@ -18,8 +18,8 @@ Incoming work → Schedule → Prepare → Activate → In progress → History
                     └ select a job and inspect its next action
 ```
 
-The office user enters the desk by default. `dispatch_workspace=classic` remains
-an explicit compatibility route. Field roles retain their assigned-work view.
+The office user enters the desk. There is no other Dispatch screen; an old
+`dispatch_workspace=classic` link opens the desk.
 The selected job, date, source, search and page should survive a detail visit.
 
 ## Screen decisions and states

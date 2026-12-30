@@ -1,5 +1,5 @@
 import { isOnlyInUse } from '@/components/workspace/fleet/fleet-readiness';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { humanize } from '@/lib/formatters';
 import type {
     ApprovalViewModel,

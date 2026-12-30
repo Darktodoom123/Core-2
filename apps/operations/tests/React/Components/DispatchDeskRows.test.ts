@@ -11,7 +11,7 @@ import {
     needsAttention,
     sortByStart,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import type { AssetViewModel, DispatchJobViewModel } from '@/types/workspace';
 
 const NUMERIC_DAY_MONTH = /\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b/;

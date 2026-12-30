@@ -48,6 +48,42 @@ function recommendationIdFromCard(cardTestId: string | null): number {
     return Number(match?.[1]);
 }
 
+/** A local calendar day, counted from today, as the desk's address takes it. */
+function deskDate(daysAhead: number): string {
+    const date = new Date();
+    date.setDate(date.getDate() + daysAhead);
+
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** Finds a seeded dispatch on its day and opens its review panel. */
+async function openOnDesk(
+    page: Page,
+    reference: string,
+    daysAhead: number,
+): Promise<Locator> {
+    await page.goto(
+        `/?view=dispatch&dispatch_date=${deskDate(daysAhead)}&dispatch_q=${reference}`,
+    );
+    await page
+        .getByRole('region', { name: 'Dispatch list' })
+        .getByRole('button', { name: new RegExp(reference) })
+        .click();
+
+    return page.getByRole('region', { name: 'Dispatch details' });
+}
+
+/** How many different dispatches have a bar on the day board. */
+async function scheduledOnBoard(board: Locator): Promise<number> {
+    const titles = await board
+        .locator('button[title]')
+        .evaluateAll((bars) =>
+            bars.map((bar) => (bar.getAttribute('title') ?? '').split(':')[0]),
+        );
+
+    return new Set(titles).size;
+}
+
 test.describe('R6 deterministic authenticated acceptance', () => {
     test('dispatchers receive only their allowed workspace modules', async ({
         page,
@@ -294,10 +330,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         );
         await page.goto('/?view=gpt-recommendations');
         await expect(
-            page.getByRole('heading', {
-                name: 'AI advice & governance',
-            }),
+            page.getByRole('heading', { name: 'AI advice is running' }),
         ).toBeVisible();
+        await page.getByText('Recommendation decision history').click();
         await expect(
             page.getByText('GPT generation failed. Please retry.'),
         ).toBeVisible();
@@ -352,9 +387,15 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             .click();
         await (await rejectResponse).finished();
 
-        await expect(
-            page.getByRole('button', { name: 'Retry' }).first(),
-        ).toBeVisible();
+        // The decision reloads the page, which closes the history again.
+        const firstRetry = page.getByRole('button', { name: 'Retry' }).first();
+        await expect(async () => {
+            if (!(await firstRetry.isVisible())) {
+                await page.getByText('Recommendation decision history').click();
+            }
+
+            await expect(firstRetry).toBeVisible({ timeout: 3_000 });
+        }).toPass({ timeout: 30_000 });
         const retryResponse = page.waitForResponse(
             (response) =>
                 response.url().includes('/gpt-recommendations/') &&
@@ -386,22 +427,19 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=dispatch&dispatch_workspace=classic');
-        await page.getByRole('button', { name: /R6-BROWSER-010/ }).click();
+        const details = await openOnDesk(page, 'R6-BROWSER-010', 3);
 
         await expect(
-            page.getByText('Dispatch job', { exact: true }),
+            details.getByText('R6-BROWSER-010', { exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole('heading', {
+            details.getByRole('heading', {
                 name: 'Independent GPT advisory review lift',
             }),
         ).toBeVisible();
-        await expect(
-            page.getByText('Source', { exact: true }).first(),
-        ).toBeVisible();
-        await expect(page.getByText('Priority', { exact: true })).toBeVisible();
-        await expect(page.getByText(/Version \d+/)).toBeVisible();
+        await expect(details.getByText('Draft', { exact: true })).toBeVisible();
+
+        await details.getByRole('button', { name: 'Review →' }).click();
 
         await expect(
             page.getByRole('heading', { name: 'AI suggestion' }),
@@ -431,8 +469,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             page.getByRole('link', { name: 'View full advisory' }),
         ).toHaveCount(0);
         await expect(
-            page.getByRole('link', {
-                name: /Assign resources|Manage assignments/,
+            details.getByRole('button', {
+                name: 'Assign crew & equipment',
+                exact: true,
             }),
         ).toHaveCount(1);
     });
@@ -446,56 +485,58 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             const fixtures = browserFixtures();
 
             await signIn(page, fixtures.users.dispatcher, fixtures.password);
-            await page.goto('/?section=dispatch&dispatch_workspace=classic', {
-                waitUntil: 'domcontentloaded',
-            });
-            await page.getByRole('button', { name: 'Schedule board' }).click();
+            await page.goto(
+                '/?section=dispatch&dispatch_mode=calendar&dispatch_period=day',
+                { waitUntil: 'domcontentloaded' },
+            );
 
             const board = page.getByRole('region', {
-                name: 'Schedule board section',
+                name: /^Daily schedule for /,
             });
-            const dateHeading = board.getByRole('heading', { level: 2 });
+            const date = page.getByRole('group', { name: 'Schedule date' });
+            const dayWords = date.locator('label');
+            const backToToday = date.getByRole('button', {
+                name: 'Today',
+                exact: true,
+            });
 
-            await expect(board.getByText('Day view')).toBeVisible();
-            await expect(dateHeading).toContainText('Today');
+            await expect(board).toBeVisible();
             await expect(
-                board.getByRole('button', { name: 'Show previous day' }),
+                page
+                    .getByRole('group', { name: 'Schedule display' })
+                    .getByRole('button', { name: 'Day', exact: true }),
+            ).toHaveAttribute('aria-pressed', 'true');
+            await expect(dayWords).toContainText('Today');
+            await expect(
+                date.getByRole('button', { name: 'Previous day' }),
             ).toBeVisible();
             await expect(
-                board.getByRole('button', { name: 'Show next day' }),
+                date.getByRole('button', { name: 'Next day' }),
             ).toBeVisible();
-            await expect(
-                board.getByRole('button', { name: 'Show today' }),
-            ).toBeVisible();
-            await expect(
-                board.getByText('1 scheduled job', { exact: true }),
-            ).toBeVisible();
+            await expect(backToToday).toHaveCount(0);
+            await expect.poll(() => scheduledOnBoard(board)).toBe(1);
 
-            await board.getByRole('button', { name: 'Show next day' }).click();
+            await date.getByRole('button', { name: 'Next day' }).click();
 
-            await expect(dateHeading).not.toContainText('Today');
-            await expect(
-                board.getByText(/^[34] scheduled jobs$/),
-            ).toBeVisible();
-
-            await board
-                .getByRole('button', { name: 'personnel', exact: true })
-                .click();
+            await expect(dayWords).not.toContainText('Today');
+            await expect
+                .poll(async () =>
+                    [3, 4].includes(await scheduledOnBoard(board)),
+                )
+                .toBe(true);
             await expect(
                 board.getByText(/Browser Crane Operator|Browser Driver/),
             ).toBeVisible();
             await expect(
-                board.getByText('Browser Dispatcher', { exact: true }),
+                board.getByText('Browser Manager', { exact: true }),
             ).toHaveCount(0);
             await expect(
                 board.getByText('Browser Admin', { exact: true }),
             ).toHaveCount(0);
 
-            await board.getByRole('button', { name: 'Show today' }).click();
-            await expect(dateHeading).toContainText('Today');
-            await expect(
-                board.getByText('1 scheduled job', { exact: true }),
-            ).toBeVisible();
+            await backToToday.click();
+            await expect(dayWords).toContainText('Today');
+            await expect.poll(() => scheduledOnBoard(board)).toBe(1);
         });
 
         test('schedule board provides week and month planning views', async ({
@@ -504,48 +545,62 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             const fixtures = browserFixtures();
 
             await signIn(page, fixtures.users.dispatcher, fixtures.password);
-            await page.goto('/?view=dispatch&dispatch_workspace=classic', {
-                waitUntil: 'domcontentloaded',
+            await page.goto(
+                '/?view=dispatch&dispatch_mode=calendar&dispatch_period=day',
+                { waitUntil: 'domcontentloaded' },
+            );
+
+            const display = page.getByRole('group', {
+                name: 'Schedule display',
             });
-            await page.getByRole('button', { name: 'Schedule board' }).click();
-
-            const board = page.getByRole('region', {
-                name: 'Schedule board section',
+            const date = page.getByRole('group', { name: 'Schedule date' });
+            const backToToday = date.getByRole('button', {
+                name: 'Today',
+                exact: true,
+            });
+            const week = display.getByRole('button', {
+                name: 'Week',
+                exact: true,
             });
 
-            await board
-                .getByRole('button', { name: 'week', exact: true })
-                .click();
-            await expect(board.getByText('Week view')).toBeVisible();
+            await week.click();
+            await expect(week).toHaveAttribute('aria-pressed', 'true');
             await expect(
-                board.getByRole('button', { name: 'Show current week' }),
+                page.getByRole('region', { name: 'Week board' }),
             ).toBeVisible();
             await expect(
-                board.getByRole('grid', { name: 'Weekly resource schedule' }),
+                page.getByRole('grid', {
+                    name: 'Dispatches by unit and day',
+                }),
+            ).toBeVisible();
+            await expect(backToToday).toHaveCount(0);
+
+            await date.getByRole('button', { name: 'Next week' }).click();
+            await date.getByRole('button', { name: 'Next week' }).click();
+            await expect(
+                date.getByRole('button', { name: 'Previous week' }),
+            ).toBeVisible();
+            await backToToday.click();
+            await expect(backToToday).toHaveCount(0);
+
+            const month = display.getByRole('button', {
+                name: 'Month',
+                exact: true,
+            });
+            await month.click();
+            await expect(month).toHaveAttribute('aria-pressed', 'true');
+            await expect(
+                page.getByRole('region', { name: 'Month calendar' }),
+            ).toBeVisible();
+            await expect(
+                page.getByRole('grid', { name: 'Dispatches by day' }),
             ).toBeVisible();
 
-            await board.getByRole('button', { name: 'Show next week' }).click();
+            await date.getByRole('button', { name: 'Next month' }).click();
             await expect(
-                board.getByRole('button', { name: 'Show previous week' }),
+                date.getByRole('button', { name: 'Previous month' }),
             ).toBeVisible();
-
-            await board
-                .getByRole('button', { name: 'month', exact: true })
-                .click();
-            await expect(board.getByText('Month view')).toBeVisible();
-            await expect(
-                board.getByRole('button', { name: 'Show current month' }),
-            ).toBeVisible();
-            await expect(
-                board.getByRole('grid', { name: /dispatch schedule/ }),
-            ).toBeVisible();
-
-            await board
-                .getByRole('button', { name: 'Show next month' })
-                .click();
-            await expect(
-                board.getByRole('button', { name: 'Show previous month' }),
-            ).toBeVisible();
+            await expect(backToToday).toBeVisible();
         });
     });
 
@@ -764,25 +819,35 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=dispatch&dispatch_workspace=classic');
-        await page.getByRole('button', { name: /R6-BROWSER-001/ }).click();
+        const details = await openOnDesk(page, 'R6-BROWSER-001', 1);
 
-        const assignResources = page
-            .getByRole('link', { name: /Assign resources|Manage assignments/ })
-            .first();
-        await expect(assignResources).toBeVisible();
-        await expect(assignResources).toHaveAttribute(
-            'href',
-            /return_to=%2F%3Fdispatch_workspace%3Dclassic%26view%3Ddispatch/,
-        );
-        await assignResources.click();
+        await details
+            .getByRole('button', {
+                name: 'Assign crew & equipment',
+                exact: true,
+            })
+            .click();
+        await expect(page).toHaveURL(/\/operations\/dispatch-jobs\/\d+/);
+        const returnTo = new URL(page.url()).searchParams.get('return_to');
+        expect(returnTo).toMatch(/^\/\?/);
+        expect(returnTo).toContain('view=dispatch');
+        expect(returnTo).toContain('dispatch_q=R6-BROWSER-001');
+        expect(returnTo).toMatch(/dispatch_job=\d+/);
         await expect(
             page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
 
+        // The first step closes the assign view, the second returns to the desk.
         await page.getByRole('link', { name: 'Back to dispatch' }).click();
-        await expect(page).toHaveURL(/dispatch_workspace=classic/);
+        await expect(
+            page.getByRole('heading', { name: 'Assign crew & equipment' }),
+        ).toHaveCount(0);
+        await page.getByRole('link', { name: 'Back to dispatch' }).click();
         await expect(page).toHaveURL(/view=dispatch/);
+        await expect(page).toHaveURL(/dispatch_q=R6-BROWSER-001/);
+        await expect(
+            page.getByRole('region', { name: 'Dispatch details' }),
+        ).toBeVisible();
     });
 
     test('operational attention presents a prioritized, filterable action queue', async ({
@@ -791,102 +856,70 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=dispatch&dispatch_workspace=classic');
-        await page
-            .getByRole('button', { name: /Operational attention/ })
-            .click();
+        const answer = page.waitForResponse(
+            (response) =>
+                response.url().includes('/operations/dispatch-desk/jobs') &&
+                response.url().includes('attention=1'),
+        );
+        await page.goto('/?view=dispatch&dispatch_attention=1');
+        const { jobs, total } = (await (await answer).json()) as {
+            jobs: Array<{
+                id: number;
+                reference: string;
+                scheduled_start: string | null;
+            }>;
+            total: number;
+        };
 
+        const filter = page.getByRole('button', { name: /^Needs attention/ });
+        const list = page.getByRole('region', { name: 'Dispatch list' });
+        const rows = list.locator('button[id^="dispatch-row-"]');
+        await expect(filter).toHaveAttribute('aria-pressed', 'true');
         await expect(
-            page.getByRole('heading', {
-                name: 'Operational attention',
-            }),
+            list.getByText('Needs attention · all dates'),
         ).toBeVisible();
+        await expect(rows).not.toHaveCount(0);
+        // One number, said the same way by the filter and the list.
+        await expect(filter).toContainText(`Needs attention ${total}`);
         await expect(
-            page.getByRole('tablist', {
-                name: 'Operational attention filters',
-            }),
+            page.getByRole('status').filter({ hasText: 'across all dates' }),
+        ).toContainText(String(total));
+
+        // Soonest first, then by reference.
+        const startOf = (value: string | null) =>
+            value ? Date.parse(value) : Number.MAX_SAFE_INTEGER;
+        const expected = [...jobs]
+            .sort(
+                (left, right) =>
+                    startOf(left.scheduled_start) -
+                        startOf(right.scheduled_start) ||
+                    left.reference.localeCompare(right.reference),
+            )
+            .map((job) => `dispatch-row-${job.id}`);
+        expect(
+            await rows.evaluateAll((buttons) => buttons.map((row) => row.id)),
+        ).toEqual(expected);
+
+        const search = page.getByLabel('Search dispatches');
+        await search.fill('NOTHING-MATCHES-THIS');
+        await expect(
+            list.getByText('No dispatches match these filters'),
         ).toBeVisible();
-        await expect(
-            page.getByRole('tab', { name: /All attention/ }),
-        ).toHaveAttribute('aria-selected', 'true');
-        await expect(
-            page.getByRole('heading', { name: /items? to review/ }),
-        ).toBeVisible();
-        await expect(
-            page.locator('[data-conflict-row="true"]'),
-        ).not.toHaveCount(0);
+        await search.fill('');
+        await expect(rows).not.toHaveCount(0);
 
-        const attentionOrder = await page
-            .locator('[data-conflict-row="true"]')
-            .evaluateAll((rows) =>
-                rows.map((row) => ({
-                    severity: row.getAttribute('data-attention-severity') ?? '',
-                    scheduledAt:
-                        row.getAttribute('data-attention-scheduled-at') ?? '',
-                    priority: row.getAttribute('data-attention-priority') ?? '',
-                    id: row.getAttribute('data-attention-id') ?? '',
-                })),
-            );
-        const severityRank = { danger: 0, warning: 1, info: 2 } as const;
-        const priorityRank = { emergency: 0, priority: 1, routine: 2 } as const;
-        const expectedOrder = [...attentionOrder].sort((left, right) => {
-            const severityDifference =
-                severityRank[left.severity as keyof typeof severityRank] -
-                severityRank[right.severity as keyof typeof severityRank];
-
-            if (severityDifference !== 0) {
-                return severityDifference;
-            }
-
-            const leftSchedule = left.scheduledAt
-                ? Date.parse(left.scheduledAt)
-                : Number.MAX_SAFE_INTEGER;
-            const rightSchedule = right.scheduledAt
-                ? Date.parse(right.scheduledAt)
-                : Number.MAX_SAFE_INTEGER;
-            const normalizedLeftSchedule = Number.isNaN(leftSchedule)
-                ? Number.MAX_SAFE_INTEGER
-                : leftSchedule;
-            const normalizedRightSchedule = Number.isNaN(rightSchedule)
-                ? Number.MAX_SAFE_INTEGER
-                : rightSchedule;
-
-            if (normalizedLeftSchedule !== normalizedRightSchedule) {
-                return normalizedLeftSchedule - normalizedRightSchedule;
-            }
-
-            const priorityDifference =
-                (priorityRank[left.priority as keyof typeof priorityRank] ??
-                    3) -
-                (priorityRank[right.priority as keyof typeof priorityRank] ??
-                    3);
-
-            return priorityDifference !== 0
-                ? priorityDifference
-                : left.id.localeCompare(right.id);
-        });
-        expect(attentionOrder).toEqual(expectedOrder);
-
-        const allTab = page.getByRole('tab', { name: /All attention/ });
-        await allTab.focus();
-        await page.keyboard.press('ArrowRight');
-        await expect(page.getByRole('tab', { name: /Overlaps/ })).toBeFocused();
-        await expect(
-            page.getByText('Overlaps checks are clear', { exact: true }),
-        ).toBeVisible();
-        await expect(
-            page.getByLabel('Operational attention status'),
-        ).toContainText('operational attention');
-
-        const unassignedTab = page.getByRole('tab', { name: /Unassigned/ });
-        await unassignedTab.click();
-        await expect(unassignedTab).toHaveAttribute('aria-selected', 'true');
-        await expect(
-            page.getByRole('link', { name: /Assign resources for/ }).first(),
-        ).toBeVisible();
-        await page
-            .getByRole('link', { name: /Assign resources for/ })
+        await list
+            .getByRole('row')
+            .filter({ hasText: /Needs (more )?(crew|equipment)/ })
             .first()
+            .getByRole('button')
+            .click();
+        await page
+            .getByRole('region', { name: 'Dispatch details' })
+            .getByRole('button', {
+                name: 'Assign crew & equipment',
+                exact: true,
+            })
             .click();
         await expect(page).toHaveURL(/\/operations\/dispatch-jobs\/\d+/);
         await expect(
@@ -903,13 +936,16 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         for (const width of [390, 1280]) {
             await page.setViewportSize({ width, height: 844 });
-            await page.goto('/?view=dispatch&dispatch_workspace=classic');
-            await page
-                .getByRole('button', { name: /Operational attention/ })
-                .click();
+            await page.goto('/?view=dispatch&dispatch_attention=1');
 
+            const row = page
+                .getByRole('region', { name: 'Dispatch list' })
+                .locator('button[id^="dispatch-row-"]')
+                .first();
+            await expect(row).toBeVisible();
+            await row.click();
             await expect(
-                page.locator('[data-conflict-row="true"]').first(),
+                page.getByRole('region', { name: 'Dispatch details' }),
             ).toBeVisible();
             const hasHorizontalOverflow = await page.evaluate(
                 () => document.documentElement.scrollWidth > window.innerWidth,

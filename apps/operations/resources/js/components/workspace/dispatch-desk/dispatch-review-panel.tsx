@@ -11,7 +11,7 @@ import { JobSosMark } from '@/components/sos/active-sos';
 import { DetailPanel, PriorityBadge } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { formatWorkWindow } from '@/lib/formatters';
 import {
     acceptsNewAssignments,

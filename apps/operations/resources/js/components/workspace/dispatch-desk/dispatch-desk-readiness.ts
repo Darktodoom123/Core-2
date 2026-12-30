@@ -1,5 +1,5 @@
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import {
     declinedNames,

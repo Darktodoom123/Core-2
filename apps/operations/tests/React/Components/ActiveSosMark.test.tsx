@@ -5,7 +5,7 @@ import { ActiveSosContext, ActiveSosMark } from '@/components/sos/active-sos';
 import { DeskJobTable } from '@/components/workspace/dispatch-desk/desk-job-table';
 import { MonthBoard } from '@/components/workspace/dispatch-desk/month-board';
 import { WeekBoard } from '@/components/workspace/dispatch-desk/week-board';
-import { ScheduleBoardTable } from '@/components/workspace/live-dispatch-workspace';
+import { ScheduleBoardTable } from '@/components/workspace/live-dispatch/schedule-board-table';
 import { localDateKey } from '@/lib/date-utils';
 import type {
     AssetViewModel,

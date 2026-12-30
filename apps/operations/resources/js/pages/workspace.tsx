@@ -32,7 +32,6 @@ export default function Workspace(props: WorkspacePageProps) {
         dispatchNeedsActionCount,
         pendingFuelCount,
         pageParams,
-        dispatchClassic,
         dispatchDirect,
         requestDirectExit,
         isLiveTrackingView,
@@ -86,7 +85,6 @@ export default function Workspace(props: WorkspacePageProps) {
                 primaryAction={primaryAction}
                 detailOpen={
                     (availableSection === 'dispatch' &&
-                        !dispatchClassic &&
                         (dispatchDetailOpen ||
                             pageParams.has('dispatch_job'))) ||
                     (availableSection === 'assets' &&

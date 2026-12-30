@@ -20,7 +20,7 @@ import {
     Skeleton,
 } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import {
@@ -408,7 +408,7 @@ export function DeskJobTable({
                             {job.title}
                         </span>
                         {late !== null && (
-                            <span className="mt-1 block text-xs leading-4 font-semibold text-warning tabular-nums">
+                            <span className="mt-1 block text-xs leading-4 font-semibold text-warning-strong tabular-nums">
                                 {late}
                             </span>
                         )}
@@ -478,7 +478,10 @@ export function DeskJobTable({
             className="@container min-w-0 bg-surface"
             aria-label="Dispatch list"
         >
-            <table className="w-full table-fixed border-collapse">
+            <table
+                aria-label="Dispatches"
+                className="w-full table-fixed border-collapse"
+            >
                 <thead className="sticky top-0 z-[1] bg-surface shadow-[0_2px_4px_0_rgb(16_24_40/0.08)]">
                     <tr className="h-9 border-b border-line text-left text-xs font-bold text-ink-soft">
                         {columns.map(([label, width]) => (

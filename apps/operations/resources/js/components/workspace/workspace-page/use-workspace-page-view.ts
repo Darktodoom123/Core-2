@@ -51,7 +51,6 @@ export function useWorkspacePageView({
             : page.url;
     const pageParams = new URLSearchParams(urlSearchOf(activeUrl));
     const sectionViewKey = availableSection ?? 'none';
-    const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
     const dispatchIncoming =
         pendingDispatchView === 'incoming' ||
         (pendingDispatchView === null &&
@@ -119,7 +118,6 @@ export function useWorkspacePageView({
               ? null
               : availableSection === 'dispatch' &&
                   sectionReady &&
-                  !dispatchClassic &&
                   props.capabilities.create_dispatch
                 ? {
                       id: 'new-dispatch-trigger',
@@ -274,7 +272,6 @@ export function useWorkspacePageView({
         activeUrl,
         pageParams,
         sectionViewKey,
-        dispatchClassic,
         dispatchIncoming,
         dispatchDirect,
         requestDirectExit,

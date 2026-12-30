@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSosJobIds } from '@/components/sos/active-sos';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { localDateKey } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
@@ -147,10 +147,11 @@ export function MonthBoard({
             month: 'short',
         }).format(day);
 
+    // Edge to edge on the narrowest phones: seven days need 44px each.
     return (
         <section
             aria-label="Month calendar"
-            className="min-w-0 overflow-clip rounded-xl border border-line bg-surface shadow-(--shadow-card)"
+            className="min-w-0 overflow-clip rounded-xl border border-line bg-surface shadow-(--shadow-card) max-[359px]:-mx-4 max-[359px]:rounded-none max-[359px]:border-x-0"
         >
             {toolbar}
             {pageNote && (
@@ -164,9 +165,9 @@ export function MonthBoard({
             {/* A phone fits seven short days; a tablet scrolls the full ones. */}
             <div
                 role="region"
-                aria-label="Month days"
+                aria-label="Month schedule days"
                 tabIndex={0}
-                className="mt-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring max-lg:overflow-x-auto"
+                className="workspace-scroll-region mt-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring max-lg:overflow-x-auto"
             >
                 <div
                     role="grid"

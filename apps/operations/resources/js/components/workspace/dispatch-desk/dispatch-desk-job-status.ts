@@ -1,4 +1,4 @@
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { crewAcceptance } from '@/lib/crew-acceptance';
 import {
     dateFromLocalKey,

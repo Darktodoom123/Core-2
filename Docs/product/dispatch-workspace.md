@@ -181,8 +181,8 @@ On phones, selecting a job reveals its details with a Back to results action.
 Returning restores the originating row focus and list scroll position, including
 after a separate detail-page visit when session storage is available.
 
-Field operators retain the assigned-work interface. The previous office surface
-is available with `dispatch_workspace=classic` for compatibility.
+The desk is the only office Dispatch screen. An old `dispatch_workspace=classic`
+link opens it.
 
 ## Current limits
 
