@@ -37,7 +37,7 @@ describe('Fleet record logs', () => {
                         id: 1,
                         type: 'post_repair',
                         result: 'failed',
-                        checklist: {},
+                        checklist: { brakes: false, steering: true },
                         findings: 'Brake pressure low',
                         completed_at: '2026-11-20T08:00:00+08:00',
                         technician_name: 'Shop Tech',
@@ -85,6 +85,8 @@ describe('Fleet record logs', () => {
         expect(
             await screen.findByText('Brake pressure low'),
         ).toBeInTheDocument();
+        expect(screen.getByText('Not ticked: Brakes')).toBeInTheDocument();
+        expect(screen.getByText('Ticked: Steering')).toBeInTheDocument();
         expect(
             screen.getByText(/Recorded by Shop Tech/, { exact: false }),
         ).toBeInTheDocument();

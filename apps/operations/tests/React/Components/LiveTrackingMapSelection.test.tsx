@@ -189,7 +189,7 @@ describe('LiveTrackingMap controlled selection', () => {
             screen.getByRole('button', { name: 'Show asset list' }),
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /^list$/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Units' }));
 
         const search = screen.getByRole('searchbox', {
             name: 'Search fleet map',

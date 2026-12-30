@@ -13,7 +13,7 @@ export function FleetDetailTabs({ state }: { state: FleetDetailPaneState }) {
     } = state;
 
     return (
-        <div className="relative -mx-4 border-b border-line md:-mx-5">
+        <div className="relative -mx-4 scroll-mt-20 border-b border-line bg-surface md:-mx-5 lg:sticky lg:top-0 lg:z-10 lg:scroll-mt-0">
             <div
                 ref={tabListRef}
                 className="flex min-w-0 scrollbar-none flex-nowrap gap-1 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)] px-4 md:px-5"
@@ -64,7 +64,7 @@ export function FleetDetailTabs({ state }: { state: FleetDetailPaneState }) {
                             {tab.count !== null && (
                                 <span
                                     className={cn(
-                                        'min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] leading-none font-semibold tabular-nums',
+                                        'min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs leading-none font-semibold tabular-nums',
                                         tab.countTone === 'danger'
                                             ? 'bg-danger-soft text-danger-strong'
                                             : tab.count > 0

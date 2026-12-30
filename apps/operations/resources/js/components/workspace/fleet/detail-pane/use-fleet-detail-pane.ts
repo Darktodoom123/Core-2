@@ -14,13 +14,18 @@ import type React from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { getFleetAssetCategoryLabel } from '@/components/workspace/fleet/fleet-asset-classification';
 import {
+    describeAssetLocation,
     getFleetLocationFreshnessLabel,
-    hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
-import type { FleetPrimaryBlockerAction } from '@/components/workspace/fleet/fleet-quick-action-toolbar';
+import {
+    awaitsPostRepairCheck,
+    releasableOrder,
+    resolveNextStep,
+} from '@/components/workspace/fleet/fleet-next-step';
+import type { FleetNextStep } from '@/components/workspace/fleet/fleet-next-step';
 import {
     getFleetReadiness,
-    isOnlyInUse,
+    stillBlockedNotice,
 } from '@/components/workspace/fleet/fleet-readiness';
 import { presentFleetSpecifications } from '@/components/workspace/fleet/fleet-specifications';
 import { usePreciseLocation } from '@/services/reverse-geocoder';
@@ -28,14 +33,12 @@ import type {
     AssetViewModel,
     DvirInspectionViewModel,
 } from '@/types/workspace';
-import {
-    DETAIL_TABS,
-    isWorkOrderPostRepairVerified,
-} from './fleet-detail-pane-helpers';
+import { DETAIL_TABS } from './fleet-detail-pane-helpers';
 import type {
     DetailTab,
     FleetDetailPaneProps,
 } from './fleet-detail-pane-helpers';
+import { useNextStepFocus } from './use-next-step-focus';
 
 export function useFleetDetailPane({
     asset,
@@ -69,8 +72,12 @@ export function useFleetDetailPane({
         | null
     >(null);
     const [showStatusModal, setShowStatusModal] = useState(false);
-    const [statusSuccessMessage, setStatusSuccessMessage] = useState<
+    const [savedStatusMessage, setStatusSuccessMessage] = useState<
         string | null
+    >(null);
+    // Names the unit, so a dialog left open never carries over to another one.
+    const [releaseDialogAssetId, setReleaseDialogAssetId] = useState<
+        number | null
     >(null);
     const [showLockdownModal, setShowLockdownModal] = useState(false);
     const [showReleaseUnitLinkModal, setShowReleaseUnitLinkModal] =
@@ -89,115 +96,45 @@ export function useFleetDetailPane({
         Partial<Record<DetailTab, HTMLButtonElement | null>>
     >({});
     const tabListRef = useRef<HTMLDivElement | null>(null);
+    const { nextStepRef, headingRef, focusNextStep } = useNextStepFocus();
 
-    const hasFreshLocation =
-        assetLocation &&
-        hasLocationCoordinates(assetLocation) &&
-        assetLocation.freshness_status === 'fresh';
     const hasActiveSos =
         activeSosIncidents !== undefined
             ? activeSosIncidents.length > 0
             : undefined;
-    const activeBlockingOrder =
-        asset.maintenance_work_orders.find(
-            (order) => order.dispatch_blocking && !order.released_at,
-        ) ?? null;
-    const activeOrderVerified = activeBlockingOrder
-        ? isWorkOrderPostRepairVerified(activeBlockingOrder, asset)
-        : false;
     const readiness = getFleetReadiness(asset);
+    const statusSuccessMessage =
+        savedStatusMessage && (stillBlockedNotice(asset) ?? savedStatusMessage);
 
-    const primaryBlockerAction: FleetPrimaryBlockerAction | null = (() => {
-        if (asset.is_dispatchable || isOnlyInUse(asset)) {
-            return null;
+    const openTab = (tab: DetailTab) => {
+        setActiveTab(tab);
+        // The tabs sit below the answer and the facts, so bring them into view.
+        tabListRef.current?.scrollIntoView?.({ block: 'start' });
+        tabRefs.current[tab]?.focus({ preventScroll: true });
+    };
+    const recordInspection = () => {
+        setActiveTab('inspections');
+        setInspectionRequest((count) => count + 1);
+    };
+    // Only a post-repair inspection moves a repaired unit on (BR-AST-005).
+    const inspectionType = awaitsPostRepairCheck(asset)
+        ? ('post_repair' as const)
+        : undefined;
+    const nextStep = resolveNextStep(asset, capabilities);
+    const orderToRelease = releasableOrder(asset);
+    const canRelease = capabilities.maintain_asset && orderToRelease !== null;
+    const takeNextStep = (step: FleetNextStep) => {
+        switch (step.kind) {
+            case 'inspect':
+                return recordInspection();
+            case 'release':
+                return setReleaseDialogAssetId(asset.id);
+            case 'status':
+                return setShowStatusModal(true);
+            case 'tab':
+                return openTab(step.tab);
         }
-
-        const blockers = asset.dispatchability?.blockers ?? [];
-        const firstBlocker =
-            blockers[0] ??
-            (asset.permit_compliance?.blocks_dispatch
-                ? {
-                      code: 'permit',
-                      label: 'Required permit is not valid',
-                      detail: '',
-                  }
-                : null);
-
-        if (!firstBlocker) {
-            return null;
-        }
-
-        switch (firstBlocker.code) {
-            case 'inspection':
-                return capabilities.inspect_asset
-                    ? {
-                          label: 'Record inspection',
-                          onClick: () => {
-                              setActiveTab('inspections');
-                              setInspectionRequest((count) => count + 1);
-                          },
-                      }
-                    : null;
-            case 'maintenance':
-                if (!capabilities.maintain_asset) {
-                    return null;
-                }
-
-                if (!activeBlockingOrder) {
-                    return {
-                        label: 'Open work order',
-                        onClick: () => setActiveTab('maintenance'),
-                    };
-                }
-
-                if (!activeBlockingOrder.completed_at) {
-                    return {
-                        label: 'Complete repair',
-                        onClick: () => setActiveTab('maintenance'),
-                    };
-                }
-
-                if (!activeOrderVerified) {
-                    return capabilities.inspect_asset
-                        ? {
-                              label: 'Record post-repair inspection',
-                              onClick: () => {
-                                  setActiveTab('inspections');
-                                  setInspectionRequest((count) => count + 1);
-                              },
-                          }
-                        : {
-                              label: 'Release to service',
-                              onClick: () => setActiveTab('maintenance'),
-                          };
-                }
-
-                return {
-                    label: 'Release to service',
-                    onClick: () => setActiveTab('maintenance'),
-                };
-            case 'preventive_maintenance':
-                return {
-                    label: 'View work orders',
-                    onClick: () => setActiveTab('maintenance'),
-                };
-            case 'permit':
-                return capabilities.update_asset_status
-                    ? {
-                          label: 'Add permit',
-                          onClick: () => setActiveTab('documents'),
-                      }
-                    : null;
-            default:
-                return capabilities.update_asset_status
-                    ? {
-                          label: 'Change status',
-                          onClick: () => setShowStatusModal(true),
-                          opensStatusChange: true,
-                      }
-                    : null;
-        }
-    })();
+    };
     const assetCategoryLabel = getFleetAssetCategoryLabel(asset);
     const specificationPresentation = presentFleetSpecifications(
         asset.specifications,
@@ -228,9 +165,13 @@ export function useFleetDetailPane({
     const dutyHistory = asset.hos?.duty_history ?? [];
     const equipmentUsage = asset.hos?.equipment_usage ?? null;
     const recentDutyHistory = dutyHistory.slice(-6).reverse();
-    const displayLocation = preciseLocation.startsWith('GPS ')
-        ? 'Location unavailable'
-        : preciseLocation;
+    const location = describeAssetLocation(asset, assetLocation);
+    const place =
+        location.kind !== 'position'
+            ? location.place
+            : preciseLocation.startsWith('GPS ')
+              ? 'Address not available'
+              : preciseLocation;
     const detailTabs: Array<{
         id: DetailTab;
         icon: LucideIcon;
@@ -301,30 +242,7 @@ export function useFleetDetailPane({
             : []),
     ];
 
-    // Keep the selected tab visible when the bar scrolls on narrow panes.
-    useEffect(() => {
-        const handleHeaderInspection = () => {
-            if (!capabilities.inspect_asset) {
-                return;
-            }
-
-            setActiveTab('inspections');
-            setInspectionRequest((count) => count + 1);
-        };
-
-        window.addEventListener(
-            'core2:fleet-record-inspection',
-            handleHeaderInspection,
-        );
-
-        return () =>
-            window.removeEventListener(
-                'core2:fleet-record-inspection',
-                handleHeaderInspection,
-            );
-    }, [capabilities.inspect_asset]);
-
-    const hasPrimaryBlocker = primaryBlockerAction !== null;
+    const hasPrimaryBlocker = nextStep !== null;
 
     useEffect(() => {
         onPrimaryBlockerChange?.(hasPrimaryBlocker);
@@ -332,6 +250,7 @@ export function useFleetDetailPane({
         return () => onPrimaryBlockerChange?.(false);
     }, [hasPrimaryBlocker, onPrimaryBlockerChange]);
 
+    // Keep the selected tab visible when the bar scrolls on narrow panes.
     useEffect(() => {
         const list = tabListRef.current;
         const tab = tabRefs.current[activeTab];
@@ -490,19 +409,26 @@ export function useFleetDetailPane({
         lockdownTriggerRef,
         tabRefs,
         tabListRef,
-        hasFreshLocation,
+        nextStepRef,
+        headingRef,
+        focusNextStep,
         hasActiveSos,
-        activeBlockingOrder,
-        activeOrderVerified,
         readiness,
-        primaryBlockerAction,
+        nextStep,
+        takeNextStep,
+        openTab,
+        recordInspection,
+        inspectionType,
+        orderToRelease,
+        canRelease,
+        releaseDialogAssetId,
+        setReleaseDialogAssetId,
         assetCategoryLabel,
         specificationPresentation,
         inspectionCount,
         dvirInspectionCount,
         maintenanceWorkOrdersCount,
         documentsCount,
-        preciseLocation,
         locationReportedAt,
         locationFreshnessLabel,
         latestWorkshopCheck,
@@ -510,7 +436,8 @@ export function useFleetDetailPane({
         dutyHistory,
         equipmentUsage,
         recentDutyHistory,
-        displayLocation,
+        location,
+        place,
         detailTabs,
         hasPrimaryBlocker,
         handleCloseLockdownModal,

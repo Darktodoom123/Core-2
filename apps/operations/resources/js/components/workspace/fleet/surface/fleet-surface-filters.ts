@@ -1,10 +1,13 @@
+import type {
+    FleetCategoryFilter,
+    FleetTriageException,
+} from '@/components/workspace/fleet/fleet-filter-options';
 import { FLEET_FILTER_VALUES } from '@/components/workspace/fleet/fleet-helpers';
 import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
 import { isFleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
+import { hasExpiringPermit } from '@/components/workspace/fleet/fleet-permit-status';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
-import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-queue';
 import { getFleetReadiness } from '@/components/workspace/fleet/fleet-readiness';
-import type { FleetTriageException } from '@/components/workspace/fleet/fleet-triage-bar';
 import type {
     AssetPaginationMeta,
     AssetViewModel,
@@ -44,9 +47,6 @@ export const PERMIT_FILTER_ISSUE = {
     permit_missing: 'missing',
 } as const satisfies Partial<Record<FleetTriageException, FleetPermitIssue>>;
 
-/** The exception menu's filters, plus the "Needs attention" chip. */
-export type FleetAttentionFilter = FleetTriageException | 'needs_attention';
-
 interface FleetFilterUrlState {
     search: string;
     category: FleetCategoryFilter;
@@ -65,6 +65,11 @@ export function hasDvirDefect(asset: AssetViewModel): boolean {
             asset.latest_dvir.status === 'critical_defect' ||
             asset.latest_dvir.status === 'defect_flagged'),
     );
+}
+
+/** Maintenance or a required permit falls due soon (FR-AST-007). */
+export function isDueSoon(asset: AssetViewModel): boolean {
+    return asset.next_pm_state === 'due_soon' || hasExpiringPermit(asset);
 }
 
 /** Cannot be dispatched for a reason other than being out on a job, as on the server. */

@@ -310,7 +310,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getAllByText(/Fresh location/i).length,
+            screen.getAllByText(/^Tracker position, /).length,
         ).toBeGreaterThanOrEqual(1);
     });
 

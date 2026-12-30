@@ -242,12 +242,10 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
 
             // Filter by "Transport" (excludes CRN-001 from the visible queue)
             fireEvent.click(
-                screen.getByRole('button', {
-                    name: 'Filter assets: All assets',
-                }),
+                screen.getByRole('button', { name: /^Filter assets/ }),
             );
             fireEvent.click(
-                screen.getByRole('menuitemradio', { name: 'Transport (2)' }),
+                screen.getByRole('button', { name: 'Transport (2)' }),
             );
 
             // The map/list selection remains authoritative and the mismatch is explicit.

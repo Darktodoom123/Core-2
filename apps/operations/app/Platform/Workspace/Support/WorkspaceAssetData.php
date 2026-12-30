@@ -3,6 +3,7 @@
 namespace App\Platform\Workspace\Support;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Queries\UnitsAtJobSite;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
@@ -131,6 +132,16 @@ final class WorkspaceAssetData
                     ->first();
             });
 
+        // A position answers where a unit is by itself; only the others need to know if they are at the site.
+        $hasPosition = static function (int $assetId) use ($latestByAsset): bool {
+            $latest = $latestByAsset->get($assetId);
+
+            return $latest instanceof LatestLocationDto && $latest->latitude !== null && $latest->longitude !== null;
+        };
+        $atSite = UnitsAtJobSite::among($activeAssignments->reject(
+            static fn (DispatchAssetAssignment $assignment): bool => $hasPosition((int) $assignment->operational_asset_id),
+        ));
+
         $telemetryUserIds = $latestByAsset->pluck('userId')->filter(static fn (mixed $id): bool => (int) $id > 0)->unique()->values()->all();
         $telemetryUsers = ! empty($telemetryUserIds)
             ? User::query()
@@ -179,7 +190,7 @@ final class WorkspaceAssetData
             }
         }
 
-        return $authorizedAssets->map(static function (OperationalAsset $asset) use ($activeAssignments, $blockedAssetIds, $commitments, $latestByAsset, $telemetryUsers, $telemetryJobs, $endedAssignments): LatestLocationDto {
+        return $authorizedAssets->map(static function (OperationalAsset $asset) use ($activeAssignments, $hasPosition, $atSite, $blockedAssetIds, $commitments, $latestByAsset, $telemetryUsers, $telemetryJobs, $endedAssignments): LatestLocationDto {
             $assignment = $activeAssignments->get($asset->id);
             $latestDto = $latestByAsset->get($asset->id);
 
@@ -220,6 +231,7 @@ final class WorkspaceAssetData
                 'reference' => $jobModel->reference,
                 'title' => $jobModel->title,
                 'site' => $jobModel->site,
+                ...($hasPosition((int) $asset->id) ? [] : ['at_site' => $assignment !== null && isset($atSite[(int) $assignment->id])]),
             ] : null;
 
             if ($latestDto !== null) {

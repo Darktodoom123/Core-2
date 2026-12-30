@@ -1,15 +1,26 @@
 import { useForm } from '@inertiajs/react';
 import { ClipboardCheck, Wrench } from 'lucide-react';
 import type { FormEvent } from 'react';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
+import { classifyFleetAsset } from '@/components/workspace/fleet/fleet-asset-classification';
+import {
+    checklistToSend,
+    passedProblem,
+    untickedChecklist,
+} from '@/components/workspace/fleet/fleet-checklist';
+import type { ChecklistTicks } from '@/components/workspace/fleet/fleet-checklist';
+import { FleetChecklistFields } from '@/components/workspace/fleet/fleet-checklist-fields';
+import { FleetChecklistSummary } from '@/components/workspace/fleet/fleet-checklist-summary';
 import {
     FleetEmptyState,
     FleetPill,
     FleetSectionHeader,
 } from '@/components/workspace/fleet/fleet-detail-primitives';
 import type { FleetPillTone } from '@/components/workspace/fleet/fleet-detail-primitives';
+import { FLEET_SAVE_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import { FleetInput } from '@/components/workspace/fleet/fleet-input';
+import { FleetTowerShiftLogs } from '@/components/workspace/fleet/fleet-tower-shift-logs';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type {
     AssetViewModel,
@@ -22,6 +33,28 @@ export interface FleetInspectionsSectionProps {
     canInspect: boolean;
     /** Each new value opens the record form, for example from a blocker. */
     openFormRequest?: number;
+    /** The type the next step calls for; the result is never assumed. */
+    openFormType?: InspectionTypeValue;
+    /** True while the Inspections tab is the one shown. */
+    isActive?: boolean;
+    /** Runs once an inspection is saved. */
+    onSaved?: () => void;
+}
+
+interface InspectionForm {
+    type: InspectionTypeValue | '';
+    result: InspectionResultValue | '';
+    checklist: ChecklistTicks;
+    findings: string;
+}
+
+function blankInspection(): InspectionForm {
+    return {
+        type: '',
+        result: '',
+        checklist: untickedChecklist(),
+        findings: '',
+    };
 }
 
 function workshopResultPill(result: string) {
@@ -49,12 +82,22 @@ export function FleetInspectionsSection({
     asset,
     canInspect,
     openFormRequest = 0,
+    openFormType,
+    isActive = false,
+    onSaved,
 }: FleetInspectionsSectionProps) {
     const [showForm, setShowForm] = useState(openFormRequest > 0);
-    const [customChecklistItem, setCustomChecklistItem] = useState('');
+    const checklistRef = useRef<HTMLFieldSetElement>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [handledFormRequest, setHandledFormRequest] =
         useState(openFormRequest);
+
+    const form = useForm<InspectionForm>(blankInspection());
+    const repairedOrders =
+        form.data.type === 'post_repair'
+            ? (asset.repaired_blocking_orders ?? [])
+            : [];
+    const checklist = checklistToSend(form.data.checklist, repairedOrders);
 
     if (openFormRequest !== handledFormRequest) {
         setHandledFormRequest(openFormRequest);
@@ -62,26 +105,12 @@ export function FleetInspectionsSection({
         if (openFormRequest > 0) {
             setSuccessMessage(null);
             setShowForm(true);
+
+            if (openFormType) {
+                form.setData('type', openFormType);
+            }
         }
     }
-
-    const form = useForm<{
-        type: InspectionTypeValue | '';
-        result: InspectionResultValue | '';
-        checklist: Record<string, boolean>;
-        findings: string;
-    }>({
-        type: '',
-        result: '',
-        checklist: {
-            brakes: true,
-            steering: true,
-            tires_or_tracks: true,
-            hydraulics: true,
-            lights_and_signals: true,
-        },
-        findings: '',
-    });
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
@@ -98,13 +127,31 @@ export function FleetInspectionsSection({
             return;
         }
 
+        const problem =
+            form.data.result === 'passed' ? passedProblem(checklist) : null;
+
+        if (problem) {
+            form.setError('checklist', problem);
+            checklistRef.current?.focus();
+
+            return;
+        }
+
+        form.transform((data) => ({ ...data, checklist }));
         form.post(`/operations/assets/${asset.id}/inspections`, {
+            only: FLEET_SAVE_PROPS,
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
                 setShowForm(false);
-                form.reset();
+                form.setData(blankInspection());
                 setSuccessMessage('Inspection record saved.');
+                onSaved?.();
+            },
+            onError: (errors) => {
+                if (errors.checklist) {
+                    checklistRef.current?.focus();
+                }
             },
         });
     };
@@ -163,7 +210,7 @@ export function FleetInspectionsSection({
             >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                        Latest workshop check
+                        Latest workshop inspection
                     </h4>
                     <span className="text-xs font-semibold text-ink-soft tabular-nums">
                         {workshopInspectionCount === null
@@ -176,13 +223,13 @@ export function FleetInspectionsSection({
                         workshopResultPill(latestWorkshopInspection.result)
                     ) : (
                         <p className="text-sm font-semibold text-ink">
-                            No workshop check recorded
+                            No workshop inspection recorded
                         </p>
                     )}
                     <p className="mt-1 text-xs text-ink-soft">
                         {latestWorkshopInspection
                             ? `Completed ${formatDateTime(latestWorkshopInspection.completed_at, 'date not recorded')}`
-                            : 'Record a check after maintenance or safety work'}
+                            : 'Record one after maintenance or safety work'}
                     </p>
                 </div>
             </section>
@@ -265,7 +312,7 @@ export function FleetInspectionsSection({
                                 value={form.data.type}
                                 data-autofocus
                                 onChange={(e) => {
-                                    form.clearErrors('type');
+                                    form.clearErrors('type', 'checklist');
                                     form.setData(
                                         'type',
                                         e.target.value as
@@ -300,7 +347,7 @@ export function FleetInspectionsSection({
                                 id={`inspection-result-${asset.id}`}
                                 value={form.data.result}
                                 onChange={(e) => {
-                                    form.clearErrors('result');
+                                    form.clearErrors('result', 'checklist');
                                     form.setData(
                                         'result',
                                         e.target.value as
@@ -330,93 +377,16 @@ export function FleetInspectionsSection({
                         </label>
                     </div>
 
-                    <div>
-                        <span className="text-xs font-semibold text-ink">
-                            Inspection checklist
-                        </span>
-                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                            {Object.entries(form.data.checklist).map(
-                                ([key, val]) => (
-                                    <label
-                                        key={key}
-                                        className="flex min-h-11 items-center gap-2 rounded-md border border-line px-3 text-sm text-ink"
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={val}
-                                            onChange={(e) =>
-                                                form.setData('checklist', {
-                                                    ...form.data.checklist,
-                                                    [key]: e.target.checked,
-                                                })
-                                            }
-                                            className="h-4 w-4 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
-                                        />
-                                        <span>{humanize(key)}</span>
-                                    </label>
-                                ),
-                            )}
-                        </div>
-                        <div className="mt-2.5 flex items-center gap-2">
-                            <input
-                                type="text"
-                                value={customChecklistItem}
-                                onChange={(e) =>
-                                    setCustomChecklistItem(e.target.value)
-                                }
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        const normalized = customChecklistItem
-                                            .trim()
-                                            .toLowerCase()
-                                            .replace(/[^a-z0-9]+/g, '_')
-                                            .replace(/^_+|_+$/g, '');
-
-                                        if (
-                                            normalized &&
-                                            !(normalized in form.data.checklist)
-                                        ) {
-                                            form.setData('checklist', {
-                                                ...form.data.checklist,
-                                                [normalized]: true,
-                                            });
-                                            setCustomChecklistItem('');
-                                        }
-                                    }
-                                }}
-                                placeholder="Add custom checklist item…"
-                                aria-label="Custom checklist item"
-                                className="h-9 flex-1 rounded-lg border border-border-control bg-surface px-3 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
-                            />
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                disabled={!customChecklistItem.trim()}
-                                onClick={() => {
-                                    const normalized = customChecklistItem
-                                        .trim()
-                                        .toLowerCase()
-                                        .replace(/[^a-z0-9]+/g, '_')
-                                        .replace(/^_+|_+$/g, '');
-
-                                    if (
-                                        normalized &&
-                                        !(normalized in form.data.checklist)
-                                    ) {
-                                        form.setData('checklist', {
-                                            ...form.data.checklist,
-                                            [normalized]: true,
-                                        });
-                                        setCustomChecklistItem('');
-                                    }
-                                }}
-                            >
-                                Add item
-                            </Button>
-                        </div>
-                    </div>
+                    <FleetChecklistFields
+                        groupRef={checklistRef}
+                        ticks={checklist}
+                        repairedOrders={repairedOrders}
+                        error={form.errors.checklist}
+                        onChange={(ticks) => {
+                            form.clearErrors('checklist');
+                            form.setData('checklist', ticks);
+                        }}
+                    />
 
                     <FleetInput
                         label="Findings / Remarks"
@@ -488,6 +458,7 @@ export function FleetInspectionsSection({
                                         </div>
                                         {workshopResultPill(ins.result)}
                                     </div>
+                                    <FleetChecklistSummary inspection={ins} />
                                     {ins.findings && (
                                         <p className="rounded-md bg-surface-subtle px-3 py-2 text-sm text-ink-soft">
                                             {ins.findings}
@@ -498,6 +469,10 @@ export function FleetInspectionsSection({
                         </ul>
                     )}
                 </section>
+            )}
+
+            {isActive && classifyFleetAsset(asset) === 'tower_cranes' && (
+                <FleetTowerShiftLogs assetId={asset.id} />
             )}
         </div>
     );

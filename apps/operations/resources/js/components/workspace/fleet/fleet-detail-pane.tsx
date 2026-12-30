@@ -1,14 +1,13 @@
 import { ArrowLeft } from 'lucide-react';
 import { Button, InlineNotice, SectionCard } from '@/components/ui';
 import { AssetTripHistorySection } from '@/components/workspace/fleet/asset-trip-history-section';
-import { AssetUtilizationSection } from '@/components/workspace/fleet/asset-utilization-section';
 import { DvirWalkaroundModal } from '@/components/workspace/fleet/dvir-walkaround-modal';
 import { FleetBlockerStrip } from '@/components/workspace/fleet/fleet-blocker-strip';
 import { FleetDocumentsSection } from '@/components/workspace/fleet/fleet-documents-section';
 import { FleetDvirSection } from '@/components/workspace/fleet/fleet-dvir-section';
+import { FleetFactGrid } from '@/components/workspace/fleet/fleet-fact-grid';
 import { FleetInspectionsSection } from '@/components/workspace/fleet/fleet-inspections-section';
 import { FleetMaintenanceSection } from '@/components/workspace/fleet/fleet-maintenance-section';
-import { SafetyLockoutBanner } from '@/components/workspace/fleet/safety-lockout-banner';
 import { FleetAssetProfile } from './detail-pane/fleet-asset-profile';
 import { FleetCurrentOperation } from './detail-pane/fleet-current-operation';
 import { FleetDetailDialogs } from './detail-pane/fleet-detail-dialogs';
@@ -27,74 +26,96 @@ export function FleetDetailPane(props: FleetDetailPaneProps) {
         capabilities,
         onBackToList,
         activeTab,
-        setActiveTab,
+        openTab,
+        recordInspection,
         inspectionRequest,
-        setInspectionRequest,
+        inspectionType,
         showDvirModal,
         setShowDvirModal,
         selectedDvir,
         setSelectedDvir,
         statusSuccessMessage,
-        primaryBlockerAction,
+        nextStep,
+        takeNextStep,
+        nextStepRef,
+        focusNextStep,
+        canRelease,
+        setReleaseDialogAssetId,
+        location,
+        place,
+        canOpenWeeklyReport,
     } = state;
 
     return (
         <SectionCard
             elevation={2}
-            className="@container flex min-h-0 flex-col gap-4 p-4 md:p-5 lg:h-full lg:flex-1 lg:overflow-hidden [&>*]:shrink-0"
+            className="@container flex min-h-0 flex-col p-0 lg:h-full lg:flex-1 lg:overflow-hidden"
         >
-            {onBackToList && (
-                <div className="pb-2 lg:hidden">
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={onBackToList}
-                        className="inline-flex items-center gap-1.5"
-                    >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        Back to fleet list
-                    </Button>
-                </div>
-            )}
+            <div className="flex shrink-0 flex-col gap-4 px-4 pt-4 md:px-5 md:pt-5">
+                {onBackToList && (
+                    <div className="lg:hidden">
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={onBackToList}
+                            className="inline-flex items-center gap-1.5"
+                        >
+                            <ArrowLeft
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                            />
+                            Back
+                        </Button>
+                    </div>
+                )}
 
-            <FleetDetailHeader state={state} />
-
-            <FleetBlockerStrip
-                asset={asset}
-                capabilities={capabilities}
-                firstFixInHeader={primaryBlockerAction !== null}
-                onOpenTab={setActiveTab}
-                onRecordInspection={() => {
-                    setActiveTab('inspections');
-                    setInspectionRequest((count) => count + 1);
-                }}
-            />
-
-            {statusSuccessMessage && activeTab !== 'status' && (
-                <InlineNotice tone="success" title={statusSuccessMessage} />
-            )}
-
-            <FleetDetailDialogs state={state} />
-
-            <FleetDetailTabs state={state} />
-
+                <FleetDetailHeader state={state} />
+            </div>
             <div
-                className="min-h-0 space-y-6 pt-1 lg:flex-1 lg:shrink! lg:overflow-y-auto lg:overscroll-contain"
+                className="flex min-h-0 flex-col gap-4 p-4 md:p-5 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain [&>*]:shrink-0"
                 role="region"
                 aria-label="Asset detail content"
                 tabIndex={0}
             >
-                {/* Safety Lockout Alert Banner */}
-                {asset.lockout?.is_locked_out && (
-                    <SafetyLockoutBanner
-                        lockout={asset.lockout}
-                        assetId={asset.id}
-                        assetCode={asset.code}
-                        asset={asset}
-                        canMaintain={capabilities.maintain_asset}
-                        maintenanceWorkOrders={asset.maintenance_work_orders}
-                    />
+                <FleetBlockerStrip
+                    asset={asset}
+                    capabilities={capabilities}
+                    nextStep={
+                        nextStep && {
+                            label: nextStep.label,
+                            onClick: () => takeNextStep(nextStep),
+                        }
+                    }
+                    nextStepRef={nextStepRef}
+                    onRelease={
+                        canRelease &&
+                        asset.lockout?.is_locked_out &&
+                        nextStep?.kind !== 'release'
+                            ? () => setReleaseDialogAssetId(asset.id)
+                            : undefined
+                    }
+                    onOpenTab={openTab}
+                    onRecordInspection={recordInspection}
+                />
+
+                {statusSuccessMessage && activeTab !== 'status' && (
+                    <InlineNotice tone="success" title={statusSuccessMessage} />
                 )}
+
+                <FleetFactGrid
+                    asset={asset}
+                    location={location}
+                    place={place}
+                    weeklyReportHref={
+                        canOpenWeeklyReport
+                            ? `/operations?view=reports&report=asset&asset_id=${asset.id}`
+                            : null
+                    }
+                />
+
+                <FleetDetailDialogs state={state} />
+
+                <FleetDetailTabs state={state} />
 
                 {/* Overview */}
                 <div
@@ -105,10 +126,6 @@ export function FleetDetailPane(props: FleetDetailPaneProps) {
                     className="space-y-8"
                 >
                     <FleetCurrentOperation state={state} />
-
-                    {capabilities.view_asset_reports && (
-                        <AssetUtilizationSection key={asset.id} asset={asset} />
-                    )}
 
                     <FleetAssetProfile state={state} />
                 </div>
@@ -126,6 +143,9 @@ export function FleetDetailPane(props: FleetDetailPaneProps) {
                         asset={asset}
                         canInspect={capabilities.inspect_asset}
                         openFormRequest={inspectionRequest}
+                        openFormType={inspectionType}
+                        isActive={activeTab === 'inspections'}
+                        onSaved={focusNextStep}
                     />
                 </div>
 
@@ -138,6 +158,7 @@ export function FleetDetailPane(props: FleetDetailPaneProps) {
                     <FleetMaintenanceSection
                         asset={asset}
                         canMaintain={capabilities.maintain_asset}
+                        onStepSaved={focusNextStep}
                     />
                 </div>
 

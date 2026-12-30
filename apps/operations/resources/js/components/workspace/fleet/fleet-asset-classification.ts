@@ -13,6 +13,22 @@ export const FLEET_ASSET_CATEGORY_LABELS: Record<FleetAssetCategory, string> = {
     other: 'Other assets',
 };
 
+const UNIT_LABELS: Record<FleetAssetCategory, string> = {
+    tower_cranes: 'Tower crane',
+    mobile_cranes: 'Mobile crane',
+    heavy_equipment: 'Heavy equipment',
+    transport: 'Transport',
+    other: 'Other asset',
+};
+
+const COUNT_NOUNS: Record<FleetAssetCategory, readonly [string, string]> = {
+    mobile_cranes: ['mobile crane', 'mobile cranes'],
+    tower_cranes: ['tower crane', 'tower cranes'],
+    heavy_equipment: ['heavy equipment', 'heavy equipment'],
+    transport: ['transport unit', 'transport units'],
+    other: ['other asset', 'other assets'],
+};
+
 export interface ClassifiableFleetAsset {
     kind: string;
     subtype?: string | null;
@@ -123,14 +139,27 @@ export function filterFleetLocationsByCategory<
     );
 }
 
+/** The kind of one unit, in the server's words. */
 export function getFleetAssetCategoryLabel(
     asset: ClassifiableFleetAsset,
 ): string {
-    const category = classifyFleetAsset(asset);
+    return (
+        asset.category_label?.trim() || UNIT_LABELS[classifyFleetAsset(asset)]
+    );
+}
 
-    if (category === 'other' && asset.category_label?.trim()) {
-        return asset.category_label;
-    }
+/** "4 mobile cranes · 2 tower cranes": what a scope total is made of. */
+export function describeFleetKinds(
+    counts: Partial<Record<string, number>>,
+): string | null {
+    const parts = (Object.keys(COUNT_NOUNS) as FleetAssetCategory[]).flatMap(
+        (category) => {
+            const count = counts[category] ?? 0;
+            const [one, many] = COUNT_NOUNS[category];
 
-    return FLEET_ASSET_CATEGORY_LABELS[category];
+            return count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
+        },
+    );
+
+    return parts.length > 0 ? parts.join(' · ') : null;
 }

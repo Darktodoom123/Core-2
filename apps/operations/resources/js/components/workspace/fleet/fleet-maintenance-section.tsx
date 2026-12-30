@@ -96,13 +96,14 @@ export function FleetMaintenanceSection(props: FleetMaintenanceSectionProps) {
                     canOverride={asset.lockout?.can_override !== false}
                     hasOverduePmBlocker={hasOverduePmBlocker}
                     onClose={closeReleaseDialog}
-                    onReleased={(path) =>
+                    onReleased={(path) => {
                         setSuccessMessage(
                             path === 'override'
                                 ? 'Work order released by managerial override.'
                                 : 'Work order released after verification.',
-                        )
-                    }
+                        );
+                        props.onStepSaved?.();
+                    }}
                 />
             )}
         </div>

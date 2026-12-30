@@ -1,7 +1,11 @@
 import { Button, Modal } from '@/components/ui';
 import { FleetStatusModal } from '@/components/workspace/fleet/fleet-status-form';
+import { ReleaseToServiceDialog } from '@/components/workspace/fleet/maintenance/release-to-service-dialog';
 import { SafetyLockdownDialog } from '@/components/workspace/fleet/safety-lockdown-dialog';
-import { formatRecordedAt } from './fleet-detail-pane-helpers';
+import {
+    formatRecordedAt,
+    isWorkOrderPostRepairVerified,
+} from './fleet-detail-pane-helpers';
 import type { FleetDetailPaneState } from './use-fleet-detail-pane';
 
 export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
@@ -10,6 +14,7 @@ export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
         showStatusModal,
         setShowStatusModal,
         setStatusSuccessMessage,
+        focusNextStep,
         showLockdownModal,
         showReleaseUnitLinkModal,
         releaseLinkReason,
@@ -24,6 +29,10 @@ export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
         handleCloseLockdownModal,
         handleCloseReleaseUnitLinkModal,
         handleReleaseUnitLinkSubmit,
+        orderToRelease,
+        canRelease,
+        releaseDialogAssetId,
+        setReleaseDialogAssetId,
     } = state;
 
     return (
@@ -35,6 +44,25 @@ export function FleetDetailDialogs({ state }: { state: FleetDetailPaneState }) {
                     onClose={handleCloseLockdownModal}
                 />
             )}
+            {releaseDialogAssetId === asset.id &&
+                canRelease &&
+                orderToRelease && (
+                    <ReleaseToServiceDialog
+                        assetCode={asset.code}
+                        order={orderToRelease}
+                        verified={isWorkOrderPostRepairVerified(
+                            orderToRelease,
+                            asset,
+                        )}
+                        canOverride={asset.lockout?.can_override !== false}
+                        hasOverduePmBlocker={asset.dispatchability?.blockers?.some(
+                            (blocker) =>
+                                blocker.code === 'preventive_maintenance',
+                        )}
+                        onClose={() => setReleaseDialogAssetId(null)}
+                        onReleased={focusNextStep}
+                    />
+                )}
             <Modal
                 open={showReleaseUnitLinkModal}
                 onClose={handleCloseReleaseUnitLinkModal}

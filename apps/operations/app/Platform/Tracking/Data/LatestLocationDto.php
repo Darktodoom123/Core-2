@@ -11,7 +11,7 @@ final readonly class LatestLocationDto
     /**
      * @param  array{id: int, name: string}|null  $user
      * @param  array{id: int, code: string, name: string, kind: string, subtype?: ?string, category?: ?string, status?: ?string, status_label?: ?string, location?: ?string}|null  $asset
-     * @param  array{id: int, reference: string, title: string, site?: ?string}|null  $job
+     * @param  array{id: int, reference: string, title: string, site?: ?string, at_site?: bool}|null  $job
      */
     public function __construct(
         public int $id,
@@ -194,7 +194,7 @@ final readonly class LatestLocationDto
      *
      * @param  array{id: int, name: string}|null  $user
      * @param  array{id: int, code: string, name: string, kind: string, subtype?: ?string, category?: ?string, status?: ?string, status_label?: ?string, location?: ?string}|null  $asset
-     * @param  array{id: int, reference: string, title: string, site?: ?string}|null  $job
+     * @param  array{id: int, reference: string, title: string, site?: ?string, at_site?: bool}|null  $job
      */
     public function withHydratedEntities(
         ?array $user,

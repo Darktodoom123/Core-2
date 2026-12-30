@@ -33,6 +33,7 @@ it('reports null utilization when the asset has no scheduled time', function ():
         'scheduled_minutes' => 0,
         'utilization_percent' => null,
         'utilization_capped' => false,
+        'actual_percent' => null,
     ]);
 });
 
@@ -56,6 +57,7 @@ it('divides used minutes by scheduled minutes as a percentage', function (): voi
         'scheduled_minutes' => 480,
         'utilization_percent' => 62.5,
         'utilization_capped' => false,
+        'actual_percent' => 62.5,
     ]);
 });
 
@@ -66,6 +68,7 @@ it('caps utilization at 100 and flags it when use exceeds assigned time', functi
 
     expect($result['utilization_percent'])->toBe(100.0)
         ->and($result['utilization_capped'])->toBeTrue()
+        ->and($result['actual_percent'])->toBe(125.0)
         ->and($result['utilized_minutes'])->toBe(600);
 });
 

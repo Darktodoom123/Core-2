@@ -1,19 +1,16 @@
 import { router } from '@inertiajs/react';
-import { ClipboardCheck, List, Map as MapIcon } from 'lucide-react';
 import { useMemo } from 'react';
-import { Button } from '@/components/ui';
 import { classifyFleetAsset } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FLEET_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
-import { isFleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import { getFleetReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import {
     PERMIT_FILTER_ISSUE,
     hasDvirDefect,
+    isDueSoon,
     needsAttention,
 } from './fleet-surface-filters';
-import type { FleetAttentionFilter } from './fleet-surface-filters';
 import type { FleetSurfaceHookInputs } from './fleet-surface-hook-inputs';
 import type { FleetSurfaceFilterState } from './use-fleet-surface-filters';
 
@@ -32,7 +29,6 @@ export function useFleetSurfaceView({
     setLocalCategoryFilter,
     searchQuery,
     categoryFilter,
-    setWindowOpen,
     setFreeFromDraft,
     setFreeUntilDraft,
     appliedFreeFrom,
@@ -45,7 +41,7 @@ export function useFleetSurfaceView({
     scopeTab,
     setLocalScopeTab,
     fallbackDefaultAssetId,
-    setIsMobileDetailOpen,
+    openDetail,
     buildFleetFilterUrl,
     syncFleetFilterUrl,
 }: FleetSurfaceHookInputs & FleetSurfaceFilterState) {
@@ -140,6 +136,7 @@ export function useFleetSurfaceView({
 
     const loadedTriageCounts = useMemo(() => {
         let needs_attention = 0;
+        let due_soon = 0;
         let lockouts = 0;
         let blocking_orders = 0;
         let dvir_defects = 0;
@@ -181,10 +178,15 @@ export function useFleetSurfaceView({
             if (needsAttention(asset)) {
                 needs_attention += 1;
             }
+
+            if (isDueSoon(asset)) {
+                due_soon += 1;
+            }
         }
 
         return {
             needs_attention,
+            due_soon,
             lockouts,
             blocking_orders,
             dvir_defects,
@@ -198,13 +200,14 @@ export function useFleetSurfaceView({
     const triageCounts = serverCounts
         ? {
               needs_attention: serverCounts.needs_attention,
-              lockouts: serverCounts.exceptions.lockouts,
-              blocking_orders: serverCounts.exceptions.blocking_orders,
-              dvir_defects: serverCounts.exceptions.dvir_defects,
+              due_soon: serverCounts.exceptions.due_soon ?? 0,
+              lockouts: serverCounts.exceptions.lockouts ?? 0,
+              blocking_orders: serverCounts.exceptions.blocking_orders ?? 0,
+              dvir_defects: serverCounts.exceptions.dvir_defects ?? 0,
               stale_gps: loadedTriageCounts.stale_gps,
-              permit_expired: serverCounts.exceptions.permit_expired,
-              permit_expiring: serverCounts.exceptions.permit_expiring,
-              permit_missing: serverCounts.exceptions.permit_missing,
+              permit_expired: serverCounts.exceptions.permit_expired ?? 0,
+              permit_expiring: serverCounts.exceptions.permit_expiring ?? 0,
+              permit_missing: serverCounts.exceptions.permit_missing ?? 0,
           }
         : loadedTriageCounts;
 
@@ -281,6 +284,10 @@ export function useFleetSurfaceView({
 
             if (triageFilter === 'needs_attention') {
                 if (!needsAttention(asset)) {
+                    return false;
+                }
+            } else if (triageFilter === 'due_soon') {
+                if (!isDueSoon(asset)) {
                     return false;
                 }
             } else if (triageFilter === 'lockouts') {
@@ -369,17 +376,14 @@ export function useFleetSurfaceView({
     const selectedAssetUnavailable =
         selectedAssetId !== null && selectedAsset === null;
 
-    const handleSelectAsset = (assetId: number) => {
-        fleetQuery.selectAsset(assetId);
-        setIsMobileDetailOpen(true);
-    };
+    const handleSelectAsset = (assetId: number) => openDetail(assetId);
 
     const handleLocationSelect = (locationId: number) => {
         const matchedLocation = locations.find((l) => l.id === locationId);
 
+        // The pin only selects; the panel is not on screen until it is opened.
         if (matchedLocation?.asset?.id) {
             fleetQuery.selectAsset(matchedLocation.asset.id);
-            setIsMobileDetailOpen(true);
         }
     };
 
@@ -404,7 +408,6 @@ export function useFleetSurfaceView({
         setWindowError(null);
         setFreeFromDraft('');
         setFreeUntilDraft('');
-        setWindowOpen(false);
         setAppliedFreeFrom('');
         setAppliedFreeUntil('');
     };
@@ -461,58 +464,11 @@ export function useFleetSurfaceView({
     const showFilters =
         viewMode === 'list' &&
         (assets.length > 0 || hasActiveWindow || fleetQuery.hasFilters);
-    const viewToggle = (
-        <Button
-            size="sm"
-            variant="secondary"
-            className="h-9 text-xs font-medium"
-            onClick={() => changeView(viewMode === 'list' ? 'map' : 'list')}
-        >
-            {viewMode === 'list' ? (
-                <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-                <List className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {viewMode === 'list' ? 'Show map' : 'Show list'}
-        </Button>
-    );
-    const isHistoryView = isFleetHistoryView(viewMode);
-    const historyToggle = isHistoryView ? null : (
-        <Button
-            size="sm"
-            variant="secondary"
-            className="h-9 text-xs font-medium"
-            onClick={() => changeView('dvir')}
-        >
-            <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            History
-        </Button>
-    );
     const handleOpenAssetFromLog = (assetId: number) => {
-        fleetQuery.selectAsset(assetId);
-        setIsMobileDetailOpen(true);
-        changeView('list');
+        // One navigation: a second would be written from the old address.
+        openDetail(assetId, 'list');
+        setViewMode('list');
     };
-    const isNarrowed = Boolean(
-        serverCounts &&
-        (searchQuery.trim() || categoryFilter !== 'all' || hasActiveWindow),
-    );
-    const chips: Array<{
-        label: string;
-        value: FleetAttentionFilter | null;
-        count: number;
-    }> = [
-        {
-            label: isNarrowed ? 'All matching' : 'All',
-            value: null,
-            count: serverCounts?.total ?? counts.total,
-        },
-        {
-            label: 'Needs attention',
-            value: 'needs_attention',
-            count: triageCounts.needs_attention,
-        },
-    ];
 
     return {
         counts,
@@ -531,11 +487,7 @@ export function useFleetSurfaceView({
         serverScopeCounts: serverCounts?.scopes ?? null,
         hasActiveWindow,
         showFilters,
-        viewToggle,
-        isHistoryView,
-        historyToggle,
         handleOpenAssetFromLog,
-        chips,
     };
 }
 

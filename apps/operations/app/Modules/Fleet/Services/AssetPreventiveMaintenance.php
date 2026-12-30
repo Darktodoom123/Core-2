@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class AssetPreventiveMaintenance
 {
+    private const TIMEZONE = 'Asia/Manila';
+
     /**
      * Attach the latest released work order's `next_due_at` as a scalar subquery
      * so workspace view models can check overdue PM with zero extra queries.
@@ -51,11 +53,24 @@ final class AssetPreventiveMaintenance
      */
     public function dueBeforeForAssets(array $assetIds, ?CarbonInterface $workEnds = null): array
     {
+        $workEnds = CarbonImmutable::instance($workEnds ?? now());
+
+        return array_filter(
+            $this->latestDueForAssets($assetIds),
+            static fn (CarbonImmutable $dueAt): bool => $dueAt->lt($workEnds),
+        );
+    }
+
+    /**
+     * @param  list<int>  $assetIds
+     * @return array<int, CarbonImmutable> the due date of each asset's latest released order that set one (BR-AST-008)
+     */
+    public function latestDueForAssets(array $assetIds): array
+    {
         if ($assetIds === []) {
             return [];
         }
 
-        $workEnds = CarbonImmutable::instance($workEnds ?? now());
         $orders = MaintenanceWorkOrder::query()
             ->whereIn('operational_asset_id', $assetIds)
             ->whereNotNull('released_at')
@@ -64,26 +79,42 @@ final class AssetPreventiveMaintenance
             ->orderByDesc('id')
             ->get(['id', 'operational_asset_id', 'released_at', 'next_due_at']);
 
-        $seen = [];
         $due = [];
         foreach ($orders as $order) {
-            $assetId = (int) $order->operational_asset_id;
-            if (isset($seen[$assetId])) {
-                continue;
-            }
-            $seen[$assetId] = true;
-
             $dueAt = $order->next_due_at?->toImmutable();
-            if ($dueAt !== null && $dueAt->lt($workEnds)) {
-                $due[$assetId] = $dueAt;
+            if ($dueAt !== null) {
+                $due[(int) $order->operational_asset_id] ??= $dueAt;
             }
         }
 
         return $due;
     }
 
+    /** @return 'ok'|'due_soon'|'overdue'|'not_recorded' */
+    public static function state(?CarbonInterface $dueAt, ?CarbonInterface $now = null): string
+    {
+        $now ??= CarbonImmutable::now();
+
+        return match (true) {
+            $dueAt === null => 'not_recorded',
+            $dueAt->lt($now) => 'overdue',
+            $dueAt->lt(self::dueSoonEnds($now)) => 'due_soon',
+            default => 'ok',
+        };
+    }
+
+    /** The first moment that is no longer "due soon": the end of the last Manila day in the warning window. */
+    public static function dueSoonEnds(?CarbonInterface $now = null): CarbonImmutable
+    {
+        return CarbonImmutable::instance($now ?? now())
+            ->setTimezone(self::TIMEZONE)
+            ->startOfDay()
+            ->addDays((int) config('fleet.pm_warning_days', 14) + 1)
+            ->utc();
+    }
+
     public function describe(CarbonInterface $dueAt): string
     {
-        return CarbonImmutable::instance($dueAt)->timezone('Asia/Manila')->format('M j, Y g:i A');
+        return CarbonImmutable::instance($dueAt)->timezone(self::TIMEZONE)->format('M j, Y g:i A');
     }
 }

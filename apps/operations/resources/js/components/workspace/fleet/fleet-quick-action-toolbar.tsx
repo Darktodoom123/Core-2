@@ -1,5 +1,6 @@
 import {
     Camera,
+    ClipboardCheck,
     Link2Off,
     MapPin,
     MoreHorizontal,
@@ -7,6 +8,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
+import type { FleetNextStep } from '@/components/workspace/fleet/fleet-next-step';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -14,21 +16,13 @@ import type {
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
-export interface FleetPrimaryBlockerAction {
-    label: string;
-    onClick: () => void;
-    /** True when the action is the status change itself, so the toolbar shows it once. */
-    opensStatusChange?: boolean;
-}
-
 export interface FleetQuickActionToolbarProps {
     asset: AssetViewModel;
     assetLocation?: LocationUpdateViewModel | null;
     capabilities: WorkspaceCapabilities;
-    primaryBlockerAction?: FleetPrimaryBlockerAction | null;
-    onSelectTab?: (
-        tab: 'overview' | 'status' | 'inspections' | 'maintenance',
-    ) => void;
+    /** The step the answer above already offers, so the toolbar does not repeat it. */
+    nextStep?: FleetNextStep | null;
+    onRecordInspection?: () => void;
     onOpenStatusChange?: () => void;
     onOpenLockdown?: () => void;
     onOpenReleaseUnitLink?: () => void;
@@ -43,7 +37,8 @@ export function FleetQuickActionToolbar({
     asset,
     assetLocation,
     capabilities,
-    primaryBlockerAction = null,
+    nextStep = null,
+    onRecordInspection,
     onOpenStatusChange,
     onOpenLockdown,
     onOpenReleaseUnitLink,
@@ -68,7 +63,12 @@ export function FleetQuickActionToolbar({
     const canChangeStatus = Boolean(
         capabilities.update_asset_status &&
         onOpenStatusChange &&
-        !primaryBlockerAction?.opensStatusChange,
+        nextStep?.kind !== 'status',
+    );
+    const canRecordInspection = Boolean(
+        capabilities.inspect_asset &&
+        onRecordInspection &&
+        nextStep?.kind !== 'inspect',
     );
     const canTrack = Boolean(
         (capabilities.view_tracking ?? true) &&
@@ -86,7 +86,7 @@ export function FleetQuickActionToolbar({
     const hasBreakGlassMenu = canLockdown;
 
     const hasAnyAction =
-        Boolean(primaryBlockerAction) ||
+        canRecordInspection ||
         canChangeStatus ||
         canReleaseUnitLink ||
         canTrack ||
@@ -136,15 +136,18 @@ export function FleetQuickActionToolbar({
             role="toolbar"
             aria-label="Asset quick actions"
         >
-            {/* Single gold CTA: resolves the top dispatch blocker when present */}
-            {primaryBlockerAction && (
+            {canRecordInspection && (
                 <Button
                     size="sm"
-                    variant="primary"
-                    onClick={primaryBlockerAction.onClick}
+                    variant="secondary"
+                    onClick={onRecordInspection}
                     className="shrink-0"
                 >
-                    {primaryBlockerAction.label}
+                    <ClipboardCheck
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                    />
+                    Record inspection
                 </Button>
             )}
 
@@ -213,9 +216,12 @@ export function FleetQuickActionToolbar({
                 </Button>
             )}
 
-            {/* More menu housing break-glass destructive overrides (X2) */}
+            {/* Break-glass overrides (X2), at the end of the row so the menu opens back into the panel. */}
             {hasBreakGlassMenu && (
-                <div ref={moreContainerRef} className="relative shrink-0">
+                <div
+                    ref={moreContainerRef}
+                    className="relative ml-auto shrink-0"
+                >
                     <Button
                         ref={moreTriggerRef}
                         size="sm"
@@ -239,13 +245,13 @@ export function FleetQuickActionToolbar({
                             id={moreMenuId}
                             role="menu"
                             aria-label="More asset actions"
-                            className="elevation-4 absolute top-full right-0 z-30 mt-2 w-72 rounded-lg border border-border-raised bg-surface p-1.5"
+                            className="elevation-4 absolute top-full right-0 z-30 mt-2 w-72 max-w-[calc(100cqi-2rem)] rounded-lg border border-border-raised bg-surface p-1.5"
                         >
                             <div
                                 role="separator"
                                 className="my-1 border-t border-line first:hidden"
                             />
-                            <p className="px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
+                            <p className="px-2.5 py-1 text-xs font-semibold text-ink-soft">
                                 Break-glass
                             </p>
                             {canLockdown && (

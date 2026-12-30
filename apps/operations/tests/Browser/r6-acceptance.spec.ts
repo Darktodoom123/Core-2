@@ -135,36 +135,22 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto('/?view=assets');
 
-        const trigger = page.getByRole('button', {
-            name: /Filter assets:/,
-        });
-        await expect(trigger).toBeVisible();
-        await expect(trigger).toHaveAttribute(
-            'aria-label',
-            'Filter assets: All assets',
-        );
+        const trigger = page.getByRole('button', { name: /^Filter assets/ });
+        await expect(trigger).toHaveAccessibleName('Filter assets');
         await trigger.click();
 
-        const menu = page.getByRole('menu', {
-            name: 'Fleet asset category and state filters',
-        });
-        const mobileCranes = menu.getByRole('menuitemradio', {
-            name: /Mobile cranes/,
-        });
-        await mobileCranes.click();
-
+        const filters = page.getByRole('group', { name: 'Fleet filters' });
+        await filters.getByRole('button', { name: /Mobile cranes/ }).click();
         await expect(
-            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+            page.getByRole('button', {
+                name: 'Remove filter: Mobile cranes',
+            }),
         ).toBeVisible();
 
-        const updatedTrigger = page.getByRole('button', {
-            name: 'Filter assets: Mobile cranes',
-        });
-        await updatedTrigger.click();
-        await expect(menu).toBeVisible();
+        await trigger.click();
         await page.keyboard.press('Escape');
-        await expect(updatedTrigger).toBeFocused();
-        await expect(menu).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(filters).toBeHidden();
     });
 
     test('today readiness opens fleet map and fleet filters persist between map and list', async ({
@@ -184,36 +170,37 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             .click();
         await expect(page).toHaveURL(/view=assets/);
         await page
-            .getByRole('button', { name: 'Show map', exact: true })
+            .getByRole('group', { name: 'Fleet view' })
+            .getByRole('button', { name: 'Map', exact: true })
             .click();
         await expect(page).toHaveURL(/asset_view=map/);
 
         await page
-            .getByRole('button', { name: 'Show list', exact: true })
+            .getByRole('group', { name: 'Fleet view' })
+            .getByRole('button', { name: 'List', exact: true })
             .click();
-        const trigger = page.getByRole('button', {
-            name: 'Filter assets: All assets',
-        });
-        await trigger.click();
-        const menu = page.getByRole('menu', {
-            name: 'Fleet asset category and state filters',
-        });
-        await menu
-            .getByRole('menuitemradio', { name: /Mobile cranes/ })
+        await page.getByRole('button', { name: 'Filter assets' }).click();
+        await page
+            .getByRole('group', { name: 'Fleet filters' })
+            .getByRole('button', { name: /Mobile cranes/ })
             .click();
         await expect(
-            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+            page.getByRole('button', {
+                name: 'Remove filter: Mobile cranes',
+            }),
         ).toBeVisible();
 
         await page
-            .getByRole('button', { name: 'Show map', exact: true })
+            .getByRole('group', { name: 'Fleet view' })
+            .getByRole('button', { name: 'Map', exact: true })
             .click();
         await expect(page).toHaveURL(/asset_category=mobile_cranes/);
         await page
-            .getByRole('button', { name: 'Show list', exact: true })
+            .getByRole('group', { name: 'Fleet view' })
+            .getByRole('button', { name: 'List', exact: true })
             .click();
         await expect(
-            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+            page.getByRole('button', { name: 'Remove filter: Mobile cranes' }),
         ).toBeVisible();
     });
 

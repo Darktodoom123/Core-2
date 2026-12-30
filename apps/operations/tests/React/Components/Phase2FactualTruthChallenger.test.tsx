@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
@@ -190,7 +190,9 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             expect(
                 screen.queryByText(/Live GPS active/i),
             ).not.toBeInTheDocument();
-            expect(screen.getByText('Last known location')).toBeInTheDocument();
+            expect(
+                screen.getByText(/^(Tracker|Phone) position, /),
+            ).toBeInTheDocument();
 
             // 2. FleetQueue
             rerender(
@@ -214,7 +216,9 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             );
 
             expect(screen.queryByText(/GPS Live/i)).not.toBeInTheDocument();
-            expect(screen.getByText('Last known location')).toBeInTheDocument();
+            expect(
+                screen.getByText(/^(Tracker|Phone) position, /),
+            ).toBeInTheDocument();
         });
 
         it('renders "Location not recorded" (never "Base Yard") when asset location and telemetry are null', () => {
@@ -226,9 +230,10 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            expect(
-                screen.getByText('Location not recorded'),
-            ).toBeInTheDocument();
+            const where = within(
+                screen.getByRole('region', { name: /at a glance$/ }),
+            ).getByText('Where').parentElement!;
+            expect(where).toHaveTextContent('WhereNot recorded');
             expect(screen.queryByText(/Base Yard/i)).not.toBeInTheDocument();
         });
     });

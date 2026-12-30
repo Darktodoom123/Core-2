@@ -3,6 +3,8 @@ import { ShieldAlert } from 'lucide-react';
 import type { FormEvent } from 'react';
 import React, { useId, useRef, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
+import { FLEET_SAVE_PROPS } from '@/components/workspace/fleet/fleet-helpers';
+import { stillBlockedNotice } from '@/components/workspace/fleet/fleet-readiness';
 import { cn } from '@/lib/utils';
 import type { AssetStatusValue, AssetViewModel } from '@/types/workspace';
 
@@ -96,6 +98,7 @@ export function FleetStatusModal({
 
         setClientReasonError(null);
         form.post(`/operations/assets/${asset.id}/status`, {
+            only: FLEET_SAVE_PROPS,
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
@@ -290,7 +293,10 @@ export function FleetStatusForm({
     const [localSuccessMessage, setLocalSuccessMessage] = useState<
         string | null
     >(null);
-    const successMessage = statusSuccessMessage ?? localSuccessMessage;
+    const successMessage =
+        statusSuccessMessage ??
+        (localSuccessMessage &&
+            (stillBlockedNotice(asset) ?? localSuccessMessage));
 
     const openModal = () => {
         if (onOpenStatusModal) {

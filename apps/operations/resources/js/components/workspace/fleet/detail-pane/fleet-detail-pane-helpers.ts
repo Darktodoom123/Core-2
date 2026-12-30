@@ -1,3 +1,4 @@
+import { postRepairCheck } from '@/components/workspace/fleet/maintenance/post-repair-check';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type {
     AssetViewModel,
@@ -67,47 +68,5 @@ export function isWorkOrderPostRepairVerified(
     order: MaintenanceWorkOrderViewModel,
     asset: AssetViewModel,
 ): boolean {
-    if (!order.completed_at) {
-        return false;
-    }
-
-    const completedAtMs = new Date(order.completed_at).getTime();
-    const qualifyingInspection = [...(asset.inspections ?? [])]
-        .sort(
-            (a, b) =>
-                new Date(b.completed_at ?? 0).getTime() -
-                    new Date(a.completed_at ?? 0).getTime() || b.id - a.id,
-        )
-        .find(
-            (inspection) =>
-                inspection.result === 'passed' &&
-                inspection.type === 'post_repair' &&
-                Boolean(inspection.completed_at) &&
-                new Date(inspection.completed_at!).getTime() >= completedAtMs,
-        );
-
-    if (!qualifyingInspection?.completed_at) {
-        return false;
-    }
-
-    const verifiedAt = new Date(qualifyingInspection.completed_at).getTime();
-    const hasSubsequentLegacyDefect = (asset.inspections ?? []).some(
-        (inspection) =>
-            inspection.result !== 'passed' &&
-            Boolean(inspection.completed_at) &&
-            (new Date(inspection.completed_at!).getTime() > verifiedAt ||
-                (new Date(inspection.completed_at!).getTime() === verifiedAt &&
-                    inspection.id > qualifyingInspection.id)),
-    );
-    const hasSubsequentDvirDefect = [
-        ...(asset.dvir_inspections ?? []),
-        ...(asset.latest_dvir ? [asset.latest_dvir] : []),
-    ].some(
-        (dvir) =>
-            (dvir.has_defects || dvir.critical_defects_count > 0) &&
-            Boolean(dvir.completed_at) &&
-            new Date(dvir.completed_at!).getTime() > verifiedAt,
-    );
-
-    return !hasSubsequentLegacyDefect && !hasSubsequentDvirDefect;
+    return postRepairCheck(order, asset).state === 'verified';
 }

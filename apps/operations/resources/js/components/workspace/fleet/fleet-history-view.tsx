@@ -1,5 +1,5 @@
-import React from 'react';
 import { SegmentedTabs } from '@/components/ui/surface';
+import { FleetDefectCauses } from '@/components/workspace/fleet/fleet-defect-causes';
 import { FleetDvirLog } from '@/components/workspace/fleet/fleet-dvir-log';
 import {
     FleetInspectionLog,
@@ -59,6 +59,12 @@ export function FleetHistoryView({
                     <FleetDvirLog
                         initialScope={initialScope}
                         onOpenAsset={onOpenAsset}
+                        summary={(query, refreshKey) => (
+                            <FleetDefectCauses
+                                query={query}
+                                refreshKey={refreshKey}
+                            />
+                        )}
                     />
                 ) : tab === 'inspections' ? (
                     <FleetInspectionLog

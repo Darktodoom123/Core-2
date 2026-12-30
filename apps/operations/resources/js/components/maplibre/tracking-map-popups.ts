@@ -150,7 +150,7 @@ export function createTrackingLocationPopup(
             ...(location.recorded_location
                 ? [
                       {
-                          label: 'Recorded location',
+                          label: 'Asset register',
                           value: location.recorded_location,
                       },
                   ]

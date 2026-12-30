@@ -30,9 +30,24 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
         searchQuery,
         categoryFilter,
         mapCategoryFilter,
+        triageFilter,
+        setTriageFilter,
+        triageCounts,
+        freeFromDraft,
+        setFreeFromDraft,
+        freeUntilDraft,
+        setFreeUntilDraft,
+        appliedFreeFrom,
+        appliedFreeUntil,
+        windowError,
+        setWindowError,
+        handleApplyWindow,
+        handleClearWindow,
+        hasActiveWindow,
         scopeTab,
         isMobileDetailOpen,
         setIsMobileDetailOpen,
+        closeDetail,
         handleSearchChange,
         handleCategoryFilterChange,
         counts,
@@ -90,7 +105,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                     </span>
                     <Button
                         variant="secondary"
-                        onClick={() => changeView('list')}
+                        onClick={() => handleOpenAssetFromLog(selectedAsset.id)}
                     >
                         {`Open ${selectedAsset.code} details`}
                     </Button>
@@ -116,7 +131,8 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                 )}
 
             {viewMode !== 'list' ? null : assets.length === 0 &&
-              !isServerPaginated ? (
+              !isServerPaginated &&
+              !hasActiveWindow ? (
                 <SectionCard>
                     <EmptyState
                         icon={Truck}
@@ -145,6 +161,31 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                             onCategoryFilterChange={handleCategoryFilterChange}
                             counts={counts}
                             onClearFilters={handleClearFilters}
+                            triageFilter={triageFilter}
+                            onTriageFilterChange={setTriageFilter}
+                            triageCounts={triageCounts}
+                            isPaged={isServerPaginated}
+                            windowFilter={{
+                                fromDraft: freeFromDraft,
+                                untilDraft: freeUntilDraft,
+                                onFromChange: (value) => {
+                                    setWindowError(null);
+                                    setFreeFromDraft(value);
+                                },
+                                onUntilChange: (value) => {
+                                    setWindowError(null);
+                                    setFreeUntilDraft(value);
+                                },
+                                appliedFrom: isServerPaginated
+                                    ? fleetQuery.state.freeFrom
+                                    : appliedFreeFrom,
+                                appliedUntil: isServerPaginated
+                                    ? fleetQuery.state.freeUntil
+                                    : appliedFreeUntil,
+                                error: windowError,
+                                onApply: handleApplyWindow,
+                                onClear: handleClearWindow,
+                            }}
                             pagination={pagination}
                             pending={fleetQuery.pending}
                             onPageChange={(nextPage) => {
@@ -190,9 +231,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                                     activeSosIncidents={activeSosIncidents}
                                     capabilities={capabilities}
                                     onViewFullTracking={() => changeView('map')}
-                                    onBackToList={() =>
-                                        setIsMobileDetailOpen(false)
-                                    }
+                                    onBackToList={closeDetail}
                                     onPrimaryBlockerChange={
                                         onPrimaryBlockerChange
                                     }

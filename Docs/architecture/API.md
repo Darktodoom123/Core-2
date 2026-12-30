@@ -1,6 +1,6 @@
 # Core Transaction 2 — HTTP API
 
-**Last updated:** 2026-12-06  
+**Last updated:** 2026-12-28  
 **Current style:** Inertia page delivery with redirect/error/typed-flash mutations for the live workspace slice; REST API v2 (`/api/v2`) for next-gen dispatch domain commands; REST API v1 (`/api/v1`) for field mobile clients; Rental unrouted `/operations` controllers are transitional session-authenticated JSON-only boundaries.
 
 ## Conventions
@@ -306,6 +306,8 @@ Asset-document write routes stand in until Core 4 (`IF-C4-001`) connects, and pe
 | POST | `/operations/notifications/{notification}/read` | Mark an authorized notification as read | Redirect/flash or JSON |
 | GET | `/operations/reports/daily-summary` | Generate an authorized daily operations summary | Transitional JSON |
 | GET | `/operations/reports/weekly-fuel-summary` | Weekly aggregate fuel consumption, burn rate variances, and anomalies | Transitional JSON |
+| GET | `/operations/assets/{operationalAsset}/snapshot` | Next job, fuel and utilization of one asset this week ([FR-AST-008](../srs/m3-fleet.md)) | JSON |
+| GET | `/operations/dvir-defect-causes` | DVIR defects by stored category, last 90 days ([FR-DVR-005](../srs/m3-fleet.md)) | JSON |
 | POST | `/operations/gpt-recommendations` | Queue an authorized bounded recommendation | Redirect/flash |
 | POST | `/operations/gpt-recommendations/{recommendation}/accept` | Revalidate and accept a recommendation | Redirect/flash |
 | POST | `/operations/gpt-recommendations/{recommendation}/reject` | Reject a recommendation with an optional reason | Redirect/flash |

@@ -212,6 +212,30 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         vi.unstubAllGlobals();
     });
 
+    it('leaves recording an inspection to the asset panel, not the Fleet page header', async () => {
+        mockPageUrl = '/?view=assets';
+        window.history.replaceState({}, '', mockPageUrl);
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    initial_section: 'assets',
+                    selectedAsset: null,
+                })}
+            />,
+        );
+
+        expect(
+            await screen.findByText(
+                'No assets available',
+                {},
+                { timeout: 5000 },
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /record inspection/i }),
+        ).toBeNull();
+    }, 15000);
+
     it('requests sosEmergencyContacts for sos and sosHistory for reports, and recovers from section load failures with Retry and Go back', async () => {
         const visitMock = vi.mocked(router.visit);
 

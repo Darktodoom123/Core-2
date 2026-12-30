@@ -6,6 +6,7 @@ use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
+use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -160,12 +161,9 @@ final class ShiftHistoryQuery
     public function serialize(OperatorShift $shift, CarbonImmutable $now): array
     {
         $isOpen = $shift->status->isOpen();
-        $activeLog = $isOpen ? $shift->activeDutyLog : null;
+        $activeLog = $shift->runningDutyLog();
         $countedMinutes = DoleOperatingLimit::minutesUsed($shift, $activeLog, $now);
-        // The duty still running is not in the shift totals yet; without it the parts would not add up.
-        $running = static fn (DutyStatus $status): int => $activeLog !== null && $activeLog->duty_status === $status
-            ? (int) max(0, $activeLog->started_at->diffInMinutes($now))
-            : 0;
+        $minutes = ShiftMinutes::upTo($shift, $activeLog, $now);
 
         return [
             'id' => (int) $shift->id,
@@ -183,10 +181,10 @@ final class ShiftHistoryQuery
             'is_open' => $isOpen,
             'started_at' => $shift->started_at->toIso8601String(),
             'ended_at' => $shift->ended_at?->toIso8601String(),
-            'operating_minutes' => (int) $shift->operating_minutes + $running(DutyStatus::OPERATING),
-            'driving_minutes' => (int) $shift->driving_minutes + $running(DutyStatus::DRIVING),
-            'standby_minutes' => (int) $shift->standby_minutes + $running(DutyStatus::STANDBY),
-            'break_minutes' => (int) $shift->break_minutes + $running(DutyStatus::ON_BREAK),
+            'operating_minutes' => $minutes['operating'],
+            'driving_minutes' => $minutes['driving'],
+            'standby_minutes' => $minutes['standby'],
+            'break_minutes' => $minutes['break'],
             'counted_minutes' => $countedMinutes,
             'near_limit' => $countedMinutes >= DoleOperatingLimit::WARNING_MINUTES,
             'cap_reached' => $countedMinutes >= DoleOperatingLimit::CAP_MINUTES || $shift->status === ShiftStatus::LOCKED_OUT,

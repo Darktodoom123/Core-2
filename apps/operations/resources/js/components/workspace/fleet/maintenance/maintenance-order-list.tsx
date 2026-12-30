@@ -52,7 +52,12 @@ export function MaintenanceOrderList({
                         const isVerified = isOrderPostRepairVerified(order);
                         const steps: Array<[string, boolean]> = [
                             ['Opened', true],
-                            ['Repaired', Boolean(order.completed_at)],
+                            [
+                                isUnreleased || order.completed_at
+                                    ? 'Repaired'
+                                    : 'Not repaired',
+                                Boolean(order.completed_at),
+                            ],
                             [
                                 'Verified',
                                 // An override release was never verified.
@@ -120,8 +125,9 @@ export function MaintenanceOrderList({
                                                     </>
                                                 ) : (
                                                     <FleetPill tone="warning">
-                                                        Pending Repair
-                                                        Completion
+                                                        {isUnreleased
+                                                            ? 'Pending Repair Completion'
+                                                            : 'No repair recorded'}
                                                     </FleetPill>
                                                 )}
                                                 {order.next_due_at && (
@@ -209,7 +215,9 @@ export function MaintenanceOrderList({
                                                     <span className="sr-only">
                                                         {done
                                                             ? ' (done)'
-                                                            : ' (pending)'}
+                                                            : isUnreleased
+                                                              ? ' (pending)'
+                                                              : ' (skipped)'}
                                                     </span>
                                                 </span>
                                             </li>

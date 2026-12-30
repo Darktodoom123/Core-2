@@ -47,7 +47,7 @@ final class WorkspaceJobReportsQuery
             }
         }
 
-        $search = trim($filters['search'] ?? '');
+        $search = QueryText::from($filters['search'] ?? null);
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function (Builder $q) use ($pattern, $search): void {

@@ -22,6 +22,34 @@ export function shortPermitLabel(item: AssetPermitItemViewModel): string {
     return SHORT_LABELS[item.category] ?? item.label;
 }
 
+/** The same window the server warns in (`fleet.permit_warning_days`). */
+const WARNING_DAYS = 30;
+
+/** Permits still valid but close to expiry, soonest first, whatever the others say. */
+export function expiringPermits(
+    asset: AssetViewModel,
+): AssetPermitItemViewModel[] {
+    return (asset.permit_compliance?.items ?? [])
+        .filter(
+            (item) =>
+                item.state === 'valid' &&
+                item.days_left !== null &&
+                item.days_left <= WARNING_DAYS,
+        )
+        .sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0));
+}
+
+export function hasExpiringPermit(asset: AssetViewModel): boolean {
+    return (
+        asset.permit_compliance?.state === 'expiring' ||
+        expiringPermits(asset).length > 0
+    );
+}
+
+export function describeExpiry(item: AssetPermitItemViewModel): string {
+    return `${shortPermitLabel(item)} expires ${describeDaysLeft(item.days_left ?? 0)}`;
+}
+
 /** The single most urgent permit issue for an asset, if any. */
 export function getFleetPermitIssue(
     asset: AssetViewModel,
@@ -48,31 +76,24 @@ export function describeDaysLeft(daysLeft: number): string {
 export function getFleetPermitReminder(
     asset: AssetViewModel,
 ): FleetPermitReminder | null {
-    const items = (asset.permit_compliance?.items ?? []).filter(
+    const [first, ...more] = (asset.permit_compliance?.items ?? []).filter(
+        (item) => item.state === 'missing' && !item.blocks_dispatch,
+    );
+    const missing = first
+        ? `${shortPermitLabel(first)} not recorded${more.length > 0 ? `, +${more.length} more` : ''}`
+        : null;
+    const soonest = expiringPermits(asset).find(
         (item) => !item.blocks_dispatch,
     );
 
-    if (asset.permit_compliance?.state === 'expiring') {
-        const [soonest] = items
-            .filter((item) => item.state === 'valid' && item.days_left !== null)
-            .sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0));
+    if (soonest) {
+        const expiry = describeExpiry(soonest);
 
-        if (soonest) {
-            return {
-                tone: 'warning',
-                label: `${shortPermitLabel(soonest)} expires ${describeDaysLeft(soonest.days_left ?? 0)}`,
-            };
-        }
+        return {
+            tone: 'warning',
+            label: missing ? `${expiry} · ${missing}` : expiry,
+        };
     }
 
-    const [first, ...more] = items.filter((item) => item.state === 'missing');
-
-    if (!first) {
-        return null;
-    }
-
-    return {
-        tone: 'neutral',
-        label: `Reminder: ${shortPermitLabel(first)} not recorded${more.length > 0 ? `, +${more.length} more` : ''}`,
-    };
+    return missing ? { tone: 'neutral', label: `Reminder: ${missing}` } : null;
 }

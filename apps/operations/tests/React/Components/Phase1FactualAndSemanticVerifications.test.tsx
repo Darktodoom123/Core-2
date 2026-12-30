@@ -232,30 +232,31 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
         it('renders fresh and last-known location labels accurately in FleetAssetCard', () => {
             const asset = createAsset(1, 'CRN-01', 'crane');
 
-            // 1. Fresh -> Shows a current-location label.
+            // The card names the source and how old the position is.
             const freshLoc = createLocation(1, 'fresh');
             const { rerender } = render(
                 <FleetAssetCard asset={asset} location={freshLoc} />,
             );
-            expect(screen.getByText(/Fresh location/i)).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Last known location/i),
-            ).not.toBeInTheDocument();
+            expect(screen.getByText(/^Tracker position, /)).toHaveTextContent(
+                '45.5 km/h',
+            );
 
-            // 2. Delayed with coordinates -> the position is still last known.
-            const delayedLoc = createLocation(1, 'delayed');
-            rerender(<FleetAssetCard asset={asset} location={delayedLoc} />);
-            expect(screen.getByText('Last known location')).toBeInTheDocument();
-
-            // 3. Stale with coordinates -> still explicitly last known.
-            const staleLoc = createLocation(1, 'stale');
-            rerender(<FleetAssetCard asset={asset} location={staleLoc} />);
-            expect(screen.getByText('Last known location')).toBeInTheDocument();
-
-            // 4. Offline with coordinates -> coordinates remain last known, not live.
-            const offlineLoc = createLocation(1, 'offline');
-            rerender(<FleetAssetCard asset={asset} location={offlineLoc} />);
-            expect(screen.getByText('Last known location')).toBeInTheDocument();
+            // Delayed, stale and offline positions keep their age and are
+            // never shown as moving or live.
+            for (const freshness of ['delayed', 'stale', 'offline'] as const) {
+                rerender(
+                    <FleetAssetCard
+                        asset={asset}
+                        location={createLocation(1, freshness)}
+                    />,
+                );
+                expect(
+                    screen.getByText(/^Tracker position, /),
+                ).not.toHaveTextContent('km/h');
+                expect(
+                    screen.queryByText(/\b(live|fresh)\b/i),
+                ).not.toBeInTheDocument();
+            }
         });
 
         it('renders observation timestamps and non-live status badges in AssetsSurface detail pane', () => {
@@ -281,7 +282,7 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 screen.queryByText('Live GPS active'),
             ).not.toBeInTheDocument();
             expect(
-                screen.getAllByText('Last known location').length,
+                screen.getAllByText(/^Tracker position, /).length,
             ).toBeGreaterThanOrEqual(1);
 
             // Observation timestamp must be rendered in the location summary

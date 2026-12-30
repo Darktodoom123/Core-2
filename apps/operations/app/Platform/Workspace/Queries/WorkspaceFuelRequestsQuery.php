@@ -69,12 +69,12 @@ final class WorkspaceFuelRequestsQuery
             $query->where('status', $status);
         }
 
-        $fuelSource = FuelSource::tryFrom(trim((string) ($filters['fuel_source'] ?? '')));
+        $fuelSource = FuelSource::tryFrom(QueryText::from($filters['fuel_source'] ?? null));
         if ($fuelSource !== null) {
             $query->where('fuel_source', $fuelSource->value);
         }
 
-        $search = trim($filters['search'] ?? '');
+        $search = QueryText::from($filters['search'] ?? null);
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function (Builder $q) use ($pattern): void {

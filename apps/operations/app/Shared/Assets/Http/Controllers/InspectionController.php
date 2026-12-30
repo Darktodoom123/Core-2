@@ -12,12 +12,15 @@ use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\Inspection;
+use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
 use App\Shared\Assets\Services\UnitLinkReleaser;
+use App\Shared\Assets\Support\InspectionChecklist;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 final class InspectionController extends Controller
@@ -41,13 +44,25 @@ final class InspectionController extends Controller
             'findings' => ['nullable', 'string', 'max:5000'],
         ]);
 
+        // The phone API keeps its own checklist rules; the web form must back a Passed result (BR-AST-004).
+        $mustBackPassed = $validated['result'] === 'passed' && ! $request->is('api/*');
+        if ($mustBackPassed) {
+            $this->refusePassedWith(InspectionChecklist::passedProblem($validated['checklist']));
+        }
+
         $commandId = $idempotentCommandService->resolveCommandId($request);
 
-        $execute = function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): Response {
-            $inspection = DB::transaction(function () use ($request, $operationalAsset, $validated, $audit, $statusGuard, $unitLinks, $handovers): Inspection {
+        $execute = function () use ($request, $operationalAsset, $validated, $mustBackPassed, $audit, $statusGuard, $unitLinks, $handovers): Response {
+            $inspection = DB::transaction(function () use ($request, $operationalAsset, $validated, $mustBackPassed, $audit, $statusGuard, $unitLinks, $handovers): Inspection {
                 $asset = OperationalAsset::query()->withTrashed()->lockForUpdate()->findOrFail($operationalAsset->id);
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
                 Gate::forUser($request->user())->authorize(($isFleet ? PermissionName::FleetInspect : PermissionName::EquipmentInspect)->value);
+                if ($mustBackPassed && $validated['type'] === 'post_repair') {
+                    $repairedOrderIds = array_values($asset->maintenanceWorkOrders()->repairedAndBlocking()->orderBy('id')->get(['id'])
+                        ->map(static fn (MaintenanceWorkOrder $order): int => $order->id)->all());
+                    $this->refusePassedWith(InspectionChecklist::passedProblem($validated['checklist'], $repairedOrderIds));
+                }
+
                 $inspection = $asset->inspections()->create([
                     ...$validated,
                     'technician_id' => $request->user()->id,
@@ -139,5 +154,12 @@ final class InspectionController extends Controller
         }
 
         return $execute();
+    }
+
+    private function refusePassedWith(?string $problem): void
+    {
+        if ($problem !== null) {
+            throw ValidationException::withMessages(['checklist' => $problem]);
+        }
     }
 }

@@ -7,6 +7,7 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
+use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Platform\Geocoding\Services\PlaceNameResolver;
 use App\Platform\Identity\Models\User;
 use Carbon\Carbon;
@@ -197,20 +198,10 @@ class CalculateHosClocksQuery
         $currentDuty = $activeDutyLog !== null
             ? $activeDutyLog->duty_status
             : DutyStatus::OFF_DUTY;
-        $activeDutyDuration = $activeDutyLog !== null
-            ? (int) max(0, $activeDutyLog->started_at->diffInMinutes($now))
-            : 0;
         $shiftElapsedMinutes = (int) max(0, $activeShift->started_at->diffInMinutes($now));
         $hoursElapsed = round($shiftElapsedMinutes / 60, 2);
 
-        $operatingMinutes = $activeShift->operating_minutes
-            + ($currentDuty === DutyStatus::OPERATING ? $activeDutyDuration : 0);
-        $drivingMinutes = $activeShift->driving_minutes
-            + ($currentDuty === DutyStatus::DRIVING ? $activeDutyDuration : 0);
-        $standbyMinutes = $activeShift->standby_minutes
-            + ($currentDuty === DutyStatus::STANDBY ? $activeDutyDuration : 0);
-        $breakMinutes = $activeShift->break_minutes
-            + ($currentDuty === DutyStatus::ON_BREAK ? $activeDutyDuration : 0);
+        $minutes = ShiftMinutes::upTo($activeShift, $activeDutyLog, $now);
         $driveOperatingTotal = DoleOperatingLimit::minutesUsed($activeShift, $activeDutyLog, $now);
         $lastAcceptedDutyAt = $activeDutyLog !== null
             ? ($activeDutyLog->accepted_at ?? $activeDutyLog->created_at)
@@ -238,10 +229,10 @@ class CalculateHosClocksQuery
             'server_time' => $now->toIso8601String(),
             'shift_elapsed_minutes' => $shiftElapsedMinutes,
             'hours_elapsed' => $hoursElapsed,
-            'operating_minutes' => $operatingMinutes,
-            'driving_minutes' => $drivingMinutes,
-            'standby_minutes' => $standbyMinutes,
-            'break_minutes' => $breakMinutes,
+            'operating_minutes' => $minutes['operating'],
+            'driving_minutes' => $minutes['driving'],
+            'standby_minutes' => $minutes['standby'],
+            'break_minutes' => $minutes['break'],
             'daily_operating_hours' => round($driveOperatingTotal / 60, 2),
             'limit_counter_minutes' => $driveOperatingTotal,
             'limit_counter_label' => 'Operating + driving',

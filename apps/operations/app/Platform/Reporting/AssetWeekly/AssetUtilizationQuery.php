@@ -6,16 +6,20 @@ namespace App\Platform\Reporting\AssetWeekly;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Loads the recorded inputs for FR-AST-006 and hands them to AssetUtilizationCalculator.
- * It only reads; it holds no business rule of its own beyond which rows overlap the week.
+ * It only reads. Every utilization figure (asset pane, weekly report, utilization report) comes from here.
+ *
+ * @phpstan-type UtilizationFigures array{utilized_minutes: int, scheduled_minutes: int, utilization_percent: float|null, utilization_capped: bool, actual_percent: float|null}
  */
 final class AssetUtilizationQuery
 {
@@ -43,47 +47,90 @@ final class AssetUtilizationQuery
     }
 
     /**
-     * Each assignment as [start, end] where end may be null (open). Assignments with no
-     * usable start are dropped.
+     * Figures for many assets over one period, with the same number of queries for one asset or all of them.
      *
-     * @param  Collection<int, DispatchAssetAssignment>  $assignments
-     * @return list<array{0: CarbonInterface, 1: CarbonInterface|null}>
+     * @param  list<int>  $assetIds
+     * @return array<int, UtilizationFigures> keyed by asset id, in the order given
      */
-    public static function windows(Collection $assignments): array
+    public function forAssets(array $assetIds, CarbonInterface $fromUtc, CarbonInterface $periodEnd, CarbonInterface $now): array
     {
-        $windows = [];
+        $scheduled = $this->scheduledMinutesByAsset($assetIds, $fromUtc, $periodEnd, $now);
+        $used = $this->usedMinutesByAsset($assetIds, $fromUtc, $periodEnd, $now);
 
-        foreach ($assignments as $assignment) {
-            // The overlap query inner-joins the job and eager-loads it, so the relation is always present.
-            $job = $assignment->job;
-            $start = self::instant($assignment->active_from)
-                ?? self::instant($job->scheduled_start)
-                ?? self::instant($assignment->created_at);
-
-            if ($start === null) {
-                continue;
-            }
-
-            $windows[] = [$start, self::instant($assignment->active_until) ?? self::instant($job->scheduled_end)];
+        $figures = [];
+        foreach ($assetIds as $id) {
+            $figures[$id] = $this->calculator->figures($used[$id] ?? 0, $scheduled[$id] ?? 0);
         }
 
-        return $windows;
+        return $figures;
     }
 
-    /** Accepts only real date values, so a stray string can never reach the calculator. */
-    private static function instant(mixed $value): ?CarbonInterface
+    /**
+     * Operating plus driving minutes of every shift on each asset that overlaps the period. The
+     * recorded minutes of a shift count whole, as FR-AST-006 decides; a duty still running counts
+     * up to now, inside the period.
+     *
+     * @param  list<int>  $assetIds
+     * @return array<int, int> minutes keyed by asset id
+     */
+    private function usedMinutesByAsset(array $assetIds, CarbonInterface $fromUtc, CarbonInterface $periodEnd, CarbonInterface $now): array
     {
-        return $value instanceof CarbonInterface ? $value : null;
+        $measuredUntil = $now->lessThan($periodEnd) ? $now : $periodEnd;
+
+        return OperatorShift::query()
+            ->with('activeDutyLog')
+            ->whereIn('operational_asset_id', $assetIds)
+            ->where('started_at', '<', $periodEnd)
+            ->where(fn (Builder $open) => $open->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc))
+            ->get(['id', 'operational_asset_id', 'status', 'operating_minutes', 'driving_minutes'])
+            ->toBase()
+            ->groupBy('operational_asset_id')
+            ->map(static fn (Collection $shifts): int => (int) $shifts->sum(static function (OperatorShift $shift) use ($measuredUntil, $fromUtc): int {
+                $minutes = ShiftMinutes::upTo($shift, $shift->runningDutyLog(), $measuredUntil, $fromUtc);
+
+                return $minutes['operating'] + $minutes['driving'];
+            }))
+            ->all();
     }
 
-    /** Operating plus driving minutes of every shift on the asset overlapping the window. */
-    public function usedMinutes(int $assetId, CarbonInterface $fromUtc, CarbonInterface $toUtc): int
+    /**
+     * Same windows as overlappingAssignments(), for many assets at once.
+     *
+     * @param  list<int>  $assetIds
+     * @return array<int, int> minutes keyed by asset id
+     */
+    private function scheduledMinutesByAsset(array $assetIds, CarbonInterface $fromUtc, CarbonInterface $periodEnd, CarbonInterface $now): array
     {
-        return (int) OperatorShift::query()
-            ->where('operational_asset_id', $assetId)
-            ->where('started_at', '<=', $toUtc)
-            ->where(fn ($q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc))
-            ->sum(DB::raw('COALESCE(operating_minutes, 0) + COALESCE(driving_minutes, 0)'));
+        $start = 'COALESCE(dispatch_asset_assignments.active_from, dispatch_jobs.scheduled_start, dispatch_asset_assignments.created_at)';
+        $end = 'COALESCE(dispatch_asset_assignments.active_until, dispatch_jobs.scheduled_end)';
+
+        $windows = DB::table('dispatch_asset_assignments')
+            ->join('dispatch_jobs', 'dispatch_jobs.id', '=', 'dispatch_asset_assignments.dispatch_job_id')
+            ->whereIn('dispatch_asset_assignments.operational_asset_id', $assetIds)
+            ->whereRaw("{$start} < ?", [self::stored($periodEnd)])
+            ->where(fn (QueryBuilder $open) => $open->whereRaw("{$end} > ?", [self::stored($fromUtc)])->orWhereRaw("{$end} IS NULL"))
+            ->selectRaw('dispatch_asset_assignments.operational_asset_id AS asset_id')
+            ->selectRaw("{$start} AS window_start, {$end} AS window_end");
+
+        $minutes = [];
+        foreach ($windows->get()->groupBy('asset_id') as $assetId => $rows) {
+            $minutes[(int) $assetId] = $this->calculator->scheduledMinutes(
+                array_values($rows->map(static fn (object $row): array => [
+                    CarbonImmutable::parse($row->window_start, 'UTC'),
+                    $row->window_end !== null ? CarbonImmutable::parse($row->window_end, 'UTC') : null,
+                ])->all()),
+                $fromUtc,
+                $periodEnd,
+                $now,
+            );
+        }
+
+        return $minutes;
+    }
+
+    private static function stored(CarbonInterface $moment): string
+    {
+        return CarbonImmutable::instance($moment)->utc()->format('Y-m-d H:i:s');
     }
 
     /**
@@ -94,11 +141,7 @@ final class AssetUtilizationQuery
     public function forWeek(OperationalAsset $asset, CarbonImmutable $weekStart, ?CarbonInterface $now = null): array
     {
         $now ??= CarbonImmutable::now();
-        $fromUtc = $weekStart->utc();
         $periodEnd = $weekStart->addWeek()->utc();
-        $toUtc = $weekStart->addWeek()->subSecond()->utc();
-
-        $assignments = $this->overlappingAssignments($asset->id, $fromUtc, $toUtc);
         $measuredUntil = $now->lessThan($periodEnd) ? $now : $periodEnd;
 
         return [
@@ -109,13 +152,7 @@ final class AssetUtilizationQuery
             'measured_until' => CarbonImmutable::instance($measuredUntil)
                 ->setTimezone(AssetWeeklyReportBuilder::TIMEZONE)
                 ->toIso8601String(),
-            ...$this->calculator->calculate(
-                $this->usedMinutes($asset->id, $fromUtc, $toUtc),
-                self::windows($assignments),
-                $fromUtc,
-                $periodEnd,
-                $now,
-            ),
+            ...$this->forAssets([$asset->id], $weekStart->utc(), $periodEnd, $now)[$asset->id],
         ];
     }
 }

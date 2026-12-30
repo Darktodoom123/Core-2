@@ -1,8 +1,11 @@
 import {
     AlertTriangle,
     Bell,
+    CalendarClock,
     CheckCircle2,
     ClipboardList,
+    FileClock,
+    FileX,
     Fuel,
     ShieldAlert,
     UserCheck,
@@ -32,6 +35,33 @@ export const toneClasses: Record<NotificationTone, string> = {
     warning: 'bg-warning-soft text-warning-strong',
     success: 'bg-success-soft text-success-strong',
     critical: 'bg-danger-soft text-danger',
+};
+
+/** The daily alerts about a unit's maintenance and permit dates. */
+const FLEET_DUE_EVENTS: Record<
+    string,
+    Pick<NotificationPresentation, 'title' | 'tone' | 'Icon'>
+> = {
+    'maintenance.pm_due_soon': {
+        title: 'Maintenance due soon',
+        tone: 'warning',
+        Icon: CalendarClock,
+    },
+    'maintenance.pm_overdue': {
+        title: 'Maintenance overdue',
+        tone: 'critical',
+        Icon: Wrench,
+    },
+    'maintenance.permit_expiring': {
+        title: 'Permit expires soon',
+        tone: 'warning',
+        Icon: FileClock,
+    },
+    'maintenance.permit_expired': {
+        title: 'Permit expired',
+        tone: 'critical',
+        Icon: FileX,
+    },
 };
 
 export function categorizeNotification(
@@ -93,6 +123,20 @@ function positiveIdParam(value: unknown): string | null {
     return Number.isInteger(id) && id > 0 ? String(id) : null;
 }
 
+/** The unit itself when the alert carries its id, otherwise a search for its code. */
+function assetTarget(data: NotificationViewModel['data']): NotificationTarget {
+    const id = positiveIdParam(data.operational_asset_id);
+    const code = stringValue(data.asset_code);
+
+    if (id !== null) {
+        return { section: 'assets', params: { asset: id } };
+    }
+
+    return code === null
+        ? { section: 'assets' }
+        : { section: 'assets', params: { asset_search: code } };
+}
+
 /** The section and record a notification opens: the job, fuel request, SOS incident or asset it names. */
 export function notificationTarget(
     notification: NotificationViewModel,
@@ -128,7 +172,7 @@ export function notificationTarget(
                 positiveIdParam(data.fuel_request_id),
             );
         case 'assets':
-            return withParam('asset_search', stringValue(data.asset_code));
+            return assetTarget(data);
         case 'reports': {
             // Only hours-of-service alerts open Reports.
             const operatorId = positiveIdParam(data.operator_id);
@@ -215,6 +259,11 @@ export function presentNotification(
         `There is an update for ${reference}.`;
 
     const category = categorizeNotification(notification);
+    const fleetDue = FLEET_DUE_EVENTS[event];
+
+    if (fleetDue) {
+        return { ...fleetDue, message, category: 'safety' };
+    }
 
     if (event === 'inspection.dvir_lockout') {
         return {

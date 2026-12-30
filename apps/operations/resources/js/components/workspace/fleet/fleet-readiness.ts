@@ -110,6 +110,22 @@ export function getFleetReadiness(asset: AssetViewModel): FleetReadiness {
           };
 }
 
+/**
+ * After a status change to one that is open for work: why the unit still cannot
+ * go out, or null when the new status holds.
+ */
+export function stillBlockedNotice(asset: AssetViewModel): string | null {
+    if (!OPEN_STATUSES.includes(asset.status.value)) {
+        return null;
+    }
+
+    const reasons = blockedReasons(asset);
+
+    return reasons.length > 0
+        ? `Status saved. ${asset.code} still can't be dispatched: ${reasons.join(', ')}.`
+        : null;
+}
+
 /** What the map says of a unit, which carries the answer but not the reasons. */
 export function mappedUnitStatus(
     unit: NonNullable<LocationUpdateViewModel['asset']>,

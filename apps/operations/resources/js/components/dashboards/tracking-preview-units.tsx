@@ -13,6 +13,7 @@ import { formatLocationSource } from '@/components/maplibre/tracking-map-popups'
 import { Button } from '@/components/ui';
 import { FleetAssetCategoryIcon } from '@/components/workspace/fleet/fleet-asset-category-icon';
 import { classifyFleetAsset } from '@/components/workspace/fleet/fleet-asset-classification';
+import { describeUnmappedLocation } from '@/components/workspace/fleet/fleet-location-labels';
 import { getAssetKind, getAssetKindLabel } from '@/lib/asset-kind';
 import { cn } from '@/lib/utils';
 import type { LocationUpdateViewModel } from '@/types/workspace';
@@ -156,9 +157,9 @@ export function TrackingUnitRow({
                     </span>
                     {!hasCoordinates(location) && (
                         <span className="mt-1 block text-xs text-ink-soft">
-                            {location.recorded_location
-                                ? `Recorded location: ${location.recorded_location}`
-                                : 'Location unavailable'}
+                            {location.job?.at_site
+                                ? 'No map position'
+                                : describeUnmappedLocation(location)}
                         </span>
                     )}
                 </span>
@@ -285,12 +286,10 @@ export function TrackingUnitDetails({
                                 accuracyMetres={location.accuracy_metres}
                                 place={location.place}
                             />
-                        ) : location.recorded_location ? (
-                            <span>
-                                Recorded location: {location.recorded_location}
-                            </span>
+                        ) : location.job?.at_site ? (
+                            'No map position'
                         ) : (
-                            'Coordinates unavailable'
+                            describeUnmappedLocation(location)
                         )}
                         {location.accuracy_metres !== null &&
                             hasCoordinates(location) && (

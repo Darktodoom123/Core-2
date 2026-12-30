@@ -1,7 +1,8 @@
-import { AlertTriangle, Clock3 } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { contradictsReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import { FleetStatusForm } from '@/components/workspace/fleet/fleet-status-form';
+import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type { FleetDetailPaneState } from './use-fleet-detail-pane';
 
@@ -14,6 +15,7 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
         statusSuccessMessage,
         readiness,
     } = state;
+    const displayStatus = resolveAssetDisplayStatus(asset);
 
     return (
         <div
@@ -33,10 +35,11 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
                             id={`asset-readiness-heading-${asset.id}`}
                             className="text-base font-semibold text-ink"
                         >
-                            Dispatch readiness
+                            Status
                         </h3>
                         <p className="mt-1 text-sm text-ink-soft">
-                            Can this asset be assigned right now?
+                            What is recorded for this unit, and who changed it
+                            last.
                         </p>
                     </div>
                 </div>
@@ -49,14 +52,14 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
                         <dd className="mt-2">
                             {contradictsReadiness(
                                 readiness,
-                                asset.status.value,
+                                displayStatus.value,
                             ) ? (
                                 <span className="font-semibold text-ink">
-                                    Held by the blockers below
+                                    Held for the reasons above
                                 </span>
                             ) : (
                                 <CanonicalStatusBadge
-                                    status={asset.status}
+                                    status={displayStatus}
                                     variant="soft"
                                     size="md"
                                     presentation="pill"
@@ -64,61 +67,12 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
                             )}
                         </dd>
                         <p className="mt-1 text-xs text-ink-soft">
-                            Recorded asset state
+                            {displayStatus === asset.status
+                                ? 'Recorded asset state'
+                                : `Booked on ${asset.dispatch_occupancy?.job.reference}. Recorded as ${asset.status.label}.`}
                         </p>
                     </div>
                 </dl>
-
-                {!asset.is_dispatchable && (
-                    <div
-                        role="status"
-                        className="rounded-xl border border-warning/30 bg-warning-soft/60 p-4 text-sm text-warning-strong"
-                    >
-                        <div className="flex items-start gap-2">
-                            <AlertTriangle
-                                className="mt-0.5 h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                            <div className="min-w-0">
-                                <p className="font-semibold text-ink">
-                                    Resolve before assignment
-                                </p>
-                                <p className="mt-0.5 text-xs leading-5">
-                                    The following conditions currently prevent
-                                    dispatch.
-                                </p>
-                                {asset.dispatchability?.blockers?.length ? (
-                                    <ul className="mt-3 space-y-2 border-t border-warning/20 pt-3 text-xs leading-5">
-                                        {asset.dispatchability.blockers.map(
-                                            (blocker) => (
-                                                <li
-                                                    key={blocker.code}
-                                                    className="flex items-start gap-2"
-                                                >
-                                                    <span
-                                                        className="mt-2 h-1 w-1 shrink-0 rounded-full bg-current"
-                                                        aria-hidden="true"
-                                                    />
-                                                    <span>
-                                                        <span className="font-semibold text-ink">
-                                                            {blocker.label}:
-                                                        </span>{' '}
-                                                        {blocker.detail}
-                                                    </span>
-                                                </li>
-                                            ),
-                                        )}
-                                    </ul>
-                                ) : (
-                                    <p className="mt-3 text-xs leading-5">
-                                        The current data does not include a
-                                        specific dispatchability reason.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                )}
 
                 <div className="rounded-xl border border-line p-4">
                     <div className="flex items-center gap-2">

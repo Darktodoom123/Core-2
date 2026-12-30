@@ -25,6 +25,8 @@ export interface FleetDvirLogProps {
     initialScope?: FleetDvirScope;
     /** Jump to the asset's detail pane in the fleet list. */
     onOpenAsset?: (assetId: number) => void;
+    /** Figures that follow the list's filters, shown above the records. */
+    summary?: (query: FleetDvirQuery, refreshKey: string) => React.ReactNode;
 }
 
 const STATUS_OPTIONS: ReadonlyArray<readonly [FleetDvirStatusFilter, string]> =
@@ -66,6 +68,7 @@ const chipClass = (selected: boolean) =>
 export function FleetDvirLog({
     initialScope = 'all',
     onOpenAsset,
+    summary,
 }: FleetDvirLogProps) {
     const formId = useId();
     const [query, setQuery] = useState<FleetDvirQuery>({
@@ -77,6 +80,7 @@ export function FleetDvirLog({
     });
     const [selected, setSelected] = useState<FleetDvirRecord | null>(null);
     const log = useFleetDvirLog(query);
+    const [refreshes, setRefreshes] = useState(0);
     const isFiltered =
         query.filter !== 'all' ||
         query.category !== 'all' ||
@@ -117,7 +121,10 @@ export function FleetDvirLog({
                 <Button
                     variant="secondary"
                     size="sm"
-                    onClick={log.reload}
+                    onClick={() => {
+                        log.reload();
+                        setRefreshes((count) => count + 1);
+                    }}
                     disabled={log.loading}
                     aria-label="Refresh DVIR history"
                 >
@@ -242,6 +249,8 @@ export function FleetDvirLog({
                     </Button>
                 </form>
             </search>
+
+            {summary?.(query, String(refreshes))}
 
             {log.error && (
                 <InlineNotice

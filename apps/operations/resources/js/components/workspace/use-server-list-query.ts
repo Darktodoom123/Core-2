@@ -18,6 +18,11 @@ export interface ServerListOptions<S extends ServerListState> {
     write: (state: S, href: string) => string;
     /** The page props a filter, search or page change reloads. */
     props: string[];
+    /**
+     * Back returns to the previous filter or page instead of leaving the list.
+     * Refining a search stays one step.
+     */
+    stepPerChange?: boolean;
 }
 
 function currentHref(): string {
@@ -62,6 +67,7 @@ export function useServerListQuery<S extends ServerListState>({
     read,
     write,
     props,
+    stepPerChange = false,
 }: ServerListOptions<S>) {
     const pageUrl = usePage().url;
     const [state, setState] = useState<S>(() => read(resolvePageHref(pageUrl)));
@@ -112,7 +118,7 @@ export function useServerListQuery<S extends ServerListState>({
         return () => window.removeEventListener('popstate', handlePopState);
     }, [syncFromHref]);
 
-    const load = (next: S) => {
+    const load = (next: S, replace = !stepPerChange) => {
         window.clearTimeout(searchTimer.current);
         stateRef.current = next;
         setState(next);
@@ -124,7 +130,7 @@ export function useServerListQuery<S extends ServerListState>({
                 only: props,
                 preserveState: true,
                 preserveScroll: true,
-                replace: true,
+                replace,
                 onStart: () => setPending(true),
                 onFinish: () => setPending(false),
             },
@@ -132,8 +138,11 @@ export function useServerListQuery<S extends ServerListState>({
     };
 
     /** Applies a change to the current state and reloads page one. */
-    const update = (change: Partial<S>) =>
-        load({ ...stateRef.current, page: 1, selectedId: null, ...change });
+    const update = (change: Partial<S>, replace?: boolean) =>
+        load(
+            { ...stateRef.current, page: 1, selectedId: null, ...change },
+            replace,
+        );
 
     useEffect(() => () => window.clearTimeout(searchTimer.current), []);
 
@@ -141,22 +150,40 @@ export function useServerListQuery<S extends ServerListState>({
         setSearchDraft(value);
         window.clearTimeout(searchTimer.current);
         searchTimer.current = window.setTimeout(() => {
-            if (value.trim() !== stateRef.current.search.trim()) {
-                update({ search: value } as Partial<S>);
+            if (value.trim() === stateRef.current.search.trim()) {
+                return;
             }
+
+            // A search still loading has no history step yet, so only the
+            // address says whether there is one to rewrite.
+            const committed = readRef.current(currentHref()).search.trim();
+
+            update(
+                { search: value } as Partial<S>,
+                !stepPerChange || committed !== '',
+            );
         }, SEARCH_DELAY_MS);
     };
 
     // A client-side replace keeps Inertia's page URL in step, so a live
-    // refresh (which restores that URL) keeps the open record.
-    const select = (selectedId: number | null) => {
-        const next = { ...stateRef.current, selectedId };
+    // refresh (which restores that URL) keeps what is shown.
+    const remember = (
+        change: Partial<S>,
+        /** Given to add a history entry for this address instead of rewriting. */
+        step?: (url: string) => string,
+        /** Runs once the address is the current history entry. */
+        onSuccess?: () => void,
+    ) => {
+        const next = { ...stateRef.current, ...change };
         stateRef.current = next;
         setState(next);
-        router.replace({
-            url: write(next, currentHref()),
+        const url = write(next, currentHref());
+
+        router[step ? 'push' : 'replace']({
+            url: step ? step(url) : url,
             preserveScroll: true,
             preserveState: true,
+            onSuccess,
         });
     };
 
@@ -166,8 +193,12 @@ export function useServerListQuery<S extends ServerListState>({
         searchDraft,
         pending,
         changeSearch,
-        select,
-        update,
+        select: (selectedId: number | null) =>
+            remember({ selectedId } as Partial<S>),
+        remember,
+        /** `replace` rewrites this history step instead of adding one. */
+        update: (change: Partial<S>, replace?: boolean) =>
+            update(change, replace),
         setPage: (page: number) => update({ page } as Partial<S>),
     };
 }

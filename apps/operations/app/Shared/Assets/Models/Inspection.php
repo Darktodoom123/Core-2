@@ -7,7 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
-/** @property Carbon|null $completed_at */
+/**
+ * @property Carbon|null $completed_at
+ * @property array<array-key, mixed>|null $checklist
+ */
 class Inspection extends Model
 {
     protected $fillable = ['operational_asset_id', 'technician_id', 'type', 'result', 'checklist', 'findings', 'completed_at'];

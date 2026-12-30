@@ -16,10 +16,13 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Workspace\Queries\NonDispatchableAssetFilter;
 use App\Shared\Assets\Enums\AssetCategory;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
+use App\Shared\Assets\Support\RepairRecord;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 final class WorkspaceAssetsViewModel
@@ -72,35 +75,33 @@ final class WorkspaceAssetsViewModel
         $permitComplianceService = app(AssetPermitCompliance::class);
         $preventiveMaintenance = app(AssetPreventiveMaintenance::class);
         $now = CarbonImmutable::now();
-        $overduePmByAsset = [];
+        $pmDueByAsset = [];
         $missingPmAssetIds = [];
         foreach ($assets as $asset) {
             $attributes = $asset->getAttributes();
-            if (array_key_exists('latest_pm_due_at', $attributes)) {
-                $rawDueAt = $attributes['latest_pm_due_at'];
-                if ($rawDueAt !== null && $rawDueAt !== '') {
-                    $dueAt = $rawDueAt instanceof CarbonInterface
-                        ? CarbonImmutable::instance($rawDueAt)
-                        : CarbonImmutable::parse((string) $rawDueAt);
-                    if ($dueAt->lt($now)) {
-                        $overduePmByAsset[(int) $asset->getKey()] = $dueAt;
-                    }
-                }
-            } else {
+            if (! array_key_exists('latest_pm_due_at', $attributes)) {
                 $missingPmAssetIds[] = (int) $asset->getKey();
+
+                continue;
+            }
+            $rawDueAt = $attributes['latest_pm_due_at'];
+            if ($rawDueAt !== null && $rawDueAt !== '') {
+                $pmDueByAsset[(int) $asset->getKey()] = $rawDueAt instanceof CarbonInterface
+                    ? CarbonImmutable::instance($rawDueAt)
+                    : CarbonImmutable::parse((string) $rawDueAt);
             }
         }
-        if ($missingPmAssetIds !== []) {
-            $overduePmByAsset += $preventiveMaintenance->dueBeforeForAssets($missingPmAssetIds, $now);
-        }
+        $pmDueByAsset += $preventiveMaintenance->latestDueForAssets($missingPmAssetIds);
         $hosClocksQuery = app(CalculateHosClocksQuery::class);
         $defectiveDvirs = self::latestDefectiveDvirs($assets);
+        $repairedOrders = self::repairedBlockingOrders($assets);
+        $repairsRecordedAt = self::repairsRecordedAt($assets);
         // Callers that skip documents still need the permit block in readiness.
         $unloadedPermitBlocks = array_filter($permitComplianceService->blockingIssuesForAssets(
             $assets->reject(static fn (OperationalAsset $asset): bool => $asset->relationLoaded('documents')),
         ));
 
-        return $assets->map(static function (OperationalAsset $asset) use ($defectiveDvirs, $unloadedPermitBlocks, $latestStatusChanges, $inspectionReadiness, $permitComplianceService, $preventiveMaintenance, $overduePmByAsset, $hosClocksQuery, $resolvedActor): array {
+        return $assets->map(static function (OperationalAsset $asset) use ($defectiveDvirs, $repairedOrders, $repairsRecordedAt, $unloadedPermitBlocks, $latestStatusChanges, $inspectionReadiness, $permitComplianceService, $preventiveMaintenance, $pmDueByAsset, $now, $hosClocksQuery, $resolvedActor): array {
             $blockingCount = (int) $asset->getAttribute('blocking_work_orders_count');
             $inspectionsCount = $asset->getAttribute('inspections_count');
             $dvirInspectionsCount = $asset->getAttribute('dvir_inspections_count');
@@ -127,8 +128,8 @@ final class WorkspaceAssetsViewModel
                 ? ($unloadedPermitBlocks[(int) $asset->getKey()] ?? [])
                 : array_values(array_filter($permitCompliance['items'], static fn (array $item): bool => $item['blocks_dispatch']));
             $permitBlocked = $permitIssues !== [];
-            $pmDueAt = $overduePmByAsset[(int) $asset->getKey()] ?? null;
-            $pmOverdue = $pmDueAt !== null;
+            $pmDueAt = $pmDueByAsset[(int) $asset->getKey()] ?? null;
+            $pmOverdue = $pmDueAt !== null && $pmDueAt->lt($now);
             $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked && ! $pmOverdue;
             $dispatchabilityBlockers = [];
             if ($blockingCount > 0) {
@@ -159,7 +160,9 @@ final class WorkspaceAssetsViewModel
                 $dispatchabilityBlockers[] = [
                     'code' => 'preventive_maintenance',
                     'label' => 'Preventive maintenance is overdue',
-                    'detail' => "Preventive maintenance was due {$preventiveMaintenance->describe($pmDueAt)}. Complete and release maintenance before dispatch.",
+                    'detail' => "Preventive maintenance was due {$preventiveMaintenance->describe($pmDueAt)}. ".($maintenanceOrders->contains(static fn (MaintenanceWorkOrder $order): bool => $order->released_at === null)
+                        ? 'Complete and release maintenance before dispatch.'
+                        : 'Open a maintenance work order, then complete and release it with the next due date.'),
                     'reason' => 'preventive maintenance overdue',
                 ];
             }
@@ -357,6 +360,8 @@ final class WorkspaceAssetsViewModel
                 'dvir_inspections_count' => $dvirInspectionsCount,
                 'maintenance_work_orders_count' => $maintenanceWorkOrdersCount,
                 'documents_count' => $documentsCount,
+                'next_pm_due_at' => $pmDueAt?->toIso8601String(),
+                'next_pm_state' => AssetPreventiveMaintenance::state($pmDueAt, $now),
                 'permit_compliance' => $permitCompliance,
                 'latest_status_change' => $statusChange instanceof AuditEvent ? [
                     'from_status' => is_array($statusChange->before) ? ($statusChange->before['status'] ?? null) : null,
@@ -372,6 +377,7 @@ final class WorkspaceAssetsViewModel
                 'open_unit_link' => $openUnitLinkData,
                 'hos' => $hosData,
                 'latest_dvir' => $dvirData,
+                'latest_defective_dvir_at' => $defectiveDvirs->get((int) $asset->getKey())?->completed_at->toIso8601String(),
                 'dvir_inspections' => $dvirInspections,
                 'lockout' => $lockoutData,
                 'inspections' => $inspections->map(static fn ($inspection): array => [
@@ -392,6 +398,7 @@ final class WorkspaceAssetsViewModel
                     'scheduled_at' => $order->scheduled_at?->toIso8601String(),
                     'next_due_at' => $order->next_due_at?->toIso8601String(),
                     'completed_at' => $order->completed_at?->toIso8601String(),
+                    'repair_recorded_at' => ($repairsRecordedAt[(int) $order->getKey()] ?? null)?->toIso8601String(),
                     'work_performed' => $order->work_performed ?? [],
                     'parts' => $order->parts ?? [],
                     'released_at' => $order->released_at?->toIso8601String(),
@@ -400,6 +407,7 @@ final class WorkspaceAssetsViewModel
                     'release_verified_by_name' => $order->relationLoaded('releaseVerifier') ? $order->releaseVerifier?->name : null,
                     'release_override_reason' => $order->release_override_reason,
                 ])->values()->all(),
+                'repaired_blocking_orders' => $repairedOrders[(int) $asset->getKey()] ?? [],
                 'documents' => ($asset->relationLoaded('documents') ? $asset->documents : collect())->map(static fn (AssetDocument $doc): array => [
                     'id' => (int) $doc->getKey(),
                     'category' => $doc->category,
@@ -452,6 +460,51 @@ final class WorkspaceAssetsViewModel
                 ? []
                 : [(int) $asset->getKey() => new DvirInspection(['has_defects' => true, 'completed_at' => $completedAt])];
         });
+    }
+
+    /**
+     * Every order a post-repair inspection must confirm, which the ten newest
+     * orders on the panel may leave out. One query for all held assets.
+     *
+     * @param  Collection<int, OperationalAsset>  $assets
+     * @return array<int, list<array{id: int, defect: string}>>
+     */
+    private static function repairedBlockingOrders(Collection $assets): array
+    {
+        $heldIds = $assets
+            ->filter(static fn (OperationalAsset $asset): bool => (int) $asset->getAttribute('blocking_work_orders_count') > 0)
+            ->map(static fn (OperationalAsset $asset): int => (int) $asset->getKey())
+            ->values()
+            ->all();
+
+        if ($heldIds === []) {
+            return [];
+        }
+
+        $orders = [];
+        $rows = MaintenanceWorkOrder::query()->repairedAndBlocking()->whereIn('operational_asset_id', $heldIds)
+            ->orderBy('id')->get(['id', 'operational_asset_id', 'defect']);
+        foreach ($rows as $order) {
+            $orders[$order->operational_asset_id][] = ['id' => $order->id, 'defect' => $order->defect];
+        }
+
+        return $orders;
+    }
+
+    /**
+     * Only orders still waiting for a release need it.
+     *
+     * @param  Collection<int, OperationalAsset>  $assets
+     * @return array<int, Carbon>
+     */
+    private static function repairsRecordedAt(Collection $assets): array
+    {
+        return RepairRecord::firstRecordedAt(array_values($assets
+            ->filter(static fn (OperationalAsset $asset): bool => $asset->relationLoaded('maintenanceWorkOrders'))
+            ->flatMap(static fn (OperationalAsset $asset): Collection => $asset->maintenanceWorkOrders)
+            ->filter(static fn (MaintenanceWorkOrder $order): bool => $order->completed_at !== null && $order->released_at === null)
+            ->map(static fn (MaintenanceWorkOrder $order): int => (int) $order->id)
+            ->all()));
     }
 
     /** @param  list<array{category: string, label: string, state: string}>  $issues */

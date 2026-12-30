@@ -2,16 +2,18 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useId, useState } from 'react';
 import { BreakGlassDialog, Button, Modal } from '@/components/ui';
+import { FLEET_SAVE_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import { FleetInput } from '@/components/workspace/fleet/fleet-input';
 import { formatDate, formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type { MaintenanceWorkOrderViewModel } from '@/types/workspace';
+import { rejectedCheckReason, repairLine } from './post-repair-check';
+import type { ReleasableOrder } from './post-repair-check';
 
 export type ReleasePath = 'verified' | 'override';
 
 interface ReleaseToServiceDialogProps {
     assetCode: string;
-    order: MaintenanceWorkOrderViewModel;
+    order: ReleasableOrder;
     /** A passing post-repair verification follows the repair completion. */
     verified: boolean;
     canOverride: boolean;
@@ -36,19 +38,22 @@ function splitList(text: string, separator: string): string[] {
 }
 
 /** What BR-AST-005 still needs before the normal release can succeed. */
-function missingSteps(
-    order: MaintenanceWorkOrderViewModel,
-    verified: boolean,
-): string[] {
+function missingSteps(order: ReleasableOrder, verified: boolean): string[] {
     if (order.dispatch_blocking && !order.completed_at) {
         return [
-            'Repair completion: record it on this work order in the Maintenance tab.',
+            'Repair completion: record it on this work order in the Work orders tab.',
             'Passing post-repair verification: after the repair, record it in the Inspections tab.',
         ];
     }
 
     if (verified) {
         return [];
+    }
+
+    const rejected = rejectedCheckReason(order.post_repair_check);
+
+    if (rejected) {
+        return [rejected];
     }
 
     const completed = order.completed_at
@@ -78,7 +83,7 @@ export function ReleaseToServiceDialog({
     const workId = useId();
     const workErrorId = useId();
     const form = useForm({
-        work_performed: '',
+        work_performed: order.work_performed.join('\n'),
         parts: '',
         remarks: '',
         next_due_at: '',
@@ -86,6 +91,7 @@ export function ReleaseToServiceDialog({
     const errors = form.errors as Record<string, string | undefined>;
     const serverErrors = SERVER_ERROR_KEYS.flatMap((key) => errors[key] ?? []);
     const missing = missingSteps(order, verified);
+    const hasNoRepair = !order.completed_at;
 
     const hasWork = () => {
         if (splitList(form.data.work_performed, '\n').length > 0) {
@@ -111,6 +117,7 @@ export function ReleaseToServiceDialog({
                 : {}),
         }));
         form.post(`/operations/maintenance/${order.id}/release`, {
+            only: FLEET_SAVE_PROPS,
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
@@ -312,6 +319,8 @@ export function ReleaseToServiceDialog({
                                 Returns the unit to service without post-repair
                                 verification. You must give a reason, and it is
                                 recorded with your name.
+                                {hasNoRepair &&
+                                    ' If no repair was done, write "No repair done" under Work performed.'}
                             </p>
                             <Button
                                 type="button"
@@ -337,15 +346,23 @@ export function ReleaseToServiceDialog({
                 open={confirmingOverride}
                 onClose={() => setConfirmingOverride(false)}
                 title={`Release ${assetCode} by managerial override`}
-                consequence="The unit returns to service without a post-repair verification."
+                consequence="You are releasing this unit without a post-repair verification."
                 impactItems={[
-                    `Work order #${order.id} is released and no longer blocks dispatch.`,
+                    `Open defect: ${order.defect}`,
+                    repairLine(order),
+                    order.needs_workshop_inspection
+                        ? 'Dispatch stays blocked until a passing workshop inspection is recorded.'
+                        : 'This work order will no longer stop the unit from being dispatched.',
                     'Your name, the time and your reason are recorded.',
                 ]}
                 confirmIdentifier={assetCode}
                 identifierLabel="Type the unit code to confirm"
                 reasonLabel="Override reason"
-                confirmLabel="Release by override"
+                confirmLabel={
+                    hasNoRepair
+                        ? 'Release with open defect'
+                        : 'Release by override'
+                }
                 busy={form.processing}
                 onConfirm={({ reason }) => post('override', reason)}
             />

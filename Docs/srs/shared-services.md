@@ -310,7 +310,9 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
 
 - **BR-AUD-001** · Implemented — Every important mutation records an audit
   event with actor, subject, action, before/after summary where relevant,
-  reason, request ID, IP and time, in the same transaction as the change.
+  reason, request ID, IP and time, in the same transaction as the change. A
+  managerial override of a maintenance release records the open defect and the
+  state of the repair as well ([BR-AST-005](m3-fleet.md)).
 - **BR-AUD-002** · Implemented — Audit events are not edited or deleted
   through the product. Viewing needs `audit.view`.
 

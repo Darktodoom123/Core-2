@@ -1,6 +1,6 @@
 # Module 3 — Fleet Management
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-30.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Fleet/`,
 `app/Modules/Dvir/`, `app/Shared/Assets/`.
@@ -49,7 +49,17 @@ the **shared asset rules** that also apply to cranes and equipment
   Result is `passed`, `failed` or `conditional`, with a non-empty checklist.
   `failed` or `conditional` moves the asset to `under_inspection` (or
   `under_maintenance` with a blocking work order when critical checklist items
-  are present).
+  are present). On the web every checklist item starts unticked, and `passed`
+  is refused (422 on `checklist`, nothing saved) unless the five standard items
+  (brakes, steering, tires or tracks, hydraulics, lights and signals) and every
+  added item are ticked. A `post_repair` `passed` must also confirm the defect
+  of each open blocking work order whose repair is recorded
+  (`work_order_{id}`), checked after the asset is locked. `failed` and
+  `conditional` are never held back. An item that is not fitted is ticked and
+  named in the findings. Records show which items were ticked and which were
+  not. This applies from 2026-12-30: until then the web form ticked every item
+  by itself, so ticks saved earlier prove little. `/api/v1` keeps its own
+  checklist format and does not apply this rule. `InspectionChecklist`
 - **FR-AST-004** · Implemented — An authorised user opens a maintenance work
   order (defect, whether it blocks dispatch, parts, work performed, next due
   date). Opening it moves the asset to `under_maintenance`. Each order shows
@@ -62,9 +72,31 @@ the **shared asset rules** that also apply to cranes and equipment
   recorded first and the verification must be at or after it. Pre/post-trip
   DVIRs and general inspections never substitute for post-repair
   verification. A later failed/conditional inspection or defective DVIR
-  invalidates the verification. A managerial override keeps its reason and
-  audit trail; the reason is stored on the work order
-  (`release_override_reason`) and shown with it.
+  invalidates the verification. The web release also refuses a verification
+  that marks an item as not OK (not ticked, or `critical`, `attention`,
+  `failed`, `bad` or `pending`); one with no checklist is accepted. A
+  managerial override keeps its reason and audit trail; the reason is stored on
+  the work order (`release_override_reason`) and shown with it. Before it is
+  confirmed, the override names the open defect, what is known of the repair,
+  and whether dispatch stays blocked. A web override without a recorded repair
+  leaves the repair date empty, and the history says "No repair recorded"
+  (from 2026-12-30; earlier overrides, and those through `/api/v1`, carry the
+  release time as the repair date). The audit event of every override keeps the
+  work order as it was, the open defect, the work performed, whether a repair
+  was recorded and verified, and the latest defective DVIR
+  ([BR-AUD-001](shared-services.md)).
+  The finish time of a repair comes from the client, so on the web a
+  verification covers a blocking order only when it confirms that order's
+  defect or was made at or after the time the server first recorded the repair
+  (`repair_recorded_at`, from the first `maintenance.completed` audit event).
+  The asset panel applies the same rule when it names the next step.
+  On the web, a repair cannot be recorded with a finish time earlier than a
+  passed post-repair inspection that is already on file; that inspection did not
+  cover it, so a new one is needed.
+  A repair can still reach the server late through `/api/v1`. The web release
+  therefore accepts an inspection only when it was made after the server
+  recorded the repair, or when it confirms the defect of that work order. The
+  `/api/v1` release is unchanged.
 - **BR-AST-006** · Implemented — An asset becomes `ready_for_service` only with
   a passing inspection and no open dispatch-blocking work.
 - **BR-AST-007** · Implemented — Activation requires a completed, passing
@@ -92,18 +124,44 @@ the **shared asset rules** that also apply to cranes and equipment
   - U (in-use minutes) = `operating_minutes` + `driving_minutes` of every
     shift recorded on the asset that overlaps the week (shift-level
     attribution without mid-shift duty-log proration is accepted capstone
-    behavior, decided 2026-12-06).
+    behavior, decided 2026-12-06). A shift stores a duty period when it ends;
+    one still running counts up to the end of the measured part, and only from
+    the start of the week (`ShiftMinutes`, the calculation Hours of Service
+    uses). The duty figures of the asset weekly report, on screen and in its
+    CSV and PDF, follow the same rule.
   - S (scheduled minutes) = the length of the union of the asset's assignment
     windows inside the measured part of the week. A window runs from
     `active_from` (else the job's `scheduled_start`, else the assignment's
     creation) to `active_until` (else the job's `scheduled_end`, else open).
     Overlapping assignments count once.
   - When S is 0 the value is empty and shown as "No scheduled time"; when U
-    exceeds S it is capped at 100 and marked capped.
-  - Shown in the asset detail Overview to users who may view asset reports,
-    and in the Summary of the asset weekly CSV ([FR-EXP-002](shared-services.md)).
-  - `AssetUtilizationCalculator`, `AssetUtilizationQuery`,
-    `GET /operations/assets/{operationalAsset}/utilization`.
+    exceeds S it is capped at 100 and marked capped. The same U ÷ S without
+    the cap (`actual_percent`) is given beside it, for display only.
+  - Shown as **Used this week** in the asset panel's figures (FR-AST-008) to
+    users who may view asset reports, and in the Summary of the asset weekly CSV
+    ([FR-EXP-002](shared-services.md)). The panel names U as operating plus
+    driving time and says when a duty period still running is included. When U exceeds S the panel shows both times and no percentage.
+  - `AssetUtilizationCalculator`, `AssetUtilizationQuery`. The panel reads them
+    through `GET /operations/assets/{operationalAsset}/snapshot`;
+    `GET /operations/assets/{operationalAsset}/utilization` has no web caller
+    and is to be removed in the Slice 8 cleanup.
+- **FR-AST-007** · Implemented — **Due soon.** A unit is due soon when its next
+  preventive maintenance (BR-AST-008) falls within 14 days
+  (`fleet.pm_warning_days`, counted in Manila days) or a required permit
+  expires within 30 days (`permit_warning_days`). Being due soon never blocks
+  dispatch. Every day at 06:00 Manila time the people who maintain that kind of
+  unit (`fleet.maintain` or `equipment.maintain`) are alerted about maintenance
+  and required permits that are due soon or overdue. One item, stage and date is
+  announced once; a changed date or stage is a new alert. Missing and revoked
+  permits are not announced. `SendFleetDueAlerts`; events
+  `maintenance.pm_due_soon`, `maintenance.pm_overdue`,
+  `maintenance.permit_expiring`, `maintenance.permit_expired`.
+- **FR-AST-008** · Implemented — An asset snapshot gives the next job that has
+  not started, and this Manila week's fuel and utilization
+  ([FR-AST-006](#31-shared-asset-rules-fleet-and-crane--equipment)). The next job
+  needs `dispatch.view_all` and fuel needs `fuel.view_all`; a part the user may
+  not see is named as restricted, never shown as empty.
+  `AssetSnapshotQuery`, `GET /operations/assets/{operationalAsset}/snapshot`.
 
 ## 3.2 Permits
 
@@ -150,6 +208,34 @@ the **shared asset rules** that also apply to cranes and equipment
   (`NonDispatchableAssetFilter`). Release has one form: the verified path first,
   and the managerial override as a separate step with a typed reason
   ([BR-AST-005](#31-shared-asset-rules-fleet-and-crane--equipment)).
+- **FR-FLT-003** · Implemented — The asset list carries each unit's next
+  maintenance date and its state (`ok`, `due_soon`, `overdue`, `not_recorded`),
+  and filters and counts the units that are due soon on the server
+  (`asset_attention=due_soon`, FR-AST-007).
+- **FR-FLT-004** · Implemented — The list has one row of scope tabs, search, one
+  **Filter** (needs attention, due soon, the exceptions, permit state,
+  readiness, equipment type, free in a window), a **List | Map** switch and a
+  **History** link. Needs attention, due soon, the exceptions and permit state
+  are one group, one at a time. Each filter in force is a removable chip, with
+  **Clear all**; filters are kept in the address and survive reload. Each filter
+  or page change is one Back step (refining a search is not), and where the unit
+  panel replaces the list, an opened unit is a step of its own. Back returns to
+  the same place in the list. Stale GPS is judged in the browser and covers the
+  loaded page only.
+- **FR-FLT-005** · Implemented — An inspection is recorded from the asset panel
+  only. When a repair is done, the form opens with the type set to post-repair;
+  the result is never preselected and no checklist item is ticked
+  ([BR-AST-004](#31-shared-asset-rules-fleet-and-crane--equipment)). A held unit is announced once: a status or a
+  defect warning that only repeats the open blocker is not shown again.
+  After a repair, an inspection or a release is saved, the keyboard moves to the
+  next step's button, or to the unit's heading when none is left.
+- **FR-FLT-006** · Implemented — **Where the unit is** has one answer in the
+  list, the asset panel, the map and Today: the last position with its source
+  and age; else the job site, only once the work there has begun (the job is
+  Arrived or Working, and the unit was on it when it arrived); else the asset
+  register's place, labelled "Asset register"; else "Not recorded". The server
+  decides whether the unit is at the site (`UnitsAtJobSite`, `at_site`). A job
+  the unit has not gone to, late ones included, is never shown as its place.
 
 ## 3.4 Driver Vehicle Inspection Report (DVIR)
 
@@ -188,6 +274,16 @@ DVIR is a feature of Fleet; it also covers cranes. Code: `app/Modules/Dvir/`.
   vehicle, crane and equipment unit the user can see, newest first, narrowed
   by asset group, equipment type, asset code or name and period.
   `GET /operations/assets/{asset}/dvir-history`, `GET /operations/dvir-history`.
+- **FR-DVR-005** · Implemented — Defects reported on DVIRs in the last 90 days
+  are counted by the category stored with the checklist item, with the critical
+  ones and the number of units; any category outside the phone's list counts as
+  "Other / not categorised". The asset filters of FR-DVR-003 apply. The same
+  defect reported on two inspections counts twice.
+  `DvirDefectCausesQuery`, `GET /operations/dvir-defect-causes`. Fleet →
+  **History** → Field DVIRs shows them above the records, following the group,
+  type and search of the list (not its result or period); no inspection in the
+  period is stated as such, not as "no defects". A cause does not filter the
+  records.
 - **FR-DVR-004** · Deferred — outside capstone scope (decided 2026-12-06).
   Requiring a post-trip DVIR at job completion and next-Operator
   countersignature on prior defect resolutions are not enforced; pre-trip DVIR

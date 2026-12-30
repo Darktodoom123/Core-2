@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
 import { Button, InlineNotice } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
+import { FleetChecklistSummary } from '@/components/workspace/fleet/fleet-checklist-summary';
 import { FleetEmptyState } from '@/components/workspace/fleet/fleet-detail-primitives';
 import type {
     FleetDvirAssetRef,
@@ -459,6 +460,7 @@ export function FleetInspectionLog({
                         {inspection.technician_name &&
                             ` · Recorded by ${inspection.technician_name}`}
                     </p>
+                    <FleetChecklistSummary inspection={inspection} />
                     {inspection.findings && (
                         <p className="mt-1.5 rounded-md bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
                             {inspection.findings}
@@ -531,6 +533,11 @@ export function FleetMaintenanceLog({
                                 ? ` · Released ${formatDateTime(order.released_at, '')}${order.release_verified_by_name ? ` by ${order.release_verified_by_name}` : ''}`
                                 : ' · Still open'}
                         </span>
+                        {order.released_at && !order.completed_at && (
+                            <span className="font-semibold text-warning-strong">
+                                {' · No repair recorded'}
+                            </span>
+                        )}
                     </p>
                     {order.release_override_reason && (
                         <p className="mt-1.5 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-ink">

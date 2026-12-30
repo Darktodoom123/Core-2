@@ -448,7 +448,7 @@ describe('FleetMaintenanceSection UI', () => {
             /Passing post-repair verification inspection recorded/i,
         );
         const work = screen.getByLabelText(/work performed \*/i);
-        expect(work).toHaveValue('');
+        expect(work).toHaveValue('Replaced master cylinder');
         expect(releaseDialog).not.toHaveTextContent(/managerial override/i);
         fireEvent.change(work, { target: { value: 'Pressure tested' } });
         fireEvent.click(

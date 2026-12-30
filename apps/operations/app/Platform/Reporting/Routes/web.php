@@ -1,6 +1,7 @@
 <?php
 
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Http\Controllers\AssetSnapshotController;
 use App\Platform\Reporting\Http\Controllers\AssetUtilizationController;
 use App\Platform\Reporting\Http\Controllers\AssetWeeklyReportController;
 use App\Platform\Reporting\Http\Controllers\JobReportController;
@@ -39,6 +40,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->group(funct
         });
         Route::get('/reports/asset-weekly', [AssetWeeklyReportController::class, 'show'])->name('operations.reports.asset-weekly');
         Route::get('/assets/{operationalAsset}/utilization', [AssetUtilizationController::class, 'show'])->name('operations.reports.asset-utilization');
+        Route::get('/assets/{operationalAsset}/snapshot', [AssetSnapshotController::class, 'show'])->name('operations.reports.asset-snapshot');
         Route::get('/job-reports/{jobReport}', [JobReportController::class, 'show']);
         Route::get('/reports/daily-summary', [OperationsSummaryController::class, 'dailySummary']);
         Route::get('/reports/weekly-fuel-summary', [OperationsSummaryController::class, 'weeklyFuelSummary']);

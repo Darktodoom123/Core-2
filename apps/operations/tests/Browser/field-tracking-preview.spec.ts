@@ -8,10 +8,13 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     const fixtures = browserFixtures();
     await signIn(page, fixtures.users.manager, fixtures.password);
 
-    // In v3, Today's Readiness card links to Fleet, and Show map opens Live tracking.
+    // In v3, Today's Readiness card links to Fleet, and Map opens Live tracking.
     await page.getByRole('button', { name: 'Fleet →', exact: true }).click();
     await expect(page).toHaveURL(/view=assets/);
-    await page.getByRole('button', { name: 'Show map', exact: true }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'Map', exact: true })
+        .click();
     await expect(page).toHaveURL(/asset_view=map/);
 
     const mapContainer = page.getByTestId('live-tracking-map');
@@ -25,26 +28,27 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
 
     await page
         .getByRole('group', { name: 'Fleet map view' })
-        .getByRole('button', { name: 'list', exact: true })
+        .getByRole('button', { name: 'Units', exact: true })
         .click();
     await expect(mapSearch).toHaveValue('unit-that-does-not-exist');
     await expect(
         page.getByText(/No locations match “unit-that-does-not-exist”/),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Show list', exact: true }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'List', exact: true })
+        .click();
     const listSearch = page.getByRole('searchbox', { name: 'Search assets' });
     await expect(listSearch).toBeVisible();
     await listSearch.fill('unit-that-does-not-exist');
     await expect(listSearch).toHaveValue('unit-that-does-not-exist');
 
     const assetFilter = page.getByRole('button', {
-        name: /Filter assets:/,
+        name: /^Filter assets/,
     });
     await assetFilter.click();
-    const menu = page.getByRole('menu', {
-        name: 'Fleet asset category and state filters',
-    });
+    const menu = page.getByRole('group', { name: 'Fleet filters' });
     await expect(menu).toBeVisible();
     const menuBounds = await menu.boundingBox();
     expect(menuBounds).not.toBeNull();
@@ -62,12 +66,15 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     // Clear search, apply a real asset category filter, and verify it persists to Map.
     await listSearch.fill('');
     await assetFilter.click();
-    await menu.getByRole('menuitemradio', { name: /Mobile cranes/ }).click();
+    await menu.getByRole('button', { name: /Mobile cranes/ }).click();
     await expect(
-        page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+        page.getByRole('button', { name: 'Remove filter: Mobile cranes' }),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Show map', exact: true }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'Map', exact: true })
+        .click();
     await expect(mapContainer).toBeVisible();
     const bounds = await mapContainer.evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -83,8 +90,11 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     expect(bounds.right).toBeLessThanOrEqual(320);
     expect(bounds.contentWidth).toBeLessThanOrEqual(bounds.width);
 
-    await page.getByRole('button', { name: 'Show list', exact: true }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'List', exact: true })
+        .click();
     await expect(
-        page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+        page.getByRole('button', { name: 'Remove filter: Mobile cranes' }),
     ).toBeVisible();
 });

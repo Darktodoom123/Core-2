@@ -356,14 +356,10 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             ).toBeInTheDocument();
 
             fireEvent.click(
-                screen.getByRole('button', {
-                    name: 'Filter assets: All assets',
-                }),
+                screen.getByRole('button', { name: /^Filter assets/ }),
             );
             fireEvent.click(
-                screen.getByRole('menuitemradio', {
-                    name: 'Holds / maintenance (0)',
-                }),
+                screen.getByRole('button', { name: 'Holds / maintenance (0)' }),
             );
 
             // The current selection stays visible, with the same filter explanation.
@@ -635,9 +631,9 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             });
             fireEvent.click(asset2RowBtn);
 
-            // Detail pane is open and contains "Back to fleet list" button
+            // Detail pane is open and contains the "Back" button
             const backBtn = screen.getByRole('button', {
-                name: /back to fleet list/i,
+                name: 'Back',
             });
             expect(backBtn).toBeInTheDocument();
 

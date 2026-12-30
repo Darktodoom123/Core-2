@@ -33,6 +33,7 @@ final class WorkspaceAssetsQuery
     /** `asset_attention` values the list can be narrowed to. */
     public const ATTENTION = [
         'needs_attention',
+        'due_soon',
         'lockouts',
         'blocking_orders',
         'dvir_defects',
@@ -331,6 +332,11 @@ final class WorkspaceAssetsQuery
     {
         match (self::attention($attention)) {
             'needs_attention' => NonDispatchableAssetFilter::needsAttention($query),
+            // Maintenance or a required permit runs out inside its warning window (FR-AST-007).
+            'due_soon' => $query->where(static function (Builder $q): void {
+                $q->where(static fn (Builder $due) => NonDispatchableAssetFilter::whereMaintenanceDue($due, now(), AssetPreventiveMaintenance::dueSoonEnds()))
+                    ->orWhere(static fn (Builder $permit) => AssetPermitStateFilter::whereAnyExpiring($permit));
+            }),
             'lockouts' => $query->where(function (Builder $q): void {
                 $q->whereIn('status', [AssetStatus::UnderMaintenance->value, AssetStatus::Unavailable->value])
                     ->orWhereHas('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at'));

@@ -550,13 +550,13 @@ export function CompactMapToolbar({
                             aria-pressed={mobileView === view}
                             onClick={() => onMobileViewChange(view)}
                             className={cn(
-                                'min-h-11 flex-1 rounded-md px-3 text-xs font-semibold capitalize transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none md:min-h-9',
+                                'min-h-11 flex-1 rounded-md px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none md:min-h-9',
                                 mobileView === view
                                     ? 'bg-surface text-ink shadow-sm'
                                     : 'text-ink-soft hover:text-ink',
                             )}
                         >
-                            {view}
+                            {view === 'map' ? 'Map' : 'Units'}
                         </button>
                     ))}
                 </div>

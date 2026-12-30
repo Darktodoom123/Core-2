@@ -120,6 +120,8 @@ export interface LocationResolutionInput {
     longitude?: number | null;
     job?: {
         site?: string | null;
+        /** False when the server says the unit is not at the site. */
+        at_site?: boolean;
         title?: string | null;
     } | null;
     asset?: {
@@ -166,7 +168,7 @@ export function resolveLocationName(location: LocationResolutionInput): string {
         return ADDRESS_PENDING_LABEL;
     }
 
-    if (location.job?.site?.trim()) {
+    if (location.job?.at_site !== false && location.job?.site?.trim()) {
         return `Job site: ${location.job.site.trim()} (no live GPS)`;
     }
 

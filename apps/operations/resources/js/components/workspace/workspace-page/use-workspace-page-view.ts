@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { Download, Plus } from 'lucide-react';
 import { dispatchSubtitle } from '@/components/workspace/dispatch-needs';
+import { fleetSubtitle } from '@/components/workspace/fleet/fleet-helpers';
 import { clearOtherSectionParams } from '@/lib/workspace-navigation';
 import type { WorkspacePageProps } from '@/types/workspace';
 import type { WorkspaceNavigationControls } from './use-workspace-navigation';
@@ -95,9 +96,6 @@ export function useWorkspacePageView({
             : !sectionVisitInFlight &&
               hasSectionProps(props, availableSection));
     const fleetView = pageParams.get('asset_view');
-    const isFleetListView =
-        availableSection === 'assets' &&
-        (fleetView === null || fleetView === 'list');
     const isLiveTrackingView =
         availableSection === 'tracking' ||
         (availableSection === 'assets' && fleetView === 'map');
@@ -130,95 +128,80 @@ export function useWorkspacePageView({
                           : undefined,
                       onClick: openBookingForm,
                   }
-                : isFleetListView &&
+                : availableSection === 'assign' &&
                     sectionReady &&
-                    props.capabilities.inspect_asset
+                    props.projectPlanning?.can_edit
                   ? {
-                        id: 'fleet-record-inspection-trigger',
-                        label: 'Record inspection',
+                        id: 'assign-new-coverage-trigger',
+                        label: 'New coverage plan',
                         icon: Plus,
+                        variant: 'secondary' as const,
                         onClick: () => {
                             window.dispatchEvent(
-                                new CustomEvent(
-                                    'core2:fleet-record-inspection',
-                                ),
+                                new CustomEvent('core2:assign-new-coverage'),
                             );
                         },
                     }
-                  : availableSection === 'assign' &&
+                  : availableSection === 'fuel' &&
                       sectionReady &&
-                      props.projectPlanning?.can_edit
+                      props.capabilities.export_reports
                     ? {
-                          id: 'assign-new-coverage-trigger',
-                          label: 'New coverage plan',
-                          icon: Plus,
+                          id: 'fuel-export-trigger',
+                          label: 'Export fuel',
+                          icon: Download,
                           variant: 'secondary' as const,
                           onClick: () => {
                               window.dispatchEvent(
-                                  new CustomEvent('core2:assign-new-coverage'),
+                                  new CustomEvent('core2:fuel-export'),
                               );
                           },
                       }
-                    : availableSection === 'fuel' &&
+                    : availableSection === 'notifications' &&
                         sectionReady &&
-                        props.capabilities.export_reports
+                        unreadNotificationCount > 0
                       ? {
-                            id: 'fuel-export-trigger',
-                            label: 'Export fuel',
-                            icon: Download,
+                            id: 'notifications-mark-all-trigger',
+                            label: 'Mark all as read',
                             variant: 'secondary' as const,
                             onClick: () => {
-                                window.dispatchEvent(
-                                    new CustomEvent('core2:fuel-export'),
+                                const event = new CustomEvent(
+                                    'core2:notifications-mark-all',
+                                    { cancelable: true },
                                 );
+
+                                window.dispatchEvent(event);
+
+                                if (!event.defaultPrevented) {
+                                    router.post(
+                                        '/operations/notifications/read-all',
+                                        {},
+                                        {
+                                            preserveScroll: true,
+                                            preserveState: true,
+                                        },
+                                    );
+                                }
                             },
                         }
-                      : availableSection === 'notifications' &&
+                      : availableSection === 'reports' &&
                           sectionReady &&
-                          unreadNotificationCount > 0
+                          // The dialog behind this button exports job reports only.
+                          (pageParams.get('report') ?? 'jobs') === 'jobs' &&
+                          pageParams.get('view') !== 'exports' &&
+                          pageParams.get('section') !== 'exports' &&
+                          props.capabilities.export_reports
                         ? {
-                              id: 'notifications-mark-all-trigger',
-                              label: 'Mark all as read',
+                              id: 'reports-export-trigger',
+                              label: 'Export job reports',
+                              icon: Download,
                               variant: 'secondary' as const,
                               onClick: () => {
-                                  const event = new CustomEvent(
-                                      'core2:notifications-mark-all',
-                                      { cancelable: true },
+                                  window.dispatchEvent(
+                                      new CustomEvent('core2:reports-export'),
                                   );
-
-                                  window.dispatchEvent(event);
-
-                                  if (!event.defaultPrevented) {
-                                      router.post(
-                                          '/operations/notifications/read-all',
-                                          {},
-                                          {
-                                              preserveScroll: true,
-                                              preserveState: true,
-                                          },
-                                      );
-                                  }
                               },
                           }
-                        : availableSection === 'reports' &&
-                            sectionReady &&
-                            // The dialog behind this button exports job reports only.
-                            (pageParams.get('report') ?? 'jobs') === 'jobs' &&
-                            pageParams.get('view') !== 'exports' &&
-                            pageParams.get('section') !== 'exports' &&
-                            props.capabilities.export_reports
-                          ? {
-                                id: 'reports-export-trigger',
-                                label: 'Export job reports',
-                                icon: Download,
-                                variant: 'secondary' as const,
-                                onClick: () => {
-                                    window.dispatchEvent(
-                                        new CustomEvent('core2:reports-export'),
-                                    );
-                                },
-                            }
-                          : null;
+                        : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const suppressStaleUnderTrackingStrip =
         isLiveTrackingView &&
@@ -237,7 +220,7 @@ export function useWorkspacePageView({
                     ? 'tracking service offline'
                     : 'tracking service online';
 
-            return `${totalUnits} units · ${trackingState}`;
+            return `${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'} · ${trackingState}`;
         }
 
         switch (availableSection) {
@@ -278,14 +261,8 @@ export function useWorkspacePageView({
                         ? props.badges?.blocking_assets_by_scope?.[scope]
                         : props.badges?.blocking_assets) ??
                     0;
-                const noun =
-                    scope === 'fleet'
-                        ? 'trucks and vehicles'
-                        : scope === 'equipment'
-                          ? 'cranes and equipment'
-                          : 'assets';
 
-                return `${total} ${noun} · ${blocked} need attention · register from Core 3`;
+                return fleetSubtitle(total, blocked, scope);
             }
             case 'fuel':
                 return 'Requests, logs & variance review';
@@ -319,7 +296,6 @@ export function useWorkspacePageView({
         sectionVisitError,
         sectionReady,
         fleetView,
-        isFleetListView,
         isLiveTrackingView,
         liveTrackingTitle,
         primaryAction,

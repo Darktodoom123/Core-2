@@ -143,6 +143,11 @@ export function HosDutyBadge({
                         {countedHours.toFixed(1)} hrs
                     </span>
                 </span>
+                {hos.limit_counter_minutes != null && (
+                    <span className="text-xs text-ink-soft">
+                        operating + driving
+                    </span>
+                )}
 
                 {fatigueAlert && (
                     <span

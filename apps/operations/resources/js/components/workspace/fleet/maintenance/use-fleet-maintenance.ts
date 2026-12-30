@@ -2,12 +2,15 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useEffect, useReducer, useState } from 'react';
 import { isWorkOrderPostRepairVerified } from '@/components/workspace/fleet/detail-pane/fleet-detail-pane-helpers';
+import { FLEET_SAVE_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import { orderActionReducer } from './maintenance-order-action';
 import type { FleetMaintenanceSectionProps } from './maintenance-order-action';
+import { toReleasableOrder } from './post-repair-check';
 
 export function useFleetMaintenance({
     asset,
     canMaintain,
+    onStepSaved,
 }: FleetMaintenanceSectionProps) {
     // Split out of FleetMaintenanceSection, which React Compiler cannot compile (logical/ternary test blocks), so this code has never been memoised; keep it opted out until memoising it is tested.
     'use no memo';
@@ -61,6 +64,7 @@ export function useFleetMaintenance({
             next_due_at: data.next_due_at ? data.next_due_at : null,
         }));
         openForm.post(`/operations/assets/${asset.id}/maintenance`, {
+            only: FLEET_SAVE_PROPS,
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
@@ -87,12 +91,14 @@ export function useFleetMaintenance({
             next_due_at: data.next_due_at ? data.next_due_at : null,
         }));
         completeForm.post(`/operations/maintenance/${orderId}/complete`, {
+            only: FLEET_SAVE_PROPS,
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
                 dispatchOrderAction({ type: 'CLOSE' });
                 resetCompleteForm();
                 setSuccessMessage('Repair completion recorded.');
+                onStepSaved?.();
             },
         });
     };
@@ -137,12 +143,12 @@ export function useFleetMaintenance({
                   (order) => order.id === completingOrderId,
               ) ?? null)
             : null;
-    const releasingOrder =
-        releasingOrderId !== null
-            ? (asset.maintenance_work_orders.find(
-                  (order) => order.id === releasingOrderId,
-              ) ?? null)
-            : null;
+    const orderToRelease = asset.maintenance_work_orders.find(
+        (order) => order.id === releasingOrderId,
+    );
+    const releasingOrder = orderToRelease
+        ? toReleasableOrder(orderToRelease, asset)
+        : null;
 
     const isOrderPostRepairVerified = (
         order: (typeof asset.maintenance_work_orders)[number],

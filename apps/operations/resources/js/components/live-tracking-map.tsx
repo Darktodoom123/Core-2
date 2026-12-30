@@ -17,6 +17,7 @@ import {
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import type { FleetAssetCategory } from '@/components/workspace/fleet/fleet-asset-classification';
 import {
+    describeUnmappedLocation,
     getFleetLocationFreshnessDescription,
     getFleetLocationFreshnessLabel,
     hasLocationCoordinates,
@@ -85,11 +86,7 @@ function PreciseLocationDisplay({
                 aria-hidden="true"
             />
             <span className="min-w-0 truncate font-medium text-ink">
-                {isMapped
-                    ? locationName
-                    : location.recorded_location
-                      ? `No map position · Recorded location: ${location.recorded_location}`
-                      : 'No map position'}
+                {isMapped ? locationName : describeUnmappedLocation(location)}
             </span>
         </span>
     );
