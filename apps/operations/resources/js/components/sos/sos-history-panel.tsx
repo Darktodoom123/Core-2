@@ -263,8 +263,8 @@ function SosHistoryRow({
                   ? humanizeSosValue(incident.resolution_code)
                   : 'Resolved'))
             : 'False alarm';
-    const closedAt =
-        incident.resolved_at ?? incident.cancelled_at ?? incident.received_at;
+    // Newest closure first, so the row names that time and not the alert's.
+    const closedAt = incident.resolved_at ?? incident.cancelled_at;
 
     return (
         <li>
@@ -294,7 +294,11 @@ function SosHistoryRow({
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-soft">
                     <span className="font-medium text-ink">{outcome}</span>
-                    <span>{formatSosTimestamp(closedAt)}</span>
+                    <span>
+                        {closedAt
+                            ? `Closed ${formatSosTimestamp(closedAt)}`
+                            : `Received ${formatSosTimestamp(incident.received_at)}`}
+                    </span>
                     <CoordinateMark incident={incident} />
                 </div>
             </button>

@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { AlertTriangle, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import { describeSosRepeat, describeUnit } from '@/components/sos/sos-helpers';
 import { DetailPanel, buttonVariants } from '@/components/ui';
 import {
     Table,
@@ -24,6 +25,18 @@ function outcomeState(
     }
 
     return 'active';
+}
+
+/** The unit the phone named; one that is only on the same job is called that. */
+function unitLine(incident: SosIncidentViewModel): string {
+    const onJob = (incident.dispatch?.units ?? []).map((unit) => unit.code);
+    const unit =
+        incident.asset?.code ??
+        (onJob.length > 0
+            ? `${onJob.join(', ')} on the job`
+            : 'No unit linked');
+
+    return [unit, incident.dispatch?.reference].filter(Boolean).join(' · ');
 }
 
 function locationLine(incident: SosIncidentViewModel): string {
@@ -145,12 +158,13 @@ export function SosLogTable({
                                         {incident.worker.name}
                                     </span>
                                     <span className="block text-xs text-ink-soft">
-                                        {incident.asset?.code ??
-                                            'No unit linked'}
-                                        {incident.dispatch?.reference
-                                            ? ` · ${incident.dispatch.reference}`
-                                            : ''}
+                                        {unitLine(incident)}
                                     </span>
+                                    {incident.last_repeat_at && (
+                                        <span className="block text-xs font-medium text-ink">
+                                            {describeSosRepeat(incident)}
+                                        </span>
+                                    )}
                                 </TableCell>
                                 {!selected && (
                                     <TableCell
@@ -225,13 +239,17 @@ export function SosLogDetail({
                             )}
                         </dd>
                     </div>
+                    {selected.last_repeat_at && (
+                        <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+                            <dt className="text-ink-soft">Pressed again</dt>
+                            <dd className="text-ink tabular-nums">
+                                {`${selected.repeat_count ?? 1}×, last ${formatDateTime(selected.last_repeat_at)}`}
+                            </dd>
+                        </div>
+                    )}
                     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
                         <dt className="text-ink-soft">Unit</dt>
-                        <dd className="text-ink">
-                            {selected.asset
-                                ? `${selected.asset.code} · ${selected.asset.name}`
-                                : 'None linked'}
-                        </dd>
+                        <dd className="text-ink">{describeUnit(selected)}</dd>
                     </div>
                     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
                         <dt className="text-ink-soft">Location</dt>

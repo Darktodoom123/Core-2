@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/formatters';
 import type { CandidatePageViewModel } from '@/types/workspace';
 
 export const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
@@ -41,6 +42,14 @@ export function timelineWhen(value: string | null): string {
     return date && !Number.isNaN(date.getTime())
         ? `${TIMELINE_DAY.format(date)} · ${TIMELINE_TIME.format(date)}`
         : '—';
+}
+
+/** A planned start in Manila time, with its end when that was recorded. */
+export function timelineSpan(start: string, end?: string | null): string {
+    return [start, end]
+        .map((value) => formatDateTime(value ?? null, '', 'Asia/Manila'))
+        .filter(Boolean)
+        .join(' – ');
 }
 
 export function timelineDotTone(label: string): string {

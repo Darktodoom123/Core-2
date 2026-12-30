@@ -11,16 +11,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, InlineNotice, StatusBadge } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
-import type {
-    SosEscalationContactSummary,
-    SosIncidentViewModel,
-} from '@/types/workspace';
+import type { SosEscalationContactSummary } from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
 import {
     formatSosReference,
     formatSosTimestamp,
     humanizeSosValue,
     SOS_ESCALATED_COPY,
+    describeUnit,
 } from './sos-helpers';
 import {
     AcknowledgementCountdown,
@@ -34,18 +32,6 @@ import {
 import type { SosIncidentDetailProps } from './sos-incident-detail.parts';
 import { SosLocationSummary } from './sos-location-summary';
 import { SosFalseAlarmDialog, SosResolveModal } from './sos-resolution-form';
-
-function describeUnit(incident: SosIncidentViewModel): string {
-    if (incident.asset) {
-        return `${incident.asset.code} · ${incident.asset.name}`;
-    }
-
-    const units = incident.dispatch?.units ?? [];
-
-    return units.length > 0
-        ? `${units.map((unit) => `${unit.code} · ${unit.name}`).join('; ')} (on the same job; the phone named no unit)`
-        : 'Not recorded';
-}
 
 /** `undefined` means the contacts are still loading: never call that "none". */
 function noAnswerStep(

@@ -100,8 +100,8 @@ it('gives the reason and the move for the events that record one, and no other r
 
     $record('dispatch.rescheduled', [
         'reason' => 'Client moved the lift',
-        'before' => ['scheduled_start' => '2026-12-30T23:00:00.000000Z'],
-        'after' => ['scheduled_start' => '2026-12-31T01:00:00.000000Z'],
+        'before' => ['scheduled_start' => '2026-12-30T23:00:00.000000Z', 'scheduled_end' => '2026-12-31T03:00:00.000000Z'],
+        'after' => ['scheduled_start' => '2026-12-31T01:00:00.000000Z', 'scheduled_end' => '2026-12-31T08:00:00.000000Z'],
     ]);
     $record('dispatch.cancelled', ['reason' => 'Site closed']);
     $record('dispatch.reopened');
@@ -112,7 +112,12 @@ it('gives the reason and the move for the events that record one, and no other r
         ->get("/operations/dispatch-jobs/{$job->id}")
         ->assertInertia(fn (Assert $page) => $page
             ->where('timeline.0.reason', 'Client moved the lift')
-            ->where('timeline.0.moved', ['from' => '2026-12-30T23:00:00.000000Z', 'to' => '2026-12-31T01:00:00.000000Z'])
+            ->where('timeline.0.moved', [
+                'from' => '2026-12-30T23:00:00.000000Z',
+                'to' => '2026-12-31T01:00:00.000000Z',
+                'from_end' => '2026-12-31T03:00:00.000000Z',
+                'to_end' => '2026-12-31T08:00:00.000000Z',
+            ])
             ->where('timeline.1.reason', 'Site closed')
             ->where('timeline.1.moved', null)
             ->where('timeline.2.reason', null)

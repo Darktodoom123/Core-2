@@ -4,15 +4,16 @@ import {
 } from '@/components/dispatch-detail/next-action';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
 import { Button } from '@/components/ui';
-import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     DispatchDetailPageProps,
     DispatchTimelineEntry,
 } from '@/types/workspace';
-import { timelineDotTone, timelineWhen } from './dispatch-detail-page-helpers';
-
-const manila = (value: string) => formatDateTime(value, '', 'Asia/Manila');
+import {
+    timelineDotTone,
+    timelineSpan,
+    timelineWhen,
+} from './dispatch-detail-page-helpers';
 
 /** v3 M14 "Timeline & audit": what happened to this job, oldest first. */
 export function DispatchTimelineCard({
@@ -62,8 +63,15 @@ export function DispatchTimelineCard({
                             </span>
                             {event.moved && (
                                 <span className="mt-0.5 block text-xs text-ink-soft">
-                                    {manila(event.moved.from)} →{' '}
-                                    {manila(event.moved.to)}
+                                    {timelineSpan(
+                                        event.moved.from,
+                                        event.moved.from_end,
+                                    )}{' '}
+                                    →{' '}
+                                    {timelineSpan(
+                                        event.moved.to,
+                                        event.moved.to_end,
+                                    )}
                                 </span>
                             )}
                             {event.reason && (

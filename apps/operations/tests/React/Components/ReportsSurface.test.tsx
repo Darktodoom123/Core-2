@@ -7,6 +7,7 @@ import type {
     AttachmentViewModel,
     JobReportViewModel,
     WorkspaceCapabilities,
+    SosIncidentViewModel,
 } from '@/types/workspace';
 import {
     jsonResponse,
@@ -785,6 +786,44 @@ describe('Completion records workbench', () => {
         expect(
             within(detail).getByRole('link', { name: /Open full SOS record/i }),
         ).toHaveAttribute('href', '/?view=sos&sos_incident=sos-9001-resolved');
+    });
+
+    it('says in the SOS log that SOS was pressed again and which units were on the job', async () => {
+        const incident = {
+            id: 'sos-9002',
+            category: { value: 'medical', label: 'Medical' },
+            status: { value: 'resolved', label: 'Resolved' },
+            worker: { id: 12, name: 'Rodel Santos', phone: null },
+            received_at: '2026-11-10T08:00:00Z',
+            last_repeat_at: '2026-11-10T08:05:00Z',
+            repeat_count: 2,
+            resolved_at: '2026-11-10T08:15:00Z',
+            dispatch: {
+                id: 44,
+                reference: 'DSP-0044',
+                title: 'Pier 4 Lift',
+                site: 'Manila North Harbor',
+                units: [{ id: 5, code: 'CRN-101', name: 'Tadano 50T' }],
+            },
+            asset: null,
+        } as unknown as SosIncidentViewModel;
+        stubSosHistory([incident]);
+        renderReports(SAMPLE, { sosHistory: [incident] });
+        fireEvent.click(screen.getByRole('tab', { name: /SOS incidents/i }));
+
+        const log = screen.getByRole('region', { name: 'SOS incident log' });
+        const worker = await within(log).findByText('Rodel Santos');
+        const row = worker.closest('tr');
+        expect(row).toHaveTextContent(/Pressed again/);
+        expect(row).toHaveTextContent('CRN-101 on the job · DSP-0044');
+        fireEvent.click(worker);
+        vi.unstubAllGlobals();
+
+        const detail = screen.getByRole('region', {
+            name: 'SOS incident record details',
+        });
+        expect(detail).toHaveTextContent(/Pressed again2×, last/);
+        expect(detail).toHaveTextContent('the phone named no unit');
     });
 
     it('links Fleet assets from Inspections & maintenance using the ?asset= query parameter', async () => {

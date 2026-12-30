@@ -89,14 +89,21 @@ final class DispatchTimeline
         return is_string($reason) && $reason !== '' ? $reason : null;
     }
 
-    /** @return array{from: string, to: string}|null */
+    /** @return array{from: string, to: string, from_end: string|null, to_end: string|null}|null */
     private static function moved(AuditEvent $event): ?array
     {
         $from = $event->before['scheduled_start'] ?? null;
         $to = $event->after['scheduled_start'] ?? null;
+        $fromEnd = $event->before['scheduled_end'] ?? null;
+        $toEnd = $event->after['scheduled_end'] ?? null;
 
         return $event->action === 'dispatch.rescheduled' && is_string($from) && is_string($to)
-            ? ['from' => $from, 'to' => $to]
+            ? [
+                'from' => $from,
+                'to' => $to,
+                'from_end' => is_string($fromEnd) ? $fromEnd : null,
+                'to_end' => is_string($toEnd) ? $toEnd : null,
+            ]
             : null;
     }
 

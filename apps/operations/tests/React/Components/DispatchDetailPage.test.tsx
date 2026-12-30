@@ -1143,4 +1143,32 @@ describe('DispatchTimelineCard', () => {
         );
         expect(activated.textContent).not.toContain('→');
     });
+
+    it('shows a move of the end time alone', () => {
+        render(
+            <DispatchTimelineCard
+                events={[
+                    {
+                        id: 1,
+                        label: 'Rescheduled',
+                        occurred_at: '2026-12-30T01:00:00Z',
+                        actor: 'Elena',
+                        reason: null,
+                        moved: {
+                            from: '2026-12-31T04:00:00Z',
+                            to: '2026-12-31T04:00:00Z',
+                            from_end: '2026-12-31T08:00:00Z',
+                            to_end: '2026-12-31T18:00:00Z',
+                        },
+                    },
+                ]}
+            />,
+        );
+        const at = (value: string) => formatDateTime(value, '', 'Asia/Manila');
+        const start = at('2026-12-31T04:00:00Z');
+
+        expect(screen.getByRole('listitem').textContent).toContain(
+            `${start} – ${at('2026-12-31T08:00:00Z')} → ${start} – ${at('2026-12-31T18:00:00Z')}`,
+        );
+    });
 });

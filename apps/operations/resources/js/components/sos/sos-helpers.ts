@@ -144,6 +144,19 @@ export interface SosStripText {
  * One line for the SOS strip: the most urgent incident (escalated first, then
  * the oldest), who raised it, where, how long ago and its state.
  */
+/** The unit the phone named, else the units out on the same job, said as such. */
+export function describeUnit(incident: SosIncidentViewModel): string {
+    if (incident.asset) {
+        return `${incident.asset.code} · ${incident.asset.name}`;
+    }
+
+    const units = incident.dispatch?.units ?? [];
+
+    return units.length > 0
+        ? `${units.map((unit) => `${unit.code} · ${unit.name}`).join('; ')} (on the same job; the phone named no unit)`
+        : 'Not recorded';
+}
+
 /** The unit the phone named, else the job with the units out on it. */
 export function sosSubject(incident: SosIncidentViewModel): string | null {
     if (incident.asset) {

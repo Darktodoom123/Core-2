@@ -256,7 +256,7 @@ export function FleetAssetCard({
 
                 {compact && asset.active_operator && (
                     <p className="truncate text-xs text-ink-soft">
-                        Operator:{' '}
+                        On shift:{' '}
                         <span className="font-medium text-ink">
                             {asset.active_operator.name}
                         </span>
