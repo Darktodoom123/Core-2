@@ -32,6 +32,7 @@ export function JobReportTable({
 
     return (
         <Table
+            aria-label="Completion records"
             density="compact"
             stack
             containerClassName="rounded-none border-0"

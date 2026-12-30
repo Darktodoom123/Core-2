@@ -97,6 +97,7 @@ export function useDispatchDetailPageState({
         clearSelections,
         unchecked,
         savedCount,
+        leaveQuestion,
         confirmAndLeave,
     } = useDispatchAssignment(
         job.id,
@@ -278,6 +279,7 @@ export function useDispatchDetailPageState({
         confirmAndLeave,
         leaveTarget,
         setLeaveTarget,
+        leaveQuestion,
         reopenRequestKey,
         setReopenRequestKey,
         cancelRequestKey,

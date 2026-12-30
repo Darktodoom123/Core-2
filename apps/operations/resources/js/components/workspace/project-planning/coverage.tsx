@@ -368,7 +368,10 @@ export function CoverageForm({
                         aria-label="Phase weekly shift matrix"
                         className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
-                        <table className="w-full border-collapse text-left text-xs">
+                        <table
+                            aria-label="Shifts by operator and day"
+                            className="w-full border-collapse text-left text-xs"
+                        >
                             <thead>
                                 <tr className="border-b border-line bg-surface text-ink-soft">
                                     <th className="w-40 border-r border-line px-3 py-2 font-bold">

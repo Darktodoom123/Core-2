@@ -29,6 +29,7 @@ export function DispatchDetailDialogs({
         confirmAndLeave,
         leaveTarget,
         setLeaveTarget,
+        leaveQuestion,
         rentalCancelOpen,
         setRentalCancelOpen,
         rentalCancelReason,
@@ -94,8 +95,11 @@ export function DispatchDetailDialogs({
     return (
         <>
             <DestructiveDialog
-                open={leaveTarget !== null}
-                onClose={() => setLeaveTarget(null)}
+                open={leaveTarget !== null || leaveQuestion.isAsking}
+                onClose={() => {
+                    setLeaveTarget(null);
+                    leaveQuestion.stay();
+                }}
                 title="Leave without assigning?"
                 consequence="You have unsaved resource selections. Leave without assigning them?"
                 safeLabel="Stay on dispatch"
@@ -104,7 +108,9 @@ export function DispatchDetailDialogs({
                     const target = leaveTarget;
                     setLeaveTarget(null);
 
-                    if (target === 'overview') {
+                    if (leaveQuestion.isAsking) {
+                        leaveQuestion.leave();
+                    } else if (target === 'overview') {
                         clearSelections();
                         closeAssign();
                     } else {

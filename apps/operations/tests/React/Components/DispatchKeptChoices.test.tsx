@@ -248,6 +248,48 @@ describe('ticked crew after an SOS took the screen', () => {
         expect(screen.queryByText(/unsaved choices/)).toBeNull();
     });
 
+    it('asks in the dialog before another visit drops ticked choices', () => {
+        const listeners: Array<(event: unknown) => void> = [];
+        vi.spyOn(router, 'on').mockImplementation(((
+            name: string,
+            listen: (event: unknown) => void,
+        ) => {
+            if (name === 'before') {
+                listeners.push(listen);
+            }
+
+            return () => listeners.splice(listeners.indexOf(listen), 1);
+        }) as never);
+        const replay = vi.spyOn(router, 'visit').mockImplementation(() => {});
+        window.history.replaceState(
+            {},
+            '',
+            '/operations/dispatch-jobs/42#crew-candidates',
+        );
+        render(view(listOf(everyone)));
+        fireEvent.click(tick('Dina Cruz'));
+        const event = {
+            detail: {
+                visit: {
+                    method: 'get',
+                    only: [],
+                    url: new URL('/?view=assets', window.location.origin),
+                },
+            },
+            preventDefault: vi.fn(),
+        };
+
+        act(() => [...listeners].forEach((listen) => listen(event)));
+
+        expect(event.preventDefault).toHaveBeenCalled();
+        expect(screen.getByText('Leave without assigning?')).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'Leave dispatch' }));
+        expect(replay).toHaveBeenCalledExactlyOnceWith(
+            event.detail.visit.url,
+            event.detail.visit,
+        );
+    });
+
     it('stays with its own job and never opens on one that was cancelled', () => {
         tickAndLeave('Dina Cruz');
         const other = render(view(listOf(everyone), { id: 4 }));

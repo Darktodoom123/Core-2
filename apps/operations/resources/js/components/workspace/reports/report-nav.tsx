@@ -80,7 +80,6 @@ export function ReportNav({
             <div className="hidden flex-col items-start gap-2 @4xl:flex">
                 <SegmentedTabs<string>
                     label="Report modules"
-                    idPrefix="report-modules"
                     value={active?.id ?? 'overview'}
                     onChange={(groupId) => {
                         const next = groups.find(

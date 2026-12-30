@@ -5,12 +5,10 @@ namespace App\Platform\Workspace\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Data\OperatorRosterFilters;
 use App\Modules\Assignment\Queries\OperatorRosterQuery;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Queries\UserNotificationsQuery;
-use App\Platform\Reporting\Http\Requests\ReportPeriodRequest;
 use App\Platform\Reporting\Support\ReportPeriod;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Workspace\Queries\DispatchDeskIncomingQuery;
@@ -19,6 +17,7 @@ use App\Platform\Workspace\Queries\WorkspaceArchivedJobsQuery;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
+use App\Platform\Workspace\Support\WorkspaceAddress;
 use App\Platform\Workspace\Support\WorkspaceAssetData;
 use App\Platform\Workspace\Support\WorkspaceRecordData;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
@@ -67,18 +66,18 @@ final class OperationsWorkspaceController extends Controller
         $canViewAllAssignments = $user->can(PermissionName::AssignmentsViewAll->value);
         $refreshedAt = now();
         $navigation = OperationsWorkspaceViewModel::navigation($user);
-        $hoursUrl = $this->hoursReportUrl($request, $navigation);
+        $hoursUrl = WorkspaceAddress::hoursReportUrl($request, $navigation);
         if ($hoursUrl !== null) {
             return redirect($hoursUrl);
         }
-        $requestedProps = $this->requestedPartialProps($request);
+        $requestedProps = WorkspaceAddress::requestedPartialProps($request);
 
         $activeSosCache = null;
         $resolveActiveSos = function () use (&$activeSosCache, $user): array {
             return $activeSosCache ??= $this->recordData->fetchActiveSosIncidents($user);
         };
 
-        $initialSection = $this->initialSection($request, $navigation, $user, $resolveActiveSos);
+        $initialSection = WorkspaceAddress::initialSection($request, $navigation, $user, $resolveActiveSos);
 
         /** @var array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null} $assetFilters */
         $assetFilters = [
@@ -117,7 +116,7 @@ final class OperationsWorkspaceController extends Controller
             'search' => $request->query('report_search') ?? ($initialSection === 'reports' && ! $isHoursReport ? ($request->query('search') ?? $request->query('q')) : null),
             'job_id' => $request->integer('job_id') ?: ($request->integer('dispatch_id') ?: null),
             'meter_flagged' => $request->boolean('report_meter_flagged') || $request->boolean('meter_flagged'),
-            'period' => self::completionRecordDays($request),
+            'period' => WorkspaceAddress::completionRecordDays($request),
             'page' => $request->integer('report_page') ?: ($initialSection === 'reports' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('report_per_page') ?: 25,
             'selected_id' => $request->integer('job_report') ?: null,
@@ -206,47 +205,10 @@ final class OperationsWorkspaceController extends Controller
         return array_values(array_unique(array_merge(...array_values(self::SECTION_PROPS))));
     }
 
-    /**
-     * The days of the completion record list. The report itself starts on this week, as
-     * every report does; `days=all`, one job's records and other pages list every date.
-     */
-    private static function completionRecordDays(Request $request): ?ReportPeriod
-    {
-        if ($request->query('days') === 'all') {
-            return null;
-        }
-
-        $opensReport = $request->query('report') === 'jobs' && ! $request->query('job_id') && ! $request->query('dispatch_id');
-
-        return ReportPeriodRequest::fromAddress($request, 'from', 'to')
-            ?? ReportPeriodRequest::fromAddress($request, 'report_from', 'report_to')
-            ?? ($opensReport ? ReportPeriod::thisWeek() : null);
-    }
-
     /** A query value like `?search[]=x` arrives as a list; treat it as absent. */
     private static function text(mixed $value): ?string
     {
         return is_string($value) ? $value : null;
-    }
-
-    /** @return list<string>|null */
-    private function requestedPartialProps(Request $request): ?array
-    {
-        if (! $request->header('X-Inertia') || $request->header('X-Inertia-Partial-Component') !== 'workspace') {
-            return null;
-        }
-
-        $header = $request->header('X-Inertia-Partial-Data');
-        if (! is_string($header) || trim($header) === '') {
-            return null;
-        }
-
-        $props = array_values(array_filter(
-            array_map('trim', explode(',', $header)),
-            static fn (string $prop): bool => $prop !== '',
-        ));
-
-        return $props === [] ? null : $props;
     }
 
     /**
@@ -739,42 +701,6 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  list<array{id: string, key: string, label: string, group: string|null, params: array<string, string>}>  $navigation
-     * @param  callable(): array<int, mixed>  $resolveActiveSos
-     */
-    private function initialSection(Request $request, array $navigation, User $user, callable $resolveActiveSos): ?string
-    {
-        $requested = $request->query('view') ?? $request->query('section');
-
-        if ($requested === 'exports') {
-            // Administrators have no Job reports section; their exports are on the audit trail.
-            $requested = collect($navigation)->contains('id', 'reports') ? 'reports' : 'audit';
-        }
-
-        if ($requested === 'sos' && ($user->can('sos.view') || $user->can('sos.respond') || count($resolveActiveSos()) > 0)) {
-            return 'sos';
-        }
-
-        if ($requested === 'notifications') {
-            return 'notifications';
-        }
-
-        if (is_string($requested) && collect($navigation)->contains('id', $requested)) {
-            return $requested;
-        }
-
-        if ($requested === 'tracking' && ($user->can(PermissionName::TrackingViewAll->value) || $user->can(PermissionName::TrackingShareOwn->value))) {
-            return 'tracking';
-        }
-
-        if ($requested === 'approvals' && $this->canViewApprovalsSection($user)) {
-            return 'approvals';
-        }
-
-        return $navigation[0]['id'] ?? null;
-    }
-
-    /**
      * The first load of the Assign roster; null when the viewer may not see it.
      *
      * @return array<string, mixed>|null
@@ -784,33 +710,6 @@ final class OperationsWorkspaceController extends Controller
         return OperatorRosterQuery::canView($user)
             ? app(OperatorRosterQuery::class)->page(OperatorRosterFilters::fromAddress(request()))
             : null;
-    }
-
-    /**
-     * The hours log left Assign for Reports; old links follow it with their filters.
-     *
-     * @param  list<array{id: string, key: string, label: string, group: string|null, params: array<string, string>}>  $navigation
-     */
-    private function hoursReportUrl(Request $request, array $navigation): ?string
-    {
-        if ($request->query('assign_tab') !== 'hours' || ! collect($navigation)->contains('id', 'reports')) {
-            return null;
-        }
-
-        $filters = array_filter(
-            $request->only(['operator_id', 'flag', 'days', 'search']),
-            static fn (mixed $value): bool => is_string($value) && $value !== '',
-        );
-
-        return '/?'.http_build_query(['view' => 'reports', 'report' => 'hours', ...$filters], '', '&', PHP_QUERY_RFC3986);
-    }
-
-    private function canViewApprovalsSection(User $user): bool
-    {
-        return ApprovalRequest::pendingDispatchKindsFor($user) !== []
-            || $user->can(PermissionName::DispatchApprovePriority->value)
-            || $user->can(PermissionName::DispatchApproveChange->value)
-            || $user->can(PermissionName::DispatchApproveCancel->value);
     }
 
     /** @return array<string, mixed> */

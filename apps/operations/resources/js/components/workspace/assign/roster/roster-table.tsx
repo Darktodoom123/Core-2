@@ -48,6 +48,7 @@ export function RosterTable({
             className="@container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
             <table
+                aria-label="Operators"
                 role="table"
                 className="w-full table-fixed border-collapse text-left text-sm @max-2xl:block"
             >

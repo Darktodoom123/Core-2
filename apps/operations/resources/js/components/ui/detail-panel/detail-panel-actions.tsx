@@ -114,7 +114,7 @@ export function DetailPanelActions({
                                         type="button"
                                         size="md"
                                         variant="secondary"
-                                        className="h-9 w-9 px-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                                        className="h-9 w-9 px-0 max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                                         aria-haspopup="menu"
                                         aria-expanded={menuOpen}
                                         aria-label={moreButtonLabel}

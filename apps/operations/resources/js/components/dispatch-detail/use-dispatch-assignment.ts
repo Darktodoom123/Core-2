@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, MouseEvent } from 'react';
+import type { FormEvent } from 'react';
+import { useHeldVisit } from '@/lib/use-held-visit';
 import { isSosNavigationUrl } from '@/lib/workspace-navigation';
 import type {
     AssetCandidateViewModel,
@@ -142,7 +143,7 @@ export function useDispatchAssignment(
     );
     const selectedCount = form.data.personnel.length + form.data.assets.length;
     const hasPendingSelections = selectedCount > 0;
-    const skipNextNavigationGuard = useRef(false);
+    const { isAsking, hold, isReplaying, stay, leave } = useHeldVisit();
     const bypassNavigationGuard = useRef(false);
     const [candidateSnapshots, setCandidateSnapshots] =
         useState<CandidateSnapshots>(() => ({
@@ -496,31 +497,6 @@ export function useDispatchAssignment(
         });
     };
 
-    const confirmPendingNavigation = useCallback(() => {
-        if (!hasPendingSelections) {
-            return true;
-        }
-
-        if (
-            window.confirm(
-                'You have unsaved resource selections. Leave without assigning them?',
-            )
-        ) {
-            skipNextNavigationGuard.current = true;
-            forgetDraft();
-
-            return true;
-        }
-
-        return false;
-    }, [forgetDraft, hasPendingSelections]);
-
-    const confirmLeave = (event: MouseEvent<Element>) => {
-        if (!confirmPendingNavigation()) {
-            event.preventDefault();
-        }
-    };
-
     useEffect(() => {
         if (!hasPendingSelections) {
             return;
@@ -535,8 +511,11 @@ export function useDispatchAssignment(
         const removeInertiaGuard = router.on('before', (event) => {
             const visit = event.detail.visit;
 
+            // Opening or acting on an SOS is never held back or asked about.
             if (
+                isReplaying() ||
                 isSosNavigationUrl(visit.url) ||
+                visit.url.pathname.startsWith('/operations/sos-incidents/') ||
                 isCandidateEvaluationVisit(visit) ||
                 visit.preserveUrl ||
                 (visit.method === 'get' &&
@@ -554,22 +533,23 @@ export function useDispatchAssignment(
                 return;
             }
 
-            if (skipNextNavigationGuard.current) {
-                skipNextNavigationGuard.current = false;
-
-                return;
-            }
-
-            if (!confirmPendingNavigation()) {
-                event.preventDefault();
-            }
+            hold(event);
         });
 
         return () => {
             window.removeEventListener('beforeunload', handleBeforeUnload);
             removeInertiaGuard();
         };
-    }, [confirmPendingNavigation, hasPendingSelections]);
+    }, [hasPendingSelections, hold, isReplaying]);
+
+    const leaveQuestion = {
+        isAsking,
+        stay,
+        leave: () => {
+            forgetDraft();
+            leave();
+        },
+    };
 
     const clearSelections = useCallback(() => {
         forgetDraft();
@@ -617,7 +597,7 @@ export function useDispatchAssignment(
         clearSelections,
         unchecked,
         savedCount,
-        confirmLeave,
+        leaveQuestion,
         confirmAndLeave,
         bypassNavigationGuard,
     };

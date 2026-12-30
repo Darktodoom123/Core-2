@@ -39,6 +39,7 @@ export function useDirectDispatchView({
         removeCustomRequirement,
         resetDraft,
         submit,
+        leaveQuestion,
     } = useDirectDispatchForm({
         onDirtyChange,
     });
@@ -169,6 +170,7 @@ export function useDirectDispatchView({
     }, [requestExit]);
 
     return {
+        leaveQuestion,
         clients,
         onBack,
         onClose,

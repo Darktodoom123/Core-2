@@ -390,18 +390,50 @@ describe('State machine fixes', () => {
                 url: new URL('/?section=sos', window.location.origin),
             }),
         ).toBe(false);
-        expect(confirmSpy).not.toHaveBeenCalled();
-
-        // Leaving for another page with unsaved selections asks first and stays when declined
+        // Acting on an SOS incident from the strip is never held back either
         expect(
             inertiaMocks.emitBefore({
-                method: 'get',
+                method: 'post',
                 preserveUrl: false,
                 only: [],
-                url: new URL('/operations/fleet', window.location.origin),
+                url: new URL(
+                    '/operations/sos-incidents/7/acknowledge',
+                    window.location.origin,
+                ),
             }),
-        ).toBe(true);
-        expect(confirmSpy).toHaveBeenCalledOnce();
+        ).toBe(false);
+        expect(assignment.current.leaveQuestion.isAsking).toBe(false);
+
+        // Leaving for another page with unsaved selections asks first and stays when declined
+        const fleet = {
+            method: 'get',
+            preserveUrl: false,
+            only: [],
+            url: new URL('/operations/fleet', window.location.origin),
+        };
+        let isHeld = false;
+        act(() => {
+            isHeld = inertiaMocks.emitBefore(fleet);
+        });
+        expect(isHeld).toBe(true);
+        expect(assignment.current.leaveQuestion.isAsking).toBe(true);
+        act(() => assignment.current.leaveQuestion.stay());
+        expect(assignment.current.leaveQuestion.isAsking).toBe(false);
+        expect(inertiaMocks.visit).not.toHaveBeenCalled();
+
+        // Answering yes replays the very same visit, which is let through
+        inertiaMocks.visit.mockImplementationOnce(() => {
+            expect(inertiaMocks.emitBefore(fleet)).toBe(false);
+        });
+        act(() => {
+            inertiaMocks.emitBefore(fleet);
+        });
+        act(() => assignment.current.leaveQuestion.leave());
+        expect(inertiaMocks.visit).toHaveBeenCalledExactlyOnceWith(
+            fleet.url,
+            fleet,
+        );
+        expect(confirmSpy).not.toHaveBeenCalled();
     });
 
     it('keeps CoverageForm expected reactive to plan reloads before local edits', async () => {

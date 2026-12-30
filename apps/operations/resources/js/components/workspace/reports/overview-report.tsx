@@ -7,7 +7,7 @@ import type { ReportDays } from './report-period';
 import { useReportData } from './use-report-data';
 
 const linkClass =
-    'inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9';
+    'inline-flex min-h-11 min-w-11 items-center font-semibold text-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9';
 
 /** One line for each module: what happened in these days and what needs a look. */
 export function OverviewReport({ days }: { days: ReportDays }) {

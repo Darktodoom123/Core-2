@@ -157,7 +157,7 @@ export function RecommendationDetails({
             {/* Collapsible Telemetry & Cost Section (Admin / Developer Audit Only) */}
             {isAdmin && (
                 <details className="group border-t border-line/60 pt-2">
-                    <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-ink-soft hover:text-ink">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-ink-soft hover:text-ink max-md:min-h-11 pointer-coarse:min-h-11">
                         <span className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-ink">
                                 Admin telemetry:

@@ -100,6 +100,7 @@ export function FuelLogTable({
 
     return (
         <Table
+            aria-label="Fuel log"
             density="compact"
             stickyHeader
             stack
@@ -193,6 +194,7 @@ export function FuelConsumptionTable({
 }: RecordTableProps<ConsumptionRecord>) {
     return (
         <Table
+            aria-label="Fuel consumption"
             density="compact"
             stickyHeader
             stack

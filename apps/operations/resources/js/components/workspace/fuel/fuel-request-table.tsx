@@ -100,6 +100,7 @@ export function FuelRequestTable({
 
     return (
         <Table
+            aria-label="Fuel requests"
             density="compact"
             stickyHeader
             stack

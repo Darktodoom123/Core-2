@@ -85,8 +85,11 @@ export function DataTable({
             className="-mx-4 overflow-x-auto px-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
         >
             <table className="w-full min-w-[640px] text-left text-sm">
+                <caption className="sr-only">
+                    {label ?? 'Weekly report table'}
+                </caption>
                 <thead>
-                    <tr className="border-b border-line text-[11px] tracking-wide text-ink-soft uppercase">
+                    <tr className="border-b border-line text-xs tracking-wide text-ink-soft uppercase">
                         {headers.map((header, i) => (
                             <th
                                 key={header}

@@ -195,7 +195,31 @@ describe('unfinished booking', () => {
         expect(jobTitle()).toHaveValue('Night lift');
     });
 
-    it('still asks before signing out or unloading the page', () => {
+    it('signs out with the same visit once the draft is discarded', () => {
+        const replay = vi.spyOn(router, 'visit').mockImplementation(((
+            url: URL,
+            options: Partial<Visit>,
+        ) => {
+            expect(
+                visit(url.href, options).preventDefault,
+            ).not.toHaveBeenCalled();
+        }) as never);
+        openForm();
+        type(/Job title/, 'Night lift');
+
+        visit('/logout', { method: 'post' });
+        expect(replay).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+
+        expect(replay).toHaveBeenCalledOnce();
+        expect(replay.mock.calls[0][0]).toEqual(
+            new URL('/logout', window.location.origin),
+        );
+        expect(replay.mock.calls[0][1]).toMatchObject({ method: 'post' });
+        expect(jobTitle()).toHaveValue('');
+    });
+
+    it('still asks before signing out or unloading the page', async () => {
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
         openForm();
         type(/Job title/, 'Night lift');
@@ -203,7 +227,17 @@ describe('unfinished booking', () => {
         expect(
             visit('/logout', { method: 'post' }).preventDefault,
         ).toHaveBeenCalled();
-        expect(confirm).toHaveBeenCalledOnce();
+        expect(confirm).not.toHaveBeenCalled();
+        const dialog = screen.getByRole('dialog', {
+            name: 'Discard direct dispatch draft?',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Keep editing' }),
+        );
+        await waitFor(() =>
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        );
+        expect(jobTitle()).toHaveValue('Night lift');
 
         const unload = new Event('beforeunload', { cancelable: true });
         window.dispatchEvent(unload);

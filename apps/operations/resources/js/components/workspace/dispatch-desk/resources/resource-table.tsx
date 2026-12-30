@@ -36,7 +36,10 @@ export function ResourceTable({ state }: { state: DispatchResourcesState }) {
                     aria-label="Resource results"
                     className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
-                    <table className="w-full border-collapse text-left text-sm">
+                    <table
+                        aria-label="Units and their availability"
+                        className="w-full border-collapse text-left text-sm"
+                    >
                         <thead>
                             <tr className="border-b border-line bg-surface text-xs font-bold text-ink-soft">
                                 <th className="px-4 py-2.5 sm:px-5">Unit</th>

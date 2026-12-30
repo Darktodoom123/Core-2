@@ -328,7 +328,7 @@ export function ManagerToday({
                                     </p>
                                     {snapshotScopeNote && (
                                         <p
-                                            className="mt-3 text-xs text-muted"
+                                            className="mt-3 text-xs text-ink-soft"
                                             role="note"
                                         >
                                             {snapshotScopeNote}
@@ -345,7 +345,7 @@ export function ManagerToday({
                         </>
                     )}
                     {hero && !isFirstCheck && snapshotScopeNote && (
-                        <p className="text-xs text-muted" role="note">
+                        <p className="text-xs text-ink-soft" role="note">
                             {snapshotScopeNote}
                         </p>
                     )}

@@ -89,7 +89,6 @@ const EMPTY_BOOKING = typedContent(DEFAULT_FORM_DATA);
 
 export const DIRECT_DISPATCH_DISCARD_MESSAGE =
     'Discard this direct dispatch draft? Unsaved details will be lost.';
-export const DIRECT_DISPATCH_DISCARD_EVENT = 'direct-dispatch:discard';
 
 function hasErrorForField(errors: DirectDispatchFormErrors, field: string) {
     return Boolean(
@@ -387,22 +386,6 @@ export function useDirectDispatchForm({
     }, [isDirty, onDirtyChange]);
 
     useEffect(() => {
-        const handleDiscard = () => {
-            if (isDirty) {
-                resetDraft();
-            }
-        };
-
-        window.addEventListener(DIRECT_DISPATCH_DISCARD_EVENT, handleDiscard);
-
-        return () =>
-            window.removeEventListener(
-                DIRECT_DISPATCH_DISCARD_EVENT,
-                handleDiscard,
-            );
-    }, [isDirty, resetDraft]);
-
-    useEffect(() => {
         // Only a refused save moves focus; correcting a field must not.
         if (!focusErrorsRef.current || Object.keys(form.errors).length === 0) {
             return;
@@ -434,7 +417,7 @@ export function useDirectDispatchForm({
         }
     }, [form]);
 
-    useBookingLeaveGuard({
+    const leaveQuestion = useBookingLeaveGuard({
         isDirty,
         submittingRef,
         message: DIRECT_DISPATCH_DISCARD_MESSAGE,
@@ -442,6 +425,7 @@ export function useDirectDispatchForm({
     });
 
     return {
+        leaveQuestion,
         form,
         intakeData,
         customRequirement,
