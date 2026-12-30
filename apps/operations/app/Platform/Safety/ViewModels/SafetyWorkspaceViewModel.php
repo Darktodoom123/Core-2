@@ -19,17 +19,22 @@ final class SafetyWorkspaceViewModel
      */
     public static function activeSosIncidents(Collection $incidents, bool $canRespond): array
     {
+        SosPresses::load($incidents);
+
         return $incidents->map(static function (Model $incident) use ($canRespond): array {
+            $presses = new SosPresses($incident);
             $reporter = self::sosRelation($incident, 'reporter');
             $acknowledgedBy = self::sosRelation($incident, 'acknowledgedBy');
             $resolvedBy = self::sosRelation($incident, 'resolvedBy');
             $cancelledBy = self::sosRelation($incident, 'cancelledBy');
-            $dispatch = self::sosRelation($incident, 'dispatchJob');
-            $asset = self::sosRelation($incident, 'operationalAsset');
+            $dispatch = $presses->currentDispatch();
+            $asset = $presses->currentAsset();
+            $located = $presses->currentlyLocated();
             $location = self::sosRelation($incident, 'location');
 
             $status = self::sosEnumValue($incident, 'status');
-            $category = self::sosEnumValue($incident, 'category');
+            $categorised = $presses->currentlyCategorised();
+            $category = self::sosEnumValue($categorised, 'category');
             $resolutionCode = $incident->getAttribute('resolution_code');
 
             return [
@@ -37,7 +42,7 @@ final class SafetyWorkspaceViewModel
                 'reference' => $incident->getAttribute('reference'),
                 'category' => [
                     'value' => $category,
-                    'label' => self::sosEnumLabel($incident, 'category', $category),
+                    'label' => self::sosEnumLabel($categorised, 'category', $category),
                 ],
                 'status' => [
                     'value' => $status,
@@ -73,8 +78,11 @@ final class SafetyWorkspaceViewModel
                     'code' => (string) $asset->getAttribute('code'),
                     'name' => (string) $asset->getAttribute('name'),
                 ],
-                'location' => $location === null ? self::sosLocation($incident) : self::sosLocation($location),
-                'location_pruned_at' => self::sosDate($incident, 'location_pruned_at'),
+                'location' => self::sosLocation($location ?? $located),
+                'last_repeat_at' => $presses->lastRepeatAt(),
+                'repeat_count' => $presses->repeatCount(),
+                'presses' => $presses->list(),
+                'location_pruned_at' => self::sosDate($located, 'location_pruned_at'),
                 'delivery_attempts' => self::sosDeliveryAttempts($incident),
                 'can_acknowledge' => $canRespond && in_array($status, ['active', 'escalated'], true),
                 'can_resolve' => $canRespond && in_array($status, ['acknowledged', 'escalated'], true),

@@ -40,6 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
     'gpt.circuit_breaker_paused': 'AI advice paused',
     'gpt.circuit_breaker_resumed': 'AI advice resumed',
     'safety.sos_triggered': 'SOS raised',
+    'safety.sos_repeated': 'SOS pressed again',
     'safety.sos_acknowledged': 'SOS acknowledged',
     'safety.sos_escalated': 'SOS escalated',
     'safety.sos_resolved': 'SOS resolved',

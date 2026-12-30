@@ -17,7 +17,7 @@ beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
 });
 
-it('proves the five SOS safety and sequence tables have RLS, no policies, and no Data API grants', function (): void {
+it('proves the six SOS safety and sequence tables have RLS, no policies, and no Data API grants', function (): void {
     $tables = sosAndSequenceServerOnlyTables();
     $roles = ['anon', 'authenticated'];
     $tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
@@ -76,6 +76,7 @@ function sosAndSequenceServerOnlyTables(): array
         'sos_reference_sequences',
         'sos_incidents',
         'sos_incident_recipients',
+        'sos_incident_repeats',
         'sos_emergency_contacts',
         'sos_delivery_attempts',
     ];
@@ -86,6 +87,7 @@ function sosExpectedSequences(): array
 {
     $tables = [
         'sos_incident_recipients',
+        'sos_incident_repeats',
         'sos_emergency_contacts',
         'sos_delivery_attempts',
     ];

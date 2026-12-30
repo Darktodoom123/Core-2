@@ -27,6 +27,8 @@ import {
     DetailPair,
     HeaderPlace,
     LiveAge,
+    PressedAgain,
+    SosPresses,
     firstName,
 } from './sos-incident-detail.parts';
 import type { SosIncidentDetailProps } from './sos-incident-detail.parts';
@@ -215,6 +217,13 @@ export function SosIncidentDetail({
                                     </>
                                 )}
                             </p>
+                            <PressedAgain
+                                incident={incident}
+                                className={cn(
+                                    'mt-1 text-sm font-semibold',
+                                    isClosed ? 'text-ink' : 'text-white',
+                                )}
+                            />
                         </div>
                         {!isClosed && (
                             <div
@@ -435,7 +444,12 @@ export function SosIncidentDetail({
                     </section>
                 )}
 
-                {incident.note && (
+                {incident.presses && incident.presses.length > 0 ? (
+                    <SosPresses
+                        presses={incident.presses}
+                        repeatCount={incident.repeat_count ?? 0}
+                    />
+                ) : incident.note ? (
                     <div className="border-b border-line px-4 py-3 md:px-5">
                         <p className="text-xs font-semibold text-ink-soft">
                             Worker note
@@ -444,7 +458,7 @@ export function SosIncidentDetail({
                             {incident.note}
                         </p>
                     </div>
-                )}
+                ) : null}
 
                 <div className="p-4 md:p-5">
                     <SosLocationSummary

@@ -3,6 +3,7 @@
 namespace App\Platform\Safety\Services;
 
 use App\Platform\Safety\Contracts\SosEscalationDelivery;
+use App\Platform\Safety\Data\SosNewestDetails;
 use App\Platform\Safety\Enums\SosDeliveryAttemptStatus;
 use App\Platform\Safety\Models\SosDeliveryAttempt;
 use App\Platform\Safety\Models\SosEmergencyContact;
@@ -17,9 +18,7 @@ final class LogSosEscalationDelivery implements SosEscalationDelivery
 
     public function deliver(SosIncident $incident): void
     {
-        $hasCoordinates = $incident->latitude !== null
-            && $incident->longitude !== null
-            && $incident->location_pruned_at === null;
+        $newest = SosNewestDetails::of($incident);
 
         $contacts = SosEmergencyContact::query()
             ->active()
@@ -66,10 +65,10 @@ final class LogSosEscalationDelivery implements SosEscalationDelivery
                 'role_label' => $contact->role_label,
                 'escalation_order' => $contact->escalation_order,
                 'status' => $incident->status->value,
-                'category' => $incident->category->value,
-                'received_at' => $incident->received_at->toIso8601String(),
+                'category' => $newest->category->value,
+                'received_at' => $newest->receivedAt->toIso8601String(),
                 'escalated_at' => $incident->escalated_at?->toIso8601String(),
-                'has_coordinates' => $hasCoordinates,
+                'has_coordinates' => $newest->hasCoordinates,
             ]);
         }
     }

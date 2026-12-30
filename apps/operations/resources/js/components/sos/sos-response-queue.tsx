@@ -32,6 +32,7 @@ import {
     humanizeSosValue,
 } from './sos-helpers';
 import { SosIncidentDetail } from './sos-incident-detail';
+import { PressedAgain } from './sos-incident-detail.parts';
 import { useSosPlaceName } from './use-sos-place-name';
 
 const SosHistoryMap = lazy(() =>
@@ -379,6 +380,10 @@ export function SosResponseQueue({
                                                                 now,
                                                             )}
                                                         </span>
+                                                        <PressedAgain
+                                                            incident={incident}
+                                                            className="font-semibold text-danger-strong"
+                                                        />
                                                     </div>
                                                 </button>
                                             </li>
@@ -387,6 +392,7 @@ export function SosResponseQueue({
                                 </ul>
                             </SectionCard>
                             <SosIncidentDetail
+                                key={effectiveActiveId}
                                 incident={selectedActiveIncident}
                                 escalationContacts={escalationContacts}
                             />

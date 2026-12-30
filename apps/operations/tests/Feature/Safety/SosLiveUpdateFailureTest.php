@@ -10,6 +10,7 @@ use App\Platform\Safety\Actions\EscalateUnacknowledgedSosIncident;
 use App\Platform\Safety\Enums\SosIncidentStatus;
 use App\Platform\Safety\Events\SosIncidentChanged;
 use App\Platform\Safety\Jobs\DeliverSosEscalationJob;
+use App\Platform\Safety\Jobs\DeliverSosRepeatAlertJob;
 use App\Platform\Safety\Jobs\DeliverSosResponderNotificationsJob;
 use App\Platform\Safety\Jobs\EscalateSosIncidentJob;
 use App\Platform\Safety\Models\SosIncident;
@@ -107,6 +108,20 @@ it('queues the alert before the live update, so nothing that breaks there can ho
     raiseSosDuringOutage($this)->assertCreated();
 
     expect($queued)->toBe(1);
+});
+
+it('alerts responders again when SOS is pressed again and live updates are down', function (): void {
+    sosOutageManager();
+    $queued = null;
+    Event::listen(SosIncidentChanged::class, function (SosIncidentChanged $event) use (&$queued): void {
+        $queued = $event->action === 'repeated' ? Queue::pushed(DeliverSosRepeatAlertJob::class)->count() : null;
+    });
+    raiseSosDuringOutage($this)->assertCreated();
+
+    raiseSosDuringOutage($this)->assertOk();
+
+    expect($queued)->toBe(1);
+    Exceptions::assertReported(BroadcastException::class);
 });
 
 it('answers saved SOS changes normally when live updates are down', function (): void {

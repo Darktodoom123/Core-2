@@ -7,6 +7,7 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Safety\Enums\SosIncidentCategory;
 use App\Platform\Safety\Events\SosIncidentChanged;
 use App\Platform\Safety\Models\SosIncident;
+use App\Platform\Safety\Models\SosIncidentRepeat;
 use App\Platform\Safety\Services\SosIncidentContextResolver;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -49,10 +50,15 @@ final class ClassifySosIncident
             }
 
             $incident->forceFill($updates)->save();
+            $newest = SosIncidentRepeat::isReady() ? $incident->repeats()->latest('id')->first() : null;
+            $newest?->fill([
+                ...($category === SosIncidentCategory::Unclassified ? [] : ['category' => $category]),
+                ...($workerNote === null ? [] : ['worker_note' => $workerNote]),
+            ])->save();
             $this->audit->handle($actor, $incident, 'safety.sos_classified', $before, $incident->auditSnapshot());
 
             return $incident->fresh();
-        });
+        }, 3);
 
         DB::afterCommit(fn () => SosIncidentChanged::dispatch($updated, 'classified'));
 

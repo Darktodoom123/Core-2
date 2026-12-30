@@ -117,7 +117,7 @@ if ($action === 'sos-clear') {
             $incident = app(AcknowledgeSosIncident::class)->handle($manager, $incident);
         }
         $resolved[] = app(ResolveSosIncident::class)
-            ->handle($manager, $incident, SosResolutionCode::WorkerSafe, 'Cleared by the scenario trigger.')
+            ->handle($manager, $incident, SosResolutionCode::WorkerSafe, 'Cleared by the scenario trigger.', $incident->repeats()->count())
             ->reference;
     }
 

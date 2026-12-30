@@ -61,6 +61,7 @@ final class SosResponderController extends Controller
             $sosIncident,
             SosResolutionCode::from((string) $request->validated('resolution_code')),
             (string) $request->validated('resolution_notes'),
+            $this->seenRepeats($request),
         )->load(['dispatchJob', 'operationalAsset', 'acknowledgedBy']);
 
         return $this->respond($request, $updated, 'Emergency resolved.');
@@ -68,10 +69,18 @@ final class SosResponderController extends Controller
 
     public function cancel(CancelSosIncidentRequest $request, SosIncident $sosIncident, CancelSosIncident $action): JsonResponse|RedirectResponse
     {
-        $updated = $action->handle($request->user(), $sosIncident, (string) $request->validated('cancellation_reason'))
+        $updated = $action->handle($request->user(), $sosIncident, (string) $request->validated('cancellation_reason'), $this->seenRepeats($request))
             ->load(['dispatchJob', 'operationalAsset', 'acknowledgedBy']);
 
         return $this->respond($request, $updated, 'False alarm recorded.');
+    }
+
+    /** The number of repeated presses on the screen when the dialog was opened (BR-SOS-009). */
+    private function seenRepeats(Request $request): ?int
+    {
+        $seen = $request->validate(['repeat_count' => ['nullable', 'integer', 'min:0']])['repeat_count'] ?? null;
+
+        return $seen === null ? null : (int) $seen;
     }
 
     private function respond(Request $request, SosIncident $incident, string $message): JsonResponse|RedirectResponse

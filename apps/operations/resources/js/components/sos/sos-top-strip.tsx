@@ -4,7 +4,9 @@ import { cn } from '@/lib/utils';
 import type { SosIncidentViewModel } from '@/types/workspace';
 import { useSosNow } from './sos-clock';
 import {
+    describeOtherSosRepeat,
     describeSosEscalation,
+    describeSosRepeat,
     describeSosStrip,
     sosWhere,
     SOS_ESCALATED_STRIP_SHORT,
@@ -24,6 +26,8 @@ interface SosTopStripProps {
 export interface SosStripSegments {
     stateLabel: string;
     urgentCue: string | null;
+    /** "Pressed again 16:40", first in the line so it is never cut. */
+    repeatContext: string | null;
     primaryContext: string;
     secondaryContext: string | null;
     locationContext: string | null;
@@ -73,6 +77,7 @@ export function stripSegments(
     allAcknowledged: boolean,
     countdownLabel: string | null,
     escalatedCopy: string | null,
+    now = Date.now(),
 ): SosStripSegments | null {
     const lead = leadIncident(incidents);
 
@@ -97,6 +102,7 @@ export function stripSegments(
         return {
             stateLabel: 'Acknowledged',
             urgentCue: null,
+            repeatContext: null,
             primaryContext,
             secondaryContext,
             locationContext: null,
@@ -107,6 +113,7 @@ export function stripSegments(
     }
 
     const where = sosWhere(lead);
+    const repeatContext = describeSosRepeat(lead, now);
     const isEscalated =
         lead.status.value === 'escalated' || Boolean(escalatedCopy);
     const urgentCue = countdownLabel
@@ -120,6 +127,7 @@ export function stripSegments(
     const secondaryContext = lead.category.label || null;
     const fullMessage = [
         urgentCue,
+        repeatContext,
         primaryContext,
         secondaryContext,
         where,
@@ -131,6 +139,7 @@ export function stripSegments(
     return {
         stateLabel: isEscalated ? 'Escalated SOS' : 'Active SOS',
         urgentCue,
+        repeatContext,
         primaryContext,
         secondaryContext,
         locationContext: where,
@@ -243,6 +252,9 @@ export function SosTopStrip({
     const lead = leadIncident(incidents);
     const finalWarningLeadId =
         escalation?.phase === 'final-30s' && lead ? lead.id : null;
+    const otherRepeat = lead
+        ? describeOtherSosRepeat(incidents, lead.id, effectiveNow)
+        : null;
     const announcement = useSosAnnouncement(incidents, finalWarningLeadId);
     const segments =
         strip && escalation
@@ -251,6 +263,7 @@ export function SosTopStrip({
                   allAcknowledged,
                   escalation.countdownLabel,
                   escalation.escalatedCopy,
+                  effectiveNow,
               )
             : null;
 
@@ -262,7 +275,11 @@ export function SosTopStrip({
               strip.status,
               escalation?.countdownLabel ?? '',
               escalation?.escalatedCopy ?? '',
-              strip.more > 0 ? `+${strip.more} more` : '',
+              strip.more > 0
+                  ? [`+${strip.more} more`, otherRepeat]
+                        .filter(Boolean)
+                        .join(', ')
+                  : '',
           ]
               .filter(Boolean)
               .join(' · ')
@@ -381,6 +398,12 @@ export function SosTopStrip({
                                     : 'font-semibold',
                             )}
                         >
+                            {segments.repeatContext && (
+                                <span>
+                                    {segments.repeatContext}
+                                    {' · '}
+                                </span>
+                            )}
                             {segments.primaryContext}
                             {segments.secondaryContext && (
                                 <span
@@ -405,6 +428,11 @@ export function SosTopStrip({
                         {strip.more > 0 && (
                             <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-semibold whitespace-nowrap tabular-nums">
                                 +{strip.more} more
+                                {otherRepeat && (
+                                    <span className="hidden xl:inline">
+                                        , {otherRepeat}
+                                    </span>
+                                )}
                             </span>
                         )}
                     </div>

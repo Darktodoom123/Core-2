@@ -22,6 +22,23 @@ const RESOLUTION_OPTIONS = [
     { value: 'other', label: 'Other outcome' },
 ] as const;
 
+/**
+ * The number of repeated presses on the screen when the dialog was opened. The
+ * server refuses to close an incident that was pressed again since (BR-SOS-009).
+ */
+function useRepeatsSeen(incident: SosIncidentViewModel, open: boolean): number {
+    const current = incident.repeat_count ?? 0;
+    const [wasOpen, setWasOpen] = useState(open);
+    const [seen, setSeen] = useState(current);
+
+    if (open !== wasOpen) {
+        setWasOpen(open);
+        setSeen(current);
+    }
+
+    return seen;
+}
+
 export interface SosFalseAlarmDialogProps {
     incident: SosIncidentViewModel;
     open: boolean;
@@ -40,6 +57,7 @@ export function SosFalseAlarmDialog({
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const repeatsSeen = useRepeatsSeen(incident, open);
     const formId = useId();
     const reasonId = useId();
     const hintId = useId();
@@ -69,7 +87,10 @@ export function SosFalseAlarmDialog({
         setError(null);
         router.post(
             `/operations/sos-incidents/${incident.id}/cancel`,
-            { cancellation_reason: cancellationReason.trim() },
+            {
+                cancellation_reason: cancellationReason.trim(),
+                repeat_count: repeatsSeen,
+            },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -77,9 +98,10 @@ export function SosFalseAlarmDialog({
                     setError(null);
                     onClose();
                 },
-                onError: () =>
+                onError: (errors) =>
                     setError(
-                        'The server rejected this cancellation. The entered reason was preserved.',
+                        errors.repeat_count ??
+                            'The server rejected this cancellation. The entered reason was preserved.',
                     ),
                 onFinish: () => setSubmitting(false),
             },
@@ -179,6 +201,7 @@ export function SosResolveModal({
     const [resolutionNotes, setResolutionNotes] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const repeatsSeen = useRepeatsSeen(incident, open);
     const formId = useId();
     const notesId = useId();
     const radioGroupName = useId();
@@ -212,6 +235,7 @@ export function SosResolveModal({
             {
                 resolution_code: resolutionCode,
                 resolution_notes: resolutionNotes.trim(),
+                repeat_count: repeatsSeen,
             },
             {
                 preserveScroll: true,
@@ -221,9 +245,10 @@ export function SosResolveModal({
                     setError(null);
                     onClose();
                 },
-                onError: () =>
+                onError: (errors) =>
                     setError(
-                        'The server rejected this resolution. The entered outcome was preserved.',
+                        errors.repeat_count ??
+                            'The server rejected this resolution. The entered outcome was preserved.',
                     ),
                 onFinish: () => setSubmitting(false),
             },

@@ -135,8 +135,9 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   `resolved`; `active` → `escalated` when not acknowledged in time;
   `cancelled` for a false alarm. Only `active` or `escalated` incidents can be
   acknowledged. An Operator has at most one open incident: another SOS raised
-  while it is open returns that incident (`TriggerSosIncident`).
+  while it is open is added to that incident (`TriggerSosIncident`).
 - **BR-SOS-004** · Implemented — Raising an SOS broadcasts on the
+  `acknowledged` → `active` when SOS is pressed again (BR-SOS-009);
   `operations.sos` channel and queues responder notifications (database and
   real-time) on the `emergency` queue. The alerts are queued before the
   broadcast, and a failed broadcast is reported but never stops an alert or
@@ -144,7 +145,10 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 - **BR-SOS-005** · Partial — An incident not acknowledged within
   `SOS_ACK_DEADLINE_SECONDS` (default **180 s**) becomes `escalated`, is
   audited, and queues an escalation to company emergency contacts. An
-  acknowledgement that arrives after the deadline still escalates. Core-2
+  acknowledgement that arrives after the deadline still escalates. Pressing
+  SOS again never extends a running deadline; an acknowledged incident that
+  becomes `active` again gets a new one and can escalate again, but a contact
+  already reached is not messaged twice. Core-2
   never contacts public authorities automatically. *Gap:* `SafetyServiceProvider`
   supports `null`, `log`, and `webhook` delivery drivers (default `null`), so
   no external message leaves the system unless a delivery driver is configured.
@@ -155,14 +159,38 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   encrypted at rest (`phone_e164`) alongside an HMAC-SHA256 `phone_hash` keyed
   with the application key for duplicate checks, and are never returned to web
   clients or written to logs.
-- **BR-SOS-008** · Implemented — SOS coordinates are kept 30 days
-  (`SOS_COORDINATE_RETENTION_DAYS`). SOS requests are limited to 12 per
-  minute per user and token.
+- **BR-SOS-008** · Implemented — SOS coordinates, those of repeated presses
+  included, are kept 30 days (`SOS_COORDINATE_RETENTION_DAYS`). SOS requests
+  are limited to 12 per minute per user and token.
+- **BR-SOS-009** · Implemented — A new SOS press while the Operator's incident
+  is open is saved on that incident (`sos_incident_repeats`), audited as
+  `safety.sos_repeated` without note or coordinates, and shown at once as
+  "Pressed again" with its time on the SOS strip, on the incident and in the
+  spoken alert; on another open incident than the one the strip names, only a
+  wide strip has room for it, beside "+1 more". The first details are never
+  overwritten; the office sees the newest position, job, unit and reason, also
+  after the incident is closed, and so do the notification, the push and the
+  message to company contacts. A job or unit that cannot be matched is left
+  empty and never stops the repeat. Responders are alerted again at most once
+  every 60 seconds per incident; a responder who was added since, or an alert
+  that did not go out, does not wait for that minute. An `active` or
+  `escalated` incident keeps its status and deadline. An `acknowledged` incident
+  becomes `active` again with a new deadline and always alerts; when nobody can
+  respond it escalates at once. A retry of the same press does nothing, also
+  after the incident is closed, unless no responder was ever told: then the
+  alert is queued again. The Operator cannot cancel an incident that was pressed
+  again (422, the phone says it is still active). A manager can cancel or
+  resolve it on the web only with the number of repeats that was on the screen
+  when the dialog was opened (`repeat_count`): when SOS was pressed since, or the
+  number is missing, nothing is closed and the dialog says when it was pressed
+  (`SosRepeatsSeenCheck`). `/api/v1` has no such number, so a cancel there is
+  refused once SOS was pressed again. Until the migration of the table has run,
+  a repeat is not stored or shown, but it is audited, reopens and alerts.
 - **FR-SOS-002** · Implemented — Operations Managers see a live incident list
   with acknowledgement, responder and escalation state. SOS history is
   web-only and supports both a synchronized past-incidents list and a
-  multi-pin history map plotting trigger-time coordinates retained within the
-  30-day window (`BR-SOS-008`), filtered by outcome and search query.
+  multi-pin history map plotting the last coordinates sent with a press,
+  retained within the 30-day window (`BR-SOS-008`), filtered by outcome and search query.
 - **FR-SOS-004** · Implemented — While an SOS is open, every web screen that
   lists its worker, unit or job marks it: the Assign roster, person panel and
   picker, Fleet rows and map list, the asset header, Today's dispatches, the

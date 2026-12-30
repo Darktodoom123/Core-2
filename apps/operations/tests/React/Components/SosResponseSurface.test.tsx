@@ -253,7 +253,10 @@ describe('SOS incident response detail (Wave 5)', () => {
 
         expect(vi.mocked(router.post)).toHaveBeenCalledWith(
             '/operations/sos-incidents/sos-1001-abcdef/cancel',
-            { cancellation_reason: 'Triggered accidentally in pocket' },
+            {
+                cancellation_reason: 'Triggered accidentally in pocket',
+                repeat_count: 0,
+            },
             expect.objectContaining({ preserveScroll: true }),
         );
     });
@@ -324,6 +327,7 @@ describe('SOS incident response detail (Wave 5)', () => {
                 resolution_code: 'worker_safe',
                 resolution_notes:
                     'Operator cleared site safely; hose isolated.',
+                repeat_count: 0,
             },
             expect.objectContaining({ preserveScroll: true }),
         );

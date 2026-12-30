@@ -1,3 +1,4 @@
+import { clockTime, formatWhen } from '@/lib/formatters';
 import type {
     SosIncidentStatusValue,
     SosIncidentViewModel,
@@ -66,6 +67,51 @@ export function formatSosMinutes(value: string, now = Date.now()): string {
     }
 
     return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** "16:40" today, otherwise with its day: "yesterday, 09:05" or "Thu 8 Oct, 12:40". */
+export function formatSosPressTime(value: string, now = Date.now()): string {
+    const when = formatWhen(value, new Date(now));
+
+    if (when.startsWith('Today')) {
+        return clockTime(new Date(value));
+    }
+
+    return when.startsWith('Yesterday') ? when.replace('Y', 'y') : when;
+}
+
+/** "Pressed again 16:40", or null when SOS was pressed once. */
+export function describeSosRepeat(
+    incident: Pick<SosIncidentViewModel, 'last_repeat_at'>,
+    now = Date.now(),
+): string | null {
+    return incident.last_repeat_at
+        ? `Pressed again ${formatSosPressTime(incident.last_repeat_at, now)}`
+        : null;
+}
+
+/** "pressed again 16:40" for the newest repeat on another open incident than the one the strip names. */
+export function describeOtherSosRepeat(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+    leadId: string,
+    now = Date.now(),
+): string | null {
+    const newest = incidents
+        .filter(
+            (incident) =>
+                incident.id !== leadId &&
+                incident.last_repeat_at &&
+                incident.status.value !== 'acknowledged',
+        )
+        .sort(
+            (left, right) =>
+                Date.parse(right.last_repeat_at!) -
+                Date.parse(left.last_repeat_at!),
+        )[0];
+
+    return newest
+        ? (describeSosRepeat(newest, now)?.replace('P', 'p') ?? null)
+        : null;
 }
 
 const SOS_URGENCY: Record<SosIncidentStatusValue, number> = {
@@ -142,7 +188,15 @@ export function describeSosStrip(
     return {
         what: `SOS: ${lead.category.label}`,
         detail: [lead.worker.name, where].filter(Boolean).join(' · '),
-        status: `${formatSosMinutes(lead.received_at, now)}, ${sosState(lead)}`,
+        status: [
+            formatSosMinutes(lead.received_at, now),
+            lead.status.value === 'acknowledged'
+                ? null
+                : describeSosRepeat(lead, now)?.replace('P', 'p'),
+            sosState(lead),
+        ]
+            .filter(Boolean)
+            .join(', '),
         more: incidents.length - 1,
     };
 }

@@ -13,6 +13,7 @@ use App\Platform\Safety\Jobs\DeliverSosResponderNotificationsJob;
 use App\Platform\Safety\Jobs\EscalateSosIncidentJob;
 use App\Platform\Safety\Models\SosIncident;
 use App\Platform\Safety\Models\SosIncidentRecipient;
+use App\Platform\Safety\Models\SosIncidentRepeat;
 use App\Platform\Safety\Services\SosIncidentContextResolver;
 use App\Platform\Safety\Services\SosRecipientResolver;
 use App\Platform\Safety\Services\SosReferenceGenerator;
@@ -29,6 +30,7 @@ final class TriggerSosIncident
         private readonly SosRecipientResolver $recipients,
         private readonly RecordAuditEvent $audit,
         private readonly SosReferenceGenerator $references,
+        private readonly RecordSosRepeat $repeats,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -38,23 +40,16 @@ final class TriggerSosIncident
             throw ValidationException::withMessages(['sos' => 'Emergency SOS is not enabled.']);
         }
 
-        $existing = SosIncident::query()->where('command_id', $commandId)->first();
-        if ($existing !== null) {
-            abort_unless($existing->reporter_id === $worker->id, 404);
-
-            return new SosTriggerResult($existing, false);
+        $retry = $this->findRetry($worker, $commandId);
+        if ($retry !== null) {
+            return $this->answerRetry($retry);
         }
 
         $result = DB::transaction(function () use ($worker, $data, $commandId): SosTriggerResult {
             User::query()->whereKey($worker->id)->lockForUpdate()->firstOrFail();
-            $existing = SosIncident::query()
-                ->where('command_id', $commandId)
-                ->lockForUpdate()
-                ->first();
-            if ($existing !== null) {
-                abort_unless($existing->reporter_id === $worker->id, 404);
-
-                return new SosTriggerResult($existing, false);
+            $retry = $this->findRetry($worker, $commandId);
+            if ($retry !== null) {
+                return $retry;
             }
 
             $active = SosIncident::query()
@@ -64,7 +59,9 @@ final class TriggerSosIncident
                 ->lockForUpdate()
                 ->first();
             if ($active !== null) {
-                return new SosTriggerResult($active, false, true);
+                $repeat = $this->repeats->handle($worker, $active, $data, $commandId);
+
+                return new SosTriggerResult($active->fresh(), false, true, $repeat);
             }
 
             $context = $this->context->resolve($worker, $data['dispatch_job_id'] ?? null, $data['operational_asset_id'] ?? null);
@@ -120,9 +117,15 @@ final class TriggerSosIncident
             }
 
             return new SosTriggerResult($incident->fresh(), true);
-        });
+        }, 3);
 
-        if (! $result->created) {
+        if ($result->isRetry) {
+            return $this->answerRetry($result);
+        }
+
+        if ($result->repeat !== null) {
+            DB::afterCommit(fn () => $this->repeats->announce($result->incident, $result->repeat));
+
             return $result;
         }
 
@@ -132,14 +135,51 @@ final class TriggerSosIncident
                 DeliverSosEscalationJob::dispatch($result->incident->id);
             } else {
                 DeliverSosResponderNotificationsJob::dispatch($result->incident->id);
-                if (config('queue.default') !== 'sync') {
-                    EscalateSosIncidentJob::dispatch($result->incident->id)->delay($result->incident->escalation_due_at);
-                }
+                EscalateSosIncidentJob::dispatchAtDeadline($result->incident);
             }
 
             SosIncidentChanged::dispatch($result->incident, 'triggered');
         });
 
         return $result;
+    }
+
+    /** The phone sends a press again under the same command id until it gets an answer. */
+    private function findRetry(User $worker, string $commandId): ?SosTriggerResult
+    {
+        $repeat = null;
+        $incident = SosIncident::query()->where('command_id', $commandId)->first();
+        if ($incident === null && SosIncidentRepeat::isReady()) {
+            $repeat = SosIncidentRepeat::query()->with('incident')->where('command_id', $commandId)->first();
+            $incident = $repeat?->incident;
+        }
+        if ($incident === null) {
+            return null;
+        }
+        abort_unless($incident->reporter_id === $worker->id, 404);
+
+        return new SosTriggerResult($incident, false, $repeat !== null && ! $incident->status->isTerminal(), $repeat, true);
+    }
+
+    /** A retry is silent, unless the alert of that press never reached the queue (BR-SOS-009). */
+    private function answerRetry(SosTriggerResult $retry): SosTriggerResult
+    {
+        $incident = $retry->incident;
+        if ($incident->status->isTerminal()) {
+            return $retry;
+        }
+
+        if ($retry->repeat !== null) {
+            $this->repeats->queueAlerts($incident, $retry->repeat);
+        } elseif (! $incident->recipients()->exists()) {
+            DeliverSosEscalationJob::dispatch($incident->id);
+        } elseif (! $incident->recipients()->whereNotNull('notified_at')->exists()) {
+            DeliverSosResponderNotificationsJob::dispatch($incident->id);
+            if ($incident->status === SosIncidentStatus::Active) {
+                EscalateSosIncidentJob::dispatchAtDeadline($incident);
+            }
+        }
+
+        return $retry;
     }
 }
