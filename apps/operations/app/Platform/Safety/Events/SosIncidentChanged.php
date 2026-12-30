@@ -6,11 +6,13 @@ use App\Platform\Safety\Models\SosIncident;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldRescue;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-final class SosIncidentChanged implements ShouldBroadcastNow, ShouldDispatchAfterCommit
+/** A live update only refreshes screens: when it fails it is reported, and the saved SOS and its alerts go on (BR-SOS-004). */
+final class SosIncidentChanged implements ShouldBroadcastNow, ShouldDispatchAfterCommit, ShouldRescue
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 

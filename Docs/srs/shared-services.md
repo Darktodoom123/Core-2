@@ -137,7 +137,9 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   acknowledged.
 - **BR-SOS-004** · Implemented — Raising an SOS broadcasts on the
   `operations.sos` channel and queues responder notifications (database and
-  real-time) on the `emergency` queue.
+  real-time) on the `emergency` queue. The alerts are queued before the
+  broadcast, and a failed broadcast is reported but never stops an alert or
+  turns a saved SOS into an error for the phone.
 - **BR-SOS-005** · Partial — An incident not acknowledged within
   `SOS_ACK_DEADLINE_SECONDS` (default **180 s**) becomes `escalated`, is
   audited, and queues an escalation to company emergency contacts. An

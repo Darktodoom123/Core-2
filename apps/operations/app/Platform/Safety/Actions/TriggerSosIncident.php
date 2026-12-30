@@ -127,17 +127,17 @@ final class TriggerSosIncident
         }
 
         DB::afterCommit(function () use ($result): void {
-            SosIncidentChanged::dispatch($result->incident, 'triggered');
+            // People first: the alerts are queued before the live update of the screens.
             if ($result->incident->status === SosIncidentStatus::Escalated) {
                 DeliverSosEscalationJob::dispatch($result->incident->id);
-
-                return;
+            } else {
+                DeliverSosResponderNotificationsJob::dispatch($result->incident->id);
+                if (config('queue.default') !== 'sync') {
+                    EscalateSosIncidentJob::dispatch($result->incident->id)->delay($result->incident->escalation_due_at);
+                }
             }
 
-            DeliverSosResponderNotificationsJob::dispatch($result->incident->id);
-            if (config('queue.default') !== 'sync') {
-                EscalateSosIncidentJob::dispatch($result->incident->id)->delay($result->incident->escalation_due_at);
-            }
+            SosIncidentChanged::dispatch($result->incident, 'triggered');
         });
 
         return $result;
