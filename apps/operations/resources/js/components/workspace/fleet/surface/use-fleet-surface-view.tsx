@@ -390,11 +390,13 @@ export function useFleetSurfaceView({
     const changeView = (next: FleetViewMode) => {
         setViewMode(next);
 
-        if (
-            next === 'list' &&
-            initialViewMode === 'map' &&
-            !isServerPaginated
-        ) {
+        if (isServerPaginated) {
+            fleetQuery.showView(next);
+
+            return;
+        }
+
+        if (next === 'list' && initialViewMode === 'map') {
             fleetQuery.setView('list');
 
             return;

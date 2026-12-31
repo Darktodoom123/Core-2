@@ -65,16 +65,29 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
 
     // Clear search, apply a real asset category filter, and verify it persists to Map.
     await listSearch.fill('');
+    // Hold the filter's answer back, so Map is pressed while it is loading.
+    await page.route(/asset_category=mobile_cranes/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue().catch(() => undefined);
+    });
     await assetFilter.click();
     await menu.getByRole('button', { name: /Mobile cranes/ }).click();
     await expect(
         page.getByRole('button', { name: 'Remove filter: Mobile cranes' }),
     ).toBeVisible();
 
+    const filterAnswer = page.waitForResponse(/asset_category=mobile_cranes/);
     await page
         .getByRole('group', { name: 'Fleet view' })
         .getByRole('button', { name: 'Map', exact: true })
         .click();
+    await expect(mapContainer).toBeVisible();
+    await (await filterAnswer).finished();
+    await expect(
+        page.getByRole('button', { name: 'Remove filter: Mobile cranes' }),
+    ).toBeHidden();
+    await expect(page).toHaveURL(/asset_category=mobile_cranes/);
+    await expect(page).toHaveURL(/asset_view=map/);
     await expect(mapContainer).toBeVisible();
     const bounds = await mapContainer.evaluate((element) => {
         const rect = element.getBoundingClientRect();

@@ -77,6 +77,10 @@ export function useServerListQuery<S extends ServerListState>({
     const readRef = useRef(read);
     const lastPageUrlRef = useRef(pageUrl);
     const searchTimer = useRef<number | undefined>(undefined);
+    /** The load the server has not answered yet. */
+    const loadingRef = useRef<{ replace: boolean } | null>(null);
+    /** Waits for that load, so its answer cannot undo it. */
+    const afterLoadRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
         readRef.current = read;
@@ -120,9 +124,11 @@ export function useServerListQuery<S extends ServerListState>({
 
     const load = (next: S, replace = !stepPerChange) => {
         window.clearTimeout(searchTimer.current);
+        afterLoadRef.current = null;
         stateRef.current = next;
         setState(next);
         setSearchDraft(next.search);
+        const visit = { replace };
         router.get(
             write(next, currentHref()),
             {},
@@ -131,8 +137,25 @@ export function useServerListQuery<S extends ServerListState>({
                 preserveState: true,
                 preserveScroll: true,
                 replace,
-                onStart: () => setPending(true),
-                onFinish: () => setPending(false),
+                onStart: () => {
+                    loadingRef.current = visit;
+                    setPending(true);
+                },
+                onFinish: ({ completed }) => {
+                    setPending(false);
+
+                    if (loadingRef.current !== visit) {
+                        return;
+                    }
+
+                    const afterLoad = afterLoadRef.current;
+                    loadingRef.current = null;
+                    afterLoadRef.current = null;
+
+                    if (completed) {
+                        afterLoad?.();
+                    }
+                },
             },
         );
     };
@@ -144,7 +167,13 @@ export function useServerListQuery<S extends ServerListState>({
             replace,
         );
 
-    useEffect(() => () => window.clearTimeout(searchTimer.current), []);
+    useEffect(
+        () => () => {
+            window.clearTimeout(searchTimer.current);
+            afterLoadRef.current = null;
+        },
+        [],
+    );
 
     const changeSearch = (value: string) => {
         setSearchDraft(value);
@@ -175,6 +204,22 @@ export function useServerListQuery<S extends ServerListState>({
         onSuccess?: () => void,
     ) => {
         const next = { ...stateRef.current, ...change };
+        const loading = loadingRef.current;
+
+        // The answer still to come carries the address it was asked with, and
+        // would undo this change. A new step waits for it; a rewrite asks again.
+        if (loading && step) {
+            afterLoadRef.current = () => remember(change, step, onSuccess);
+
+            return;
+        }
+
+        if (loading) {
+            load(next, loading.replace);
+
+            return;
+        }
+
         stateRef.current = next;
         setState(next);
         const url = write(next, currentHref());

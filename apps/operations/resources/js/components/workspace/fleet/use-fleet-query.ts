@@ -59,6 +59,9 @@ export function useFleetQuery(defaultView: FleetViewMode = 'list') {
                 (url) => assetOpenHref(url, true),
                 onOpened,
             ),
+        /** Switches the view, keeping the filters, page and open asset. */
+        showView: (view: FleetViewMode) =>
+            list.remember({ view: view === defaultView ? null : view }),
         setPage: list.setPage,
         setScope: (scope: FleetScope) => list.update({ scope }),
         setCategory: (category: FleetCategoryFilter) =>
