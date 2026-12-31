@@ -1,11 +1,15 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Suspense } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
+import { ActivityLog } from '@/components/dispatch-detail/activity-log';
 import { DispatchAlertBanners } from '@/components/dispatch-detail/dispatch-alert-banners';
+import { DispatchContext } from '@/components/dispatch-detail/dispatch-context';
 import { DispatchDetailHeader } from '@/components/dispatch-detail/dispatch-detail-header';
+import type { MoreMenuItem } from '@/components/dispatch-detail/more-menu';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
 import type { DispatchDetailPageProps } from '@/types/workspace';
+import type { PersonnelPrefillViewModel } from '@/types/workspace-planning';
 import { DispatchAssignView } from '../components/dispatch-detail/page/dispatch-assign-view';
 import { DispatchDetailDialogs } from '../components/dispatch-detail/page/dispatch-detail-dialogs';
 import {
@@ -14,13 +18,21 @@ import {
 } from '../components/dispatch-detail/page/dispatch-detail-lazy-panels';
 import { DispatchDetailOverview } from '../components/dispatch-detail/page/dispatch-detail-overview';
 import {
+    extractHash,
+    isReportReturn,
+} from '../components/dispatch-detail/page/dispatch-detail-page-helpers';
+import {
     DeferredPanelFallback,
     DispatchTimelineCard,
     RequirementFacts,
 } from '../components/dispatch-detail/page/dispatch-detail-page-parts';
 import { useDispatchDetailPage } from '../components/dispatch-detail/page/use-dispatch-detail-page';
 
-export default function DispatchDetail(props: DispatchDetailPageProps) {
+export default function DispatchDetail(
+    props: DispatchDetailPageProps & {
+        personnel_prefill?: PersonnelPrefillViewModel | null;
+    },
+) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
 
@@ -31,10 +43,13 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
         project_context,
         advice_prefill,
         advice_notice,
+        arrival,
+        savedCount,
         pending_approval,
         navigation,
         badges,
         timeline,
+        assignment_activity,
         flash,
         personnelCandidates,
         assetCandidates,
@@ -54,7 +69,50 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
         isAssignView,
         canViewReports,
         showActionBar,
+        cancelRequestKey,
+        setCancelRequestKey,
+        pinOpen,
+        setPinOpen,
+        canSetSitePin,
+        canCreateAnotherDispatch,
+        openCreateAnotherDispatch,
+        canCancelDispatch,
+        pageUrl,
     } = state;
+    const shownAssignView = useRef(isAssignView);
+
+    // The button that switched the view is gone, which drops focus to the page.
+    useEffect(() => {
+        if (shownAssignView.current === isAssignView) {
+            return;
+        }
+
+        shownAssignView.current = isAssignView;
+
+        if (document.activeElement === document.body) {
+            const title = document.querySelector<HTMLElement>('header h1');
+            title?.setAttribute('tabindex', '-1');
+            title?.focus({ preventScroll: true });
+        }
+    }, [isAssignView]);
+
+    const runningMoreItems: MoreMenuItem[] = [
+        canSetSitePin &&
+            job.site_latitude != null &&
+            job.site_longitude != null && {
+                label: 'Change site pin',
+                onSelect: () => setPinOpen(true),
+            },
+        canCreateAnotherDispatch && {
+            label: 'Create another dispatch…',
+            onSelect: openCreateAnotherDispatch,
+        },
+        canCancelDispatch && {
+            label: 'Cancel dispatch…',
+            danger: true,
+            onSelect: () => setCancelRequestKey((count) => count + 1),
+        },
+    ].filter((item) => item !== false);
 
     return (
         <>
@@ -64,6 +122,7 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
             <LiveWorkspaceShell
                 navigation={navigation}
                 section="dispatch"
+                helpPage="job"
                 stale={false}
                 refreshing={false}
                 title={isAssignView ? 'Assign crew & equipment' : job.reference}
@@ -99,7 +158,14 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                               },
                               { label: 'Assign' },
                           ]
-                        : [{ label: 'Dispatch', href: backToOrigin }]
+                        : [
+                              {
+                                  label: isReportReturn(backToOrigin)
+                                      ? 'Reports'
+                                      : 'Dispatch',
+                                  href: backToOrigin,
+                              },
+                          ]
                 }
                 back={
                     isAssignView
@@ -120,7 +186,9 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                           }
                         : {
                               href: backToOrigin,
-                              label: 'Back to dispatch',
+                              label: isReportReturn(backToOrigin)
+                                  ? 'Back to report'
+                                  : 'Back to dispatch',
                               onClick: (event) => {
                                   if (!hasPendingSelections) {
                                       return;
@@ -131,7 +199,7 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                               },
                           }
                 }
-                pendingApprovalCount={badges?.pending_approvals ?? 0}
+                pendingApprovalCount={badges?.dispatch_needs_action?.total ?? 0}
                 pendingFuelCount={badges?.pending_fuel ?? 0}
                 blockingAssetCount={badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={badges?.blocking_assets_by_scope}
@@ -160,11 +228,11 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                         'space-y-3 px-4 pb-6 outline-none md:-mt-1 md:pr-6 md:pl-8',
                         showActionBar &&
                             isAssignView &&
-                            'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6',
+                            'pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-6',
                     )}
                     style={
                         showActionBar
-                            ? { scrollPaddingBottom: '6rem' }
+                            ? { scrollPaddingBottom: '9rem' }
                             : undefined
                     }
                 >
@@ -216,6 +284,15 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                         </p>
                     )}
 
+                    {arrival?.notice && savedCount === 0 && (
+                        <p
+                            role="status"
+                            className="rounded-lg border border-info/40 bg-info-soft p-3 text-sm text-info-strong"
+                        >
+                            {arrival.notice}
+                        </p>
+                    )}
+
                     {project_context && (
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
                             <div className="min-w-0">
@@ -249,6 +326,7 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                     {officeExecution !== null ? (
                         <Suspense fallback={<DeferredPanelFallback />}>
                             <FieldExecutionWorkspace
+                                key={job.id}
                                 job={job}
                                 execution={officeExecution}
                                 capabilities={{
@@ -260,12 +338,35 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                                 personnelPage={personnelPage}
                                 assetPage={assetPage}
                                 advicePrefill={advice_prefill}
+                                cautions={props.activation.warnings}
+                                moreItems={runningMoreItems}
+                                onSetPin={
+                                    canSetSitePin
+                                        ? () => setPinOpen(true)
+                                        : undefined
+                                }
+                                initialHash={extractHash(pageUrl)}
                             />
-                            <LifecycleControlsPanel
-                                key={`lifecycle-${job.version}`}
-                                job={job}
-                                capabilities={capabilities}
-                            />
+                            <div id="lifecycle-controls">
+                                <LifecycleControlsPanel
+                                    key={`lifecycle-${job.version}`}
+                                    job={job}
+                                    capabilities={capabilities}
+                                    cancelRequestKey={cancelRequestKey}
+                                    onCancelRequestHandled={() =>
+                                        setCancelRequestKey(0)
+                                    }
+                                    hideCancelCard
+                                />
+                            </div>
+                            {canSetSitePin && (
+                                <DispatchContext
+                                    job={job}
+                                    modalOnly
+                                    pinOpen={pinOpen}
+                                    onPinOpenChange={setPinOpen}
+                                />
+                            )}
                         </Suspense>
                     ) : isCancelled ? (
                         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
@@ -284,10 +385,11 @@ export default function DispatchDetail(props: DispatchDetailPageProps) {
                                     dispatch was cancelled. Reopen it as a draft
                                     to reschedule or re-assign resources.
                                 </p>
-                                <RequirementFacts job={job} />
+                                <RequirementFacts job={job} withPlan />
                             </section>
                             <div className="min-w-0 space-y-4">
                                 <DispatchTimelineCard events={timeline} />
+                                <ActivityLog activity={assignment_activity} />
                                 <div id="lifecycle-controls">
                                     <Suspense
                                         fallback={<DeferredPanelFallback />}

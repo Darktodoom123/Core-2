@@ -20,6 +20,16 @@ final class ListDispatchCandidatesRequest extends FormRequest
         return $this->user() !== null;
     }
 
+    /** Inertia writes a boolean in an address as the word "true" or "false", which the boolean rule refuses. */
+    protected function prepareForValidation(): void
+    {
+        $word = $this->query('eligible_only');
+
+        if ($word === 'true' || $word === 'false') {
+            $this->merge(['eligible_only' => $word === 'true']);
+        }
+    }
+
     /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {

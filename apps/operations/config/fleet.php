@@ -21,4 +21,7 @@ return [
 
     // Days before expiry that the Fleet screen starts flagging a permit for renewal.
     'permit_warning_days' => 30,
+
+    // Days before the due date that preventive maintenance counts as due soon.
+    'pm_warning_days' => 14,
 ];

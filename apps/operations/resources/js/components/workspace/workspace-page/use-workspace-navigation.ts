@@ -13,13 +13,10 @@ import type {
     WorkspaceSection,
 } from '@/types/workspace';
 import type { WorkspacePageProps } from '@/types/workspace';
+import { useSectionLoad } from './use-section-load';
 import type { WorkspacePageLocalState } from './use-workspace-page-state';
 import type { WorkspaceRefreshControls } from './use-workspace-refresh';
-import {
-    SECTION_PROPS,
-    hasSectionProps,
-    urlSearchOf,
-} from './workspace-coordinator';
+import { hasSectionProps, urlSearchOf } from './workspace-coordinator';
 
 export function useWorkspaceNavigation({
     props,
@@ -51,6 +48,15 @@ export function useWorkspaceNavigation({
         () => setPendingDispatchView(null),
         [],
     );
+
+    const loadSection = useSectionLoad({
+        hasOpenSos: props.activeSosIncidents.length > 0,
+        navigationPendingRef,
+        navigationSequenceRef,
+        setPendingVisit,
+        wsStateRef,
+        fallbackPollControlsRef,
+    });
 
     const changeSection = (
         nextSection: WorkspaceSection,
@@ -105,107 +111,20 @@ export function useWorkspaceNavigation({
             pendingVisit?.previousSection ?? availableSection;
         const targetUrl = url.toString();
 
-        setPendingVisit({
-            section: nextSection,
-            url: targetUrl,
-            previousSection,
-            serviceRequestId,
-            error: null,
-        });
         setSection(nextSection);
         setSelectedServiceRequestId(serviceRequestId);
         setPendingDispatchView(null);
         setDispatchDetailOpen(url.searchParams.has('dispatch_job'));
 
-        const navigationId = ++navigationSequenceRef.current;
-        navigationPendingRef.current = true;
-        fallbackPollControlsRef.current.stop();
-        router.cancelAll?.({ async: true, prefetch: false, sync: false });
-        router.visit(targetUrl, {
-            only: [
-                'workspace',
-                'badges',
-                'activeSosIncidents',
-                ...SECTION_PROPS[nextSection],
-            ],
-            preserveState: true,
-            preserveScroll: true,
-            preserveErrors: true,
-            onSuccess: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                setPendingVisit(null);
+        loadSection(
+            {
+                section: nextSection,
+                url: targetUrl,
+                previousSection,
+                serviceRequestId,
             },
-            onError: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                setPendingVisit((current) =>
-                    current
-                        ? {
-                              ...current,
-                              error: 'This section could not be loaded. Try again or return to the previous section.',
-                          }
-                        : null,
-                );
-            },
-            onHttpException: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                setPendingVisit((current) =>
-                    current
-                        ? {
-                              ...current,
-                              error: 'The server could not load this section right now. Try again or return to the previous section.',
-                          }
-                        : null,
-                );
-            },
-            onNetworkError: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                setPendingVisit((current) =>
-                    current
-                        ? {
-                              ...current,
-                              error: 'Network connection lost while loading this section. Check your connection and try again.',
-                          }
-                        : null,
-                );
-            },
-            onCancel: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                setPendingVisit((current) =>
-                    current
-                        ? {
-                              ...current,
-                              error: 'Navigation was interrupted before this section finished loading.',
-                          }
-                        : null,
-                );
-            },
-            onFinish: () => {
-                if (navigationId !== navigationSequenceRef.current) {
-                    return;
-                }
-
-                navigationPendingRef.current = false;
-
-                if (wsStateRef.current !== 'connected') {
-                    fallbackPollControlsRef.current.start();
-                }
-            },
-        });
+            (options) => router.visit(targetUrl, options),
+        );
     };
 
     const retrySectionVisit = () => {
@@ -287,106 +206,16 @@ export function useWorkspaceNavigation({
             setSection(nextSection);
 
             if (nextSection) {
-                const navigationId = ++navigationSequenceRef.current;
-                navigationPendingRef.current = true;
-                fallbackPollControlsRef.current.stop();
-                router.cancelAll?.({
-                    async: true,
-                    prefetch: false,
-                    sync: false,
-                });
-                setPendingVisit({
-                    section: nextSection,
-                    url: url.toString(),
-                    previousSection: availableSection,
-                    serviceRequestId: null,
-                    error: null,
-                });
-
-                router.reload({
-                    preserveUrl: true,
-                    only: [
-                        'workspace',
-                        'badges',
-                        'activeSosIncidents',
-                        ...SECTION_PROPS[nextSection],
-                    ],
-                    preserveErrors: true,
-                    onSuccess: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        setPendingVisit(null);
+                loadSection(
+                    {
+                        section: nextSection,
+                        url: url.toString(),
+                        previousSection: availableSection,
+                        serviceRequestId: null,
                     },
-                    onError: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        setPendingVisit((current) =>
-                            current
-                                ? {
-                                      ...current,
-                                      error: 'This section could not be loaded. Try again or return to the previous section.',
-                                  }
-                                : null,
-                        );
-                    },
-                    onHttpException: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        setPendingVisit((current) =>
-                            current
-                                ? {
-                                      ...current,
-                                      error: 'The server could not load this section right now. Try again or return to the previous section.',
-                                  }
-                                : null,
-                        );
-                    },
-                    onNetworkError: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        setPendingVisit((current) =>
-                            current
-                                ? {
-                                      ...current,
-                                      error: 'Network connection lost while loading this section. Check your connection and try again.',
-                                  }
-                                : null,
-                        );
-                    },
-                    onCancel: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        setPendingVisit((current) =>
-                            current
-                                ? {
-                                      ...current,
-                                      error: 'Navigation was interrupted before this section finished loading.',
-                                  }
-                                : null,
-                        );
-                    },
-                    onFinish: () => {
-                        if (navigationId !== navigationSequenceRef.current) {
-                            return;
-                        }
-
-                        navigationPendingRef.current = false;
-
-                        if (wsStateRef.current !== 'connected') {
-                            fallbackPollControlsRef.current.start();
-                        }
-                    },
-                });
+                    (options) =>
+                        router.reload({ ...options, preserveUrl: true }),
+                );
             } else {
                 setPendingVisit(null);
             }
@@ -402,12 +231,9 @@ export function useWorkspaceNavigation({
         canViewSos,
         canViewTracking,
         props.navigation,
-        fallbackPollControlsRef,
-        navigationPendingRef,
-        navigationSequenceRef,
+        loadSection,
         setPendingVisit,
         setSection,
-        wsStateRef,
     ]);
 
     const reconnectAndRefresh = () => {

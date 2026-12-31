@@ -33,7 +33,7 @@ final class WithdrawFuelRequest
             }
 
             if (! $locked->status->canTransitionTo(FuelRequestStatus::Withdrawn)) {
-                throw ValidationException::withMessages(['status' => "This request is already {$locked->status->label()} and can no longer be withdrawn."]);
+                throw ValidationException::withMessages(['status' => 'This request is already '.ucfirst($locked->status->value).' and can no longer be withdrawn.']);
             }
 
             $before = ['status' => $locked->status->value];

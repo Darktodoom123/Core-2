@@ -8,6 +8,7 @@ use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -411,4 +412,33 @@ it('exposes LOCKED_OUT shifts on UnitLink::activeShift, OperationalAsset::active
         ->assertOk()
         ->assertJsonPath('data.defaults.operational_asset_id', $crane->id)
         ->assertJsonPath('data.defaults.dispatch_job_id', $job->id);
+});
+
+it('links a crane the certificate does not name with the same answer, and tells the office', function (): void {
+    $tower = unitLinkCrane('UL-TOWER');
+    $tower->update(['kind' => 'tower_crane']);
+    $mobile = unitLinkCrane('UL-MOBILE');
+    $operator = unitLinkOperator('Ramon Tower');
+    $operator->personnelCredentials()->update(['credential_type' => 'Tower crane']);
+    $job = unitLinkJob($tower, $operator);
+    $job->assetAssignments()->create(['operational_asset_id' => $mobile->id, 'assignment_type' => 'crane', 'assigned_by' => $operator->id]);
+
+    $named = linkAs($operator, $tower)->assertCreated();
+    expect(AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->count())->toBe(0);
+    $this->postJson('/api/v1/unit-link/release')->assertOk();
+    $other = linkAs($operator, $mobile)->assertCreated();
+
+    expect(array_keys($other->json('data')))->toBe(array_keys($named->json('data')))
+        ->and(array_keys($other->json()))->toBe(array_keys($named->json()))
+        ->and($other->getContent())->not->toContain('crane_type');
+
+    $event = AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->sole();
+    expect((int) $event->subject_id)->toBe($job->id)
+        ->and($event->after)->toMatchArray(['user_id' => $operator->id, 'certificate_types' => ['tower_cranes'], 'job_crane_types' => ['mobile_cranes'], 'asset_codes' => ['UL-MOBILE'], 'path' => 'link_unit']);
+
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    app('auth')->forgetGuards();
+    $warnings = $this->actingAs($manager, 'web')->get("/operations/dispatch-jobs/{$job->id}")->assertOk()->inertiaProps('activation.warnings');
+    expect(collect($warnings)->where('code', 'crane_type_mismatch')->pluck('crane_type', 'user_id')->all())->toBe([$operator->id => 'mobile_cranes']);
 });

@@ -1,4 +1,9 @@
-import { WORKFLOW } from './direct-dispatch-constants';
+import {
+    AvailabilityAnnouncer,
+    AvailabilityHint,
+    hasRequest,
+} from './availability/availability-hint';
+import { useDispatchAvailability } from './availability/use-dispatch-availability';
 import type { DirectDispatchIntakeProps } from './types';
 import { DirectDispatchDiscardDialog } from './view/direct-dispatch-discard-dialog';
 import { DirectDispatchFooter } from './view/direct-dispatch-footer';
@@ -9,7 +14,13 @@ import { useDirectDispatchView } from './view/use-direct-dispatch-view';
 
 export function DirectDispatchView(props: DirectDispatchIntakeProps) {
     const state = useDirectDispatchView(props);
-    const { headingRef, handleSubmit } = state;
+    const { form, headingRef, handleSubmit } = state;
+    const requested = form.data.resource_requirements;
+    const availability = useDispatchAvailability({
+        start: form.data.scheduled_start,
+        end: form.data.scheduled_end,
+        enabled: hasRequest(requested),
+    });
 
     return (
         <section
@@ -32,6 +43,16 @@ export function DirectDispatchView(props: DirectDispatchIntakeProps) {
                 <form
                     id="direct-dispatch-form"
                     onSubmit={handleSubmit}
+                    onKeyDown={(event) => {
+                        // Enter in a count box must not save the booking.
+                        if (
+                            event.key === 'Enter' &&
+                            event.target instanceof HTMLInputElement &&
+                            event.target.type === 'number'
+                        ) {
+                            event.preventDefault();
+                        }
+                    }}
                     noValidate
                     className="elevation-1 min-w-0 rounded-xl border border-line bg-surface px-6 pt-6 pb-6"
                 >
@@ -39,32 +60,25 @@ export function DirectDispatchView(props: DirectDispatchIntakeProps) {
 
                     <DirectDispatchRequirements state={state} />
 
+                    <AvailabilityHint
+                        state={availability}
+                        requested={requested}
+                        className="mt-3 xl:hidden"
+                    />
+
                     <DirectDispatchMoreDetails state={state} />
                 </form>
 
-                <aside
-                    aria-labelledby="direct-dispatch-workflow-heading"
-                    className="rounded-xl border border-line bg-surface-subtle px-5 pt-5 pb-6"
-                >
-                    <h2
-                        id="direct-dispatch-workflow-heading"
-                        className="text-xs font-bold text-ink-soft"
-                    >
-                        How dispatches progress
-                    </h2>
-                    <ol className="mt-[13px] space-y-[15px]">
-                        {WORKFLOW.map(([title, detail]) => (
-                            <li key={title}>
-                                <p className="text-sm font-bold text-ink">
-                                    {title}
-                                </p>
-                                <p className="mt-[5px] text-[13px] leading-[19px] text-ink-soft">
-                                    {detail}
-                                </p>
-                            </li>
-                        ))}
-                    </ol>
-                </aside>
+                <div className="hidden xl:sticky xl:top-6 xl:block">
+                    <AvailabilityHint
+                        state={availability}
+                        requested={requested}
+                    />
+                </div>
+                <AvailabilityAnnouncer
+                    state={availability}
+                    requested={requested}
+                />
             </div>
 
             <DirectDispatchFooter state={state} />

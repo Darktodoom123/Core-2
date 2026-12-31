@@ -4,7 +4,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 const workspaceRoot = path.dirname(fileURLToPath(import.meta.url));
 const operationsRoot = path.join(workspaceRoot, 'apps', 'operations');
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:4173';
+const baseURL =
+    process.env.PLAYWRIGHT_BASE_URL ??
+    `http://127.0.0.1:${process.env.BROWSER_PORT ?? '4173'}`;
 
 export default defineConfig({
     testDir: path.join(operationsRoot, 'tests', 'Browser'),

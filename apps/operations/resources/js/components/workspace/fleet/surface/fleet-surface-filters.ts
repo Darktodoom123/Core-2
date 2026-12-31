@@ -1,14 +1,17 @@
+import type {
+    FleetCategoryFilter,
+    FleetTriageException,
+} from '@/components/workspace/fleet/fleet-filter-options';
 import { FLEET_FILTER_VALUES } from '@/components/workspace/fleet/fleet-helpers';
 import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
 import { isFleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
+import { hasExpiringPermit } from '@/components/workspace/fleet/fleet-permit-status';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
-import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
-import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-queue';
-import type { FleetTriageException } from '@/components/workspace/fleet/fleet-triage-bar';
+import { getFleetReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import type {
+    AssetPaginationMeta,
     AssetViewModel,
     LocationUpdateViewModel,
-    PaginationMeta,
     SosIncidentViewModel,
     WorkspaceCapabilities,
     WorkspaceSection,
@@ -23,7 +26,7 @@ export interface FleetSurfaceProps {
     onSectionChange?: (section: WorkspaceSection) => void;
     onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
     initialViewMode?: 'list' | 'map';
-    pagination?: PaginationMeta;
+    pagination?: AssetPaginationMeta;
     selectedAsset?: AssetViewModel | null;
 }
 
@@ -44,9 +47,6 @@ export const PERMIT_FILTER_ISSUE = {
     permit_missing: 'missing',
 } as const satisfies Partial<Record<FleetTriageException, FleetPermitIssue>>;
 
-/** The exception menu's filters, plus the "Needs attention" chip. */
-export type FleetAttentionFilter = FleetTriageException | 'needs_attention';
-
 interface FleetFilterUrlState {
     search: string;
     category: FleetCategoryFilter;
@@ -55,8 +55,10 @@ interface FleetFilterUrlState {
     freeUntil: string;
 }
 
+/** An open defect: once repaired and verified the unit is dispatchable again. */
 export function hasDvirDefect(asset: AssetViewModel): boolean {
     return Boolean(
+        needsAttention(asset) &&
         asset.latest_dvir &&
         (asset.latest_dvir.has_defects ||
             asset.latest_dvir.critical_defects_count > 0 ||
@@ -65,25 +67,14 @@ export function hasDvirDefect(asset: AssetViewModel): boolean {
     );
 }
 
-/** Anything a manager should act on before this asset can work. */
-export function needsAttention(
-    asset: AssetViewModel,
-    isStale: boolean,
-): boolean {
-    const permitIssue = getFleetPermitIssue(asset);
-    const status = asset.status?.value;
+/** Maintenance or a required permit falls due soon (FR-AST-007). */
+export function isDueSoon(asset: AssetViewModel): boolean {
+    return asset.next_pm_state === 'due_soon' || hasExpiringPermit(asset);
+}
 
-    return Boolean(
-        asset.lockout?.is_locked_out ||
-        status === 'under_inspection' ||
-        status === 'under_maintenance' ||
-        asset.blocking_work_orders_count > 0 ||
-        hasDvirDefect(asset) ||
-        isStale ||
-        permitIssue === 'expired' ||
-        permitIssue === 'expiring' ||
-        asset.permit_compliance?.blocks_dispatch,
-    );
+/** Cannot be dispatched for a reason other than being out on a job, as on the server. */
+export function needsAttention(asset: AssetViewModel): boolean {
+    return getFleetReadiness(asset).state === 'blocked';
 }
 
 export function readFleetFilterFromUrl(

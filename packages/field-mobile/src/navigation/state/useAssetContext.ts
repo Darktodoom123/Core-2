@@ -9,8 +9,12 @@ import {
 } from '../../native/backgroundLocationBridge';
 import { walletAssets } from '../../screens/documents/document-catalog';
 import { projectOutbox } from '../../services/outboxProjection';
-import type { SosDeliveryState } from '../../types/index';
 import type { AppNavigatorProps } from '../appNavigatorTypes';
+import {
+    deriveSosDeliveryState,
+    deriveSosRepeatPress,
+    findLatestSosCommand,
+} from '../sosDeliveryState';
 import { statusBarAppearance } from '../status-bar-appearance';
 import type { DutyStatusState } from './useDutyStatus';
 import type { FieldStatusRefreshState } from './useFieldStatusRefresh';
@@ -343,11 +347,7 @@ export function useAssetContext({
         }
     }, [isReady, onReady]);
 
-    const latestSosCommand = outboxCommands
-        .filter((command) => command.type === 'activate_sos')
-        .sort((left, right) =>
-            right.createdAt.localeCompare(left.createdAt),
-        )[0];
+    const latestSosCommand = findLatestSosCommand(outboxCommands);
     const pendingHosCommands = outboxCommands
         .filter(
             (command) =>
@@ -370,37 +370,19 @@ export function useAssetContext({
         pendingHosCommand?.state === 'failed'
             ? pendingHosCommand.state
             : null;
-    const sosDeliveryState: SosDeliveryState = activeSosIncident
-        ? activeSosIncident.delivery_state
-        : sosResolvedPendingAck
-          ? 'resolved'
-          : isSosActivating
-            ? 'sending'
-            : latestSosCommand?.state === 'completed'
-              ? sosClearedCommandId === latestSosCommand.id
-                  ? 'preparing'
-                  : 'delivered'
-              : latestSosCommand?.state === 'expired' ||
-                  latestSosCommand?.error?.code === 'SOS_EXPIRED'
-                ? 'expired'
-                : latestSosCommand?.state === 'failed'
-                  ? sosClearedCommandId === latestSosCommand.id
-                      ? 'preparing'
-                      : latestSosCommand.error?.code ===
-                          'NETWORK_RETRY_SCHEDULED'
-                        ? isOnline === false
-                            ? 'not_delivered_offline'
-                            : 'retrying'
-                        : 'failed'
-                  : latestSosCommand?.state === 'queued' ||
-                      latestSosCommand?.state === 'syncing'
-                    ? isOnline === false
-                        ? 'not_delivered_offline'
-                        : latestSosCommand?.error?.code ===
-                            'NETWORK_RETRY_SCHEDULED'
-                          ? 'retrying'
-                          : 'sending'
-                    : 'preparing';
+    const sosDeliveryState = deriveSosDeliveryState({
+        activeIncident: activeSosIncident,
+        isResolvedPendingAck: sosResolvedPendingAck,
+        isActivating: isSosActivating,
+        latestCommand: latestSosCommand,
+        clearedCommandId: sosClearedCommandId,
+        isOnline,
+    });
+    const sosRepeatPress = deriveSosRepeatPress(
+        activeSosIncident,
+        latestSosCommand,
+        isOnline,
+    );
     const preselectedRentalJob =
         activeJob?.source?.type === 'rental_reservation' ? activeJob : null;
     const emergencyActions =
@@ -433,6 +415,7 @@ export function useAssetContext({
         pendingHosCommand,
         pendingHosState,
         sosDeliveryState,
+        sosRepeatPress,
         preselectedRentalJob,
         emergencyActions,
         statusBar,

@@ -1,7 +1,11 @@
 import type { PlaceViewModel } from './workspace-assets';
+import type { CredentialLineViewModel } from './workspace-credential-line';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
+    CraneCertificateViewModel,
+    CraneType,
+    CraneTypeKey,
     PersonnelCandidateViewModel,
 } from './workspace-planning';
 import type {
@@ -36,10 +40,41 @@ export interface DispatchAssignmentViewModel {
     response_reason: string | null;
     credential?: {
         label: string;
+        /** The certificate itself, e.g. "TESDA NC II"; null when not recorded. */
+        name?: string | null;
+        /** `valid`, `expired`, `missing`, … judged at the scheduled start. */
         status: string;
         expires_at: string | null;
     } | null;
+    /** Null for a driver, and where the page did not load certificates. */
+    crane_certificate?: CraneCertificateViewModel | null;
 }
+
+/** A person who declined and has not been replaced; not part of the current crew. */
+export interface DeclinedAssignmentViewModel {
+    assignment_id: number;
+    user_id: number;
+    name: string;
+    type: 'driver' | 'crane_operator';
+    type_label: string;
+    reason: string | null;
+    responded_at: string | null;
+}
+
+/** Why a job needs attention, decided by the server (same rule as the desk filter). */
+export type DispatchAttentionCause =
+    | 'crew_declined'
+    | 'delayed'
+    | 'not_started'
+    | 'past_end'
+    | 'schedule_overlap'
+    | 'unit_problem'
+    | 'crew_missing'
+    | 'equipment_missing'
+    | 'ready_to_send'
+    | 'plan_missing'
+    | 'approval_pending'
+    | 'advice_conflict';
 
 export interface DispatchAssetAssignmentViewModel {
     id: number;
@@ -53,6 +88,7 @@ export interface DispatchAssetAssignmentViewModel {
     site_latitude?: number | null;
     site_longitude?: number | null;
     jib_length_meters?: number | null;
+    crane_type?: CraneType | null;
 }
 
 export interface PlannedCraneSlotViewModel {
@@ -118,6 +154,8 @@ export interface DispatchJobViewModel {
     cancellation_reason?: string | null;
     requirements: string[];
     resource_requirements?: DispatchResourceRequirements | null;
+    /** Of the saved cranes, and of typed plan cranes no unit fills yet; null in job lists. */
+    crane_types?: CraneType[] | null;
     version: number;
     project_coverage_url?: string | null;
     site_latitude?: number | null;
@@ -127,6 +165,10 @@ export interface DispatchJobViewModel {
     personnel_assignments: DispatchAssignmentViewModel[];
     asset_assignments: DispatchAssetAssignmentViewModel[];
     latest_delay?: DispatchExecutionDelayViewModel | null;
+    /** Unreplaced declines, newest first. */
+    declined_assignments?: DeclinedAssignmentViewModel[];
+    /** Sent by the dispatch desk jobs endpoint only; empty when nothing needs attention. */
+    attention_causes?: DispatchAttentionCause[];
 }
 
 export interface DispatchResourceRequirements {
@@ -140,6 +182,28 @@ export interface DispatchResourceRequirements {
             | 'tower_crane'
             | 'equipment',
             number
+        >
+    >;
+}
+
+export interface DispatchAvailabilityCount {
+    free: number;
+    total: number;
+}
+
+/** GET /operations/dispatch-availability: informs only, reserves nothing. */
+export interface DispatchAvailabilityViewModel {
+    starts_at: string;
+    ends_at: string;
+    personnel: Record<'driver' | 'crane_operator', DispatchAvailabilityCount>;
+    assets: Partial<
+        Record<
+            keyof DispatchResourceRequirements['assets'],
+            DispatchAvailabilityCount & {
+                label: string;
+                /** Free by booking, but not ready to be dispatched yet. */
+                not_ready: number;
+            }
         >
     >;
 }
@@ -226,6 +290,18 @@ export interface DispatchResourceHosSummaryViewModel {
     is_stale?: boolean;
 }
 
+/** Decided by the server with the assignment picker's rules. */
+export interface DispatchResourceReadinessViewModel {
+    state: 'ready' | 'check' | 'unavailable' | 'blocked';
+    reason: string | null;
+    roles: {
+        type: 'driver' | 'crane_operator';
+        label: string;
+        eligible: boolean;
+        reason: string | null;
+    }[];
+}
+
 export interface DispatchResourceUserViewModel {
     id: number;
     name: string;
@@ -237,6 +313,86 @@ export interface DispatchResourceUserViewModel {
     has_credentials: boolean;
     credential_summaries?: DispatchResourceCredentialSummaryViewModel[];
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    readiness: DispatchResourceReadinessViewModel;
+}
+
+/** One open assignment touching the chosen day; times are null until scheduled. */
+export interface OperatorCommitmentViewModel {
+    job_id: number;
+    reference: string;
+    title: string;
+    site: string | null;
+    starts_at: string | null;
+    ends_at: string | null;
+    status: { value: string; label: string };
+    assignment_type: string;
+    assignment_label: string;
+    response: { value: string; label: string };
+}
+
+export type OperatorAvailabilityValue =
+    | 'available'
+    | 'assigned'
+    | 'on_job_now'
+    | 'unavailable'
+    | 'on_leave'
+    | 'not_recorded'
+    | (string & {});
+
+export interface OperatorRosterRowViewModel extends DispatchResourceUserViewModel {
+    availability: { value: OperatorAvailabilityValue; label: string };
+    on_job_now: {
+        id: number;
+        reference: string;
+        title: string;
+        status: { value: string; label: string };
+    } | null;
+    credential_summaries: (DispatchResourceCredentialSummaryViewModel &
+        CredentialLineViewModel)[];
+    commitments: OperatorCommitmentViewModel[];
+    has_overlap: boolean;
+}
+
+export type OperatorStateFilter =
+    'all' | DispatchResourceReadinessViewModel['state'];
+
+/** GET /operations/dispatch-resources/operators, and the `operators` page prop. */
+export interface OperatorRosterViewModel {
+    data: OperatorRosterRowViewModel[];
+    meta: {
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+        from: number | null;
+        to: number | null;
+        date: string;
+        is_today: boolean;
+        search: string | null;
+        state: DispatchResourceReadinessViewModel['state'] | null;
+        /** Every operator, whatever the search and filter. */
+        roster_total: number;
+    };
+    /** Follow the search, ignore the state filter. */
+    counts: Record<OperatorStateFilter, number>;
+}
+
+/** GET /operations/dispatch-resources/operators/{user}/open-jobs. */
+export interface OperatorOpenJobsViewModel {
+    data: {
+        id: number;
+        reference: string;
+        title: string;
+        client: string | null;
+        site: string | null;
+        starts_at: string;
+        ends_at: string;
+        needs: string;
+        eligible: boolean;
+        reason: string | null;
+        assignment_type: string;
+    }[];
+    total: number;
 }
 
 export interface JobReportMeterFlagViewModel {
@@ -520,15 +676,46 @@ export interface DispatchExecutionViewModel {
     };
     completion_record: DispatchCompletionRecordViewModel | null;
     delays?: DispatchExecutionDelayViewModel[];
-    activity: Array<{
-        id: string;
-        kind: 'status' | 'report' | 'location' | 'delay';
-        title: string;
-        detail: string;
-        recorded_at: string | null;
-    }>;
+    activity: DispatchActivityEntry[];
     handoff_evidence?: DispatchHandoffEvidenceViewModel | null;
     rental_control?: DispatchRentalControlViewModel | null;
+}
+
+/** One line of the job's activity log, newest first. */
+export interface DispatchActivityEntry {
+    id: string;
+    kind: 'status' | 'report' | 'location' | 'delay' | 'crew' | 'unit';
+    title: string;
+    detail: string | null;
+    recorded_at: string | null;
+}
+
+/** Something about the saved crew or units to know before activating; it never blocks. */
+export interface DispatchCrewCaution {
+    /** Null when it is about the whole crew or equipment. */
+    user_id: number | null;
+    name: string;
+    code:
+        | 'hos_warning_9h'
+        | 'hos_would_pass_10h'
+        | 'hos_cap_reached_10h'
+        | 'open_sos'
+        | 'extra_crew'
+        | 'extra_equipment'
+        | 'crane_type_mismatch'
+        | 'crane_type_not_covered';
+    severity: 'warning' | 'danger';
+    /** The picker's own words for this person. */
+    message: string;
+    /** One clause that names the person: "Arturo Domingo has 9.6 of 10 h today". */
+    summary: string;
+    /** With the two crane codes only: what the activation sends to confirm it. */
+    crane_type?: CraneTypeKey;
+    certificate_names?: string[];
+    /** Null until a manager confirmed it; then activation does not ask again. */
+    confirmed_by?: { name: string; at: string | null } | null;
+    /** `crane_type_not_covered` only: a tick for any one of them is enough. */
+    people?: { user_id: number; name: string }[];
 }
 
 /** One recorded event on the v3 M14 "Timeline & audit" card. */
@@ -537,6 +724,14 @@ export interface DispatchTimelineEntry {
     label: string;
     occurred_at: string | null;
     actor: string;
+    reason?: string | null;
+    /** The old and new start of a rescheduled job. */
+    moved?: {
+        from: string;
+        to: string;
+        from_end?: string | null;
+        to_end?: string | null;
+    } | null;
 }
 
 export interface SuggestionPrefillViewModel {
@@ -580,7 +775,10 @@ export interface DispatchDetailPageProps {
     activation: {
         ready: boolean;
         blockers: string[];
+        warnings?: DispatchCrewCaution[];
     };
+    /** Crew and unit changes before the job has a field record. */
+    assignment_activity?: DispatchActivityEntry[];
     execution?: DispatchExecutionViewModel | null;
     capabilities: {
         assign_resources: boolean;

@@ -7,12 +7,13 @@ import {
     Wrench,
 } from 'lucide-react';
 import React from 'react';
-import { formatDateTime, humanize } from '@/lib/formatters';
+import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     PersonnelCandidateViewModel,
     WorkspaceFlash,
 } from '@/types/workspace';
+import type { CredentialLineViewModel } from '@/types/workspace-credential-line';
 
 export function ResourceIcon({ icon }: { icon: 'personnel' | 'asset' }) {
     const Icon = icon === 'personnel' ? HardHat : Wrench;
@@ -24,19 +25,23 @@ export function ResourceIcon({ icon }: { icon: 'personnel' | 'asset' }) {
     );
 }
 
-export function credentialSummary(candidate: PersonnelCandidateViewModel) {
-    if (
-        !candidate.credential.kind ||
-        candidate.credential.status === 'not_required'
-    ) {
-        return 'Standard operational qualification checked';
-    }
-
-    const expiry = candidate.credential.expires_at
-        ? ` · Expires ${candidate.credential.expires_at}`
-        : '';
-
-    return `Credential: ${candidate.credential.label} (${humanize(candidate.credential.status)})${expiry}`;
+/** A candidate or saved certificate in the shape `CredentialLine` reads. */
+export function toCredentialLine(credential: {
+    kind?: string | null;
+    label: string;
+    name?: string | null;
+    kind_label?: string;
+    status: CredentialLineViewModel['status'];
+    expires_at: string | null;
+    expires_soon?: boolean;
+}): CredentialLineViewModel {
+    return {
+        name: credential.name ?? null,
+        kind_label: credential.kind_label ?? credential.label,
+        status: credential.kind === null ? 'not_required' : credential.status,
+        expires_at: credential.expires_at,
+        expires_soon: Boolean(credential.expires_soon),
+    };
 }
 
 export function formatResourceCounts(

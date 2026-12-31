@@ -45,7 +45,6 @@ export const AppNavigator: React.FC<AppNavigatorProps> = (props) => {
         setSosResolvedPendingAck,
         setSosClearedCommandId,
         sosConfiguration,
-        isSosActivating,
         activeAppView,
         appUpdates,
         handleLogout,
@@ -66,6 +65,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = (props) => {
         toolSyncStatus,
         latestSosCommand,
         sosDeliveryState,
+        sosRepeatPress,
         emergencyActions,
         statusBar,
     } = nav;
@@ -237,7 +237,6 @@ export const AppNavigator: React.FC<AppNavigatorProps> = (props) => {
                             testID="global-sos-overlay"
                         >
                             <EmergencySosButton
-                                disabled={isSosActivating}
                                 floating
                                 onHoldComplete={handleGlobalSosHold}
                             />
@@ -290,6 +289,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = (props) => {
                                   }
                               }
                     }
+                    repeatPress={sosRepeatPress}
                     sosEnabled={sosConfiguration?.enabled !== false}
                     visible={sosSheetOpen}
                 />

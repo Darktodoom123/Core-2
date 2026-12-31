@@ -17,6 +17,7 @@ final class EscalateUnacknowledgedSosIncident
     {
         $didEscalate = false;
         $escalated = DB::transaction(function () use ($incidentId, &$didEscalate): SosIncident {
+            $didEscalate = false;
             $incident = SosIncident::query()->whereKey($incidentId)->lockForUpdate()->firstOrFail();
             if ($incident->status !== SosIncidentStatus::Active || $incident->escalation_due_at->isFuture()) {
                 return $incident;
@@ -32,7 +33,7 @@ final class EscalateUnacknowledgedSosIncident
             $this->audit->handle($incident->reporter()->firstOrFail(), $incident, 'safety.sos_escalated', $before, $incident->auditSnapshot(), 'Acknowledgement deadline elapsed.');
 
             return $incident->fresh();
-        });
+        }, 3);
 
         if ($didEscalate) {
             DB::afterCommit(function () use ($escalated): void {

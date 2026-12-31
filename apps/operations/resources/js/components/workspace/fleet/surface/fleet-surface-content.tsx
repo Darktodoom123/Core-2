@@ -1,5 +1,7 @@
 import { Truck } from 'lucide-react';
+import { useMemo } from 'react';
 import { Button, EmptyState, InlineNotice, SectionCard } from '@/components/ui';
+import { filterFleetLocationsByScope } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import {
     FleetHistoryView,
@@ -28,9 +30,24 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
         searchQuery,
         categoryFilter,
         mapCategoryFilter,
+        triageFilter,
+        setTriageFilter,
+        triageCounts,
+        freeFromDraft,
+        setFreeFromDraft,
+        freeUntilDraft,
+        setFreeUntilDraft,
+        appliedFreeFrom,
+        appliedFreeUntil,
+        windowError,
+        setWindowError,
+        handleApplyWindow,
+        handleClearWindow,
+        hasActiveWindow,
         scopeTab,
         isMobileDetailOpen,
         setIsMobileDetailOpen,
+        closeDetail,
         handleSearchChange,
         handleCategoryFilterChange,
         counts,
@@ -46,6 +63,10 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
         handleShowSelectedAsset,
         handleOpenAssetFromLog,
     } = state;
+    const scopedLocations = useMemo(
+        () => filterFleetLocationsByScope(locations, scopeTab),
+        [locations, scopeTab],
+    );
 
     return (
         <div className="space-y-4 p-4 md:p-6">
@@ -63,7 +84,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
             )}
             {viewMode === 'map' && (
                 <FleetMapView
-                    locations={locations}
+                    locations={scopedLocations}
                     categoryFilter={mapCategoryFilter}
                     activeSosIncidents={activeSosIncidents}
                     onSectionChange={onSectionChange}
@@ -84,7 +105,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                     </span>
                     <Button
                         variant="secondary"
-                        onClick={() => changeView('list')}
+                        onClick={() => handleOpenAssetFromLog(selectedAsset.id)}
                     >
                         {`Open ${selectedAsset.code} details`}
                     </Button>
@@ -110,7 +131,8 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                 )}
 
             {viewMode !== 'list' ? null : assets.length === 0 &&
-              !isServerPaginated ? (
+              !isServerPaginated &&
+              !hasActiveWindow ? (
                 <SectionCard>
                     <EmptyState
                         icon={Truck}
@@ -139,6 +161,31 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                             onCategoryFilterChange={handleCategoryFilterChange}
                             counts={counts}
                             onClearFilters={handleClearFilters}
+                            triageFilter={triageFilter}
+                            onTriageFilterChange={setTriageFilter}
+                            triageCounts={triageCounts}
+                            isPaged={isServerPaginated}
+                            windowFilter={{
+                                fromDraft: freeFromDraft,
+                                untilDraft: freeUntilDraft,
+                                onFromChange: (value) => {
+                                    setWindowError(null);
+                                    setFreeFromDraft(value);
+                                },
+                                onUntilChange: (value) => {
+                                    setWindowError(null);
+                                    setFreeUntilDraft(value);
+                                },
+                                appliedFrom: isServerPaginated
+                                    ? fleetQuery.state.freeFrom
+                                    : appliedFreeFrom,
+                                appliedUntil: isServerPaginated
+                                    ? fleetQuery.state.freeUntil
+                                    : appliedFreeUntil,
+                                error: windowError,
+                                onApply: handleApplyWindow,
+                                onClear: handleClearWindow,
+                            }}
                             pagination={pagination}
                             pending={fleetQuery.pending}
                             onPageChange={(nextPage) => {
@@ -184,9 +231,7 @@ export function FleetSurfaceContent({ state }: { state: FleetSurfaceState }) {
                                     activeSosIncidents={activeSosIncidents}
                                     capabilities={capabilities}
                                     onViewFullTracking={() => changeView('map')}
-                                    onBackToList={() =>
-                                        setIsMobileDetailOpen(false)
-                                    }
+                                    onBackToList={closeDetail}
                                     onPrimaryBlockerChange={
                                         onPrimaryBlockerChange
                                     }

@@ -35,6 +35,9 @@ use Illuminate\Support\Carbon;
  */
 class JobReport extends Model
 {
+    /** The moment a report belongs to in lists and exports by day: work start, else sent, else created. */
+    public const WORK_DAY = 'COALESCE(job_reports.started_at, job_reports.submitted_at, job_reports.created_at)';
+
     protected $fillable = [
         'dispatch_job_id',
         'author_id',

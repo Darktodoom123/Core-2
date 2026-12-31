@@ -2,14 +2,21 @@ import { Power } from 'lucide-react';
 import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
 import { Button } from '@/components/ui';
 import { ContextBand } from '@/components/ui/surface';
-import { cn } from '@/lib/utils';
 import { AcceptGptModal, RejectGptModal } from './gpt-decision-modals';
-import { GptGovernanceSummary } from './gpt-governance-summary';
+import { GptGovernanceAlerts, GptUsageAndCost } from './gpt-governance-summary';
 import { GptHistorySection } from './gpt-history-section';
 import { GptPendingQueue } from './gpt-pending-queue';
 import { GptRecommendationDrawer } from './gpt-recommendation-drawer';
 import type { GptRecommendationsSurfaceProps } from './gpt-recommendations-surface-props';
 import { useGptRecommendationsSurface } from './use-gpt-recommendations-surface';
+
+function statusTitle(paused: boolean | undefined): string {
+    if (paused === undefined) {
+        return 'AI advice status';
+    }
+
+    return paused ? 'AI advice is paused' : 'AI advice is running';
+}
 
 export function GptRecommendationsSurface(
     props: GptRecommendationsSurfaceProps,
@@ -36,43 +43,18 @@ export function GptRecommendationsSurface(
     return (
         <div className="workspace-width-contained">
             <ContextBand
-                label="AI advisory governance"
+                label="AI advice"
                 className="px-4 py-3 sm:px-5 lg:px-7"
             >
                 <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            <h2 className="text-xl font-semibold text-ink">
-                                AI advice &amp; governance
-                            </h2>
-                            {telemetry && (
-                                <span
-                                    className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
-                                        telemetry.circuit_breaker_active
-                                            ? 'bg-danger-soft text-danger-strong'
-                                            : 'border border-line bg-surface-subtle text-success-strong',
-                                    )}
-                                >
-                                    <span
-                                        aria-hidden="true"
-                                        className={cn(
-                                            'h-1.5 w-1.5 rounded-full',
-                                            telemetry.circuit_breaker_active
-                                                ? 'bg-danger-solid'
-                                                : 'bg-success-strong',
-                                        )}
-                                    />
-                                    {telemetry.circuit_breaker_active
-                                        ? 'Paused'
-                                        : 'Running'}
-                                </span>
-                            )}
-                        </div>
+                        <h2 className="text-xl font-semibold text-ink">
+                            {statusTitle(telemetry?.circuit_breaker_active)}
+                        </h2>
                         <p className="mt-0.5 text-sm text-ink-soft">
-                            Review explainable AI dispatch and resource
-                            proposals. All recommendations are purely advisory
-                            and require explicit human confirmation to apply.
+                            {telemetry?.circuit_breaker_active
+                                ? 'No new AI requests are sent until an administrator resumes it. Existing proposals can still be reviewed.'
+                                : 'It only suggests. Nothing is assigned until an Operations Manager accepts it.'}
                         </p>
                     </div>
                     {telemetry && (
@@ -101,9 +83,11 @@ export function GptRecommendationsSurface(
             </ContextBand>
 
             <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-5 lg:p-7">
-                <GptGovernanceSummary state={state} />
+                <GptGovernanceAlerts state={state} />
 
                 <GptPendingQueue state={state} />
+
+                <GptUsageAndCost state={state} />
 
                 <GptHistorySection state={state} />
             </div>

@@ -1,14 +1,17 @@
 import { router, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import { isFleetAssetCategory } from '@/components/workspace/fleet/fleet-asset-classification';
+import type {
+    FleetAttentionFilter,
+    FleetCategoryFilter,
+} from '@/components/workspace/fleet/fleet-filter-options';
 import { FLEET_PROPS } from '@/components/workspace/fleet/fleet-helpers';
 import type { FleetViewMode } from '@/components/workspace/fleet/fleet-helpers';
-import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-queue';
 import { useFleetQuery } from '@/components/workspace/fleet/use-fleet-query';
 import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
 import { LIST_TITLES, readFleetFilterFromUrl } from './fleet-surface-filters';
-import type { FleetAttentionFilter } from './fleet-surface-filters';
 import type { FleetSurfaceHookInputs } from './fleet-surface-hook-inputs';
+import { useFleetDetailStep } from './use-fleet-detail-step';
 
 export function useFleetSurfaceFilters({
     assets,
@@ -45,9 +48,6 @@ export function useFleetSurfaceFilters({
     const categoryFilter = isServerPaginated
         ? fleetQuery.state.category
         : localCategoryFilter;
-    const [windowOpen, setWindowOpen] = useState(
-        Boolean(initialFleetFilter.freeFrom && initialFleetFilter.freeUntil),
-    );
     const [freeFromDraft, setFreeFromDraft] = useState(
         toLocalDateTimeInput(initialFleetFilter.freeFrom),
     );
@@ -66,8 +66,19 @@ export function useFleetSurfaceFilters({
         ? categoryFilter
         : null;
 
-    const [triageFilter, setTriageFilter] =
+    const [localTriageFilter, setLocalTriageFilter] =
         useState<FleetAttentionFilter | null>(null);
+    // With server pages the attention filter lives in the address.
+    const triageFilter = isServerPaginated
+        ? fleetQuery.state.attention
+        : localTriageFilter;
+    const setTriageFilter = (filter: FleetAttentionFilter | null) => {
+        if (isServerPaginated) {
+            fleetQuery.setAttention(filter);
+        } else {
+            setLocalTriageFilter(filter);
+        }
+    };
     const [localScopeTab, setLocalScopeTab] = useState<
         'all' | 'fleet' | 'equipment'
     >(
@@ -93,7 +104,6 @@ export function useFleetSurfaceFilters({
             setFreeFromDraft(toLocalDateTimeInput(synced.freeFrom));
             setAppliedFreeUntil(synced.freeUntil);
             setFreeUntilDraft(toLocalDateTimeInput(synced.freeUntil));
-            setWindowOpen(Boolean(synced.freeFrom && synced.freeUntil));
         }
 
         if (!isServerPaginated) {
@@ -128,7 +138,12 @@ export function useFleetSurfaceFilters({
 
         return assets.length > 0 ? assets[0].id : null;
     });
-    const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
+    const {
+        isMobileDetailOpen,
+        setIsMobileDetailOpen,
+        openDetail,
+        closeDetail,
+    } = useFleetDetailStep(fleetQuery);
 
     const handleScopeTabChange = (nextScope: 'all' | 'fleet' | 'equipment') => {
         setLocalScopeTab(nextScope);
@@ -282,14 +297,14 @@ export function useFleetSurfaceFilters({
         }
     };
 
-    const handleApplyWindow = () => {
+    const handleApplyWindow = (): boolean => {
         const trimmedFrom = freeFromDraft.trim();
         const trimmedUntil = freeUntilDraft.trim();
 
         if (!trimmedFrom || !trimmedUntil) {
             setWindowError('Choose both a start and end time.');
 
-            return;
+            return false;
         }
 
         const startMs = Date.parse(trimmedFrom);
@@ -298,7 +313,7 @@ export function useFleetSurfaceFilters({
         if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
             setWindowError('End time must be after start time.');
 
-            return;
+            return false;
         }
 
         setWindowError(null);
@@ -306,13 +321,14 @@ export function useFleetSurfaceFilters({
             localDateTimeToIso(trimmedFrom),
             localDateTimeToIso(trimmedUntil),
         );
+
+        return true;
     };
 
     const handleClearWindow = () => {
         setWindowError(null);
         setFreeFromDraft('');
         setFreeUntilDraft('');
-        setWindowOpen(false);
 
         if (appliedFreeFrom || appliedFreeUntil) {
             reloadAssetsWithWindow('', '');
@@ -356,8 +372,6 @@ export function useFleetSurfaceFilters({
         setLocalCategoryFilter,
         searchQuery,
         categoryFilter,
-        windowOpen,
-        setWindowOpen,
         freeFromDraft,
         setFreeFromDraft,
         freeUntilDraft,
@@ -373,12 +387,15 @@ export function useFleetSurfaceFilters({
         mapCategoryFilter,
         triageFilter,
         setTriageFilter,
+        setLocalTriageFilter,
         localScopeTab,
         setLocalScopeTab,
         scopeTab,
         fallbackDefaultAssetId,
         isMobileDetailOpen,
         setIsMobileDetailOpen,
+        openDetail,
+        closeDetail,
         handleScopeTabChange,
         scopeCounts,
         buildFleetFilterUrl,

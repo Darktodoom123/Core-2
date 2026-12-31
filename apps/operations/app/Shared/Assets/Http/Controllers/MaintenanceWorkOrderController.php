@@ -13,10 +13,14 @@ use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Enums\MaintenanceWorkOrderStatus;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Models\Inspection;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Services\AssetInspectionReadiness;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
 use App\Shared\Assets\Services\UnitLinkReleaser;
+use App\Shared\Assets\Support\InspectionChecklist;
+use App\Shared\Assets\Support\RepairRecord;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -155,6 +159,17 @@ final class MaintenanceWorkOrderController extends Controller
                             'completed_at' => 'Repair completion time cannot be in the future.',
                         ]);
                     }
+
+                    // Web only: an inspection made before this repair was recorded never covered it.
+                    if (! $request->is('api/*') && isset($validated['completed_at']) && $asset->inspections()
+                        ->where('type', 'post_repair')
+                        ->where('result', 'passed')
+                        ->where('completed_at', '>=', $completedAt)
+                        ->exists()) {
+                        throw ValidationException::withMessages([
+                            'completed_at' => 'A post-repair inspection was already recorded after this time. Leave the time empty and record a new inspection.',
+                        ]);
+                    }
                 }
 
                 $updateData = [
@@ -213,6 +228,7 @@ final class MaintenanceWorkOrderController extends Controller
         RecordAuditEvent $audit,
         OperationalAssetStatusGuard $statusGuard,
         IdempotentCommandService $idempotentCommandService,
+        AssetInspectionReadiness $inspectionReadiness,
     ): Response {
         $asset = $maintenanceWorkOrder->asset;
         $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
@@ -231,8 +247,9 @@ final class MaintenanceWorkOrderController extends Controller
 
         $commandId = $idempotentCommandService->resolveCommandId($request);
 
-        $execute = function () use ($request, $maintenanceWorkOrder, $asset, $validated, $audit, $statusGuard): Response {
-            $releasedOrder = DB::transaction(function () use ($request, $maintenanceWorkOrder, $validated, $audit, $statusGuard): MaintenanceWorkOrder {
+        $execute = function () use ($request, $maintenanceWorkOrder, $asset, $validated, $audit, $statusGuard, $inspectionReadiness): Response {
+            $isVerified = false;
+            $releasedOrder = DB::transaction(function () use ($request, $maintenanceWorkOrder, $validated, $audit, $statusGuard, $inspectionReadiness, &$isVerified): MaintenanceWorkOrder {
                 $work = MaintenanceWorkOrder::query()->lockForUpdate()->findOrFail($maintenanceWorkOrder->id);
                 $asset = OperationalAsset::query()->withTrashed()->lockForUpdate()->findOrFail($work->operational_asset_id);
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
@@ -262,7 +279,9 @@ final class MaintenanceWorkOrderController extends Controller
                 if ($work->dispatch_blocking && ! $isManagerOverride) {
                     if ($work->completed_at === null) {
                         throw ValidationException::withMessages([
-                            'completed_at' => 'A persisted repair completion record is required before releasing a blocking maintenance order.',
+                            'completed_at' => $request->is('api/*')
+                                ? 'A persisted repair completion record is required before releasing a blocking maintenance order.'
+                                : 'Record the finished repair on this work order before you release the unit.',
                             'inspection' => 'A passing post-repair verification completed after the repair is required before releasing a maintenance order.',
                         ]);
                     }
@@ -325,12 +344,40 @@ final class MaintenanceWorkOrderController extends Controller
                     ]);
                 }
 
+                $itemsNotOk = InspectionChecklist::notOkItems($latestPassingLegacy?->checklist);
+                if ($itemsNotOk !== [] && ! $isManagerOverride) {
+                    throw ValidationException::withMessages([
+                        'inspection' => 'The post-repair verification was saved as Passed with items not ticked: '.implode(', ', $itemsNotOk).'. Record a new one before release.',
+                    ]);
+                }
+
+                $coversRepair = $latestPassingLegacy === null || $this->coversRepair($latestPassingLegacy, $work);
+                if (! $coversRepair && $work->dispatch_blocking && ! $isManagerOverride) {
+                    throw ValidationException::withMessages([
+                        'inspection' => 'The repair was recorded in the system after the last post-repair inspection, so that inspection may not cover it. Record a new post-repair inspection before release.',
+                    ]);
+                }
+
+                $isRepairRecorded = $work->completed_at !== null;
+                $isVerified = $isRepairRecorded && $hasPassingInspection && ! $hasSubsequentDefect && $itemsNotOk === [] && $coversRepair;
+                $before = [
+                    'status' => $work->status,
+                    'dispatch_blocking' => $work->dispatch_blocking,
+                    'completed_at' => $work->completed_at?->toIso8601String(),
+                    'defect' => $work->defect,
+                ];
+                // A web override is not a repair: without a recorded one the repair date stays empty.
+                $completedAt = $work->completed_at;
+                if (! $isRepairRecorded && (! $isManagerOverride || $request->is('api/*'))) {
+                    $completedAt = isset($validated['completed_at']) ? Carbon::parse($validated['completed_at']) : now();
+                }
+
                 $updateData = [
                     'work_performed' => $validated['work_performed'],
-                    'parts' => $validated['parts'] ?? [],
+                    'parts' => $validated['parts'] ?? ($request->is('api/*') ? [] : $work->parts ?? []),
                     'status' => MaintenanceWorkOrderStatus::ReadyForService->value,
                     'dispatch_blocking' => false,
-                    'completed_at' => $work->completed_at ?? (isset($validated['completed_at']) ? Carbon::parse($validated['completed_at']) : now()),
+                    'completed_at' => $completedAt,
                     'released_at' => now(),
                     'release_verified_by' => $request->user()->id,
                     'release_override_reason' => $isManagerOverride ? ($validated['override_reason'] ?? null) : null,
@@ -365,17 +412,40 @@ final class MaintenanceWorkOrderController extends Controller
                     'release_override_reason' => $isManagerOverride ? ($validated['override_reason'] ?? null) : null,
                 ];
                 if ($isManagerOverride) {
-                    $auditPayload['managerial_override'] = true;
-                    $auditPayload['override_reason'] = $validated['override_reason'] ?? null;
+                    $auditPayload = [
+                        ...$auditPayload,
+                        'managerial_override' => true,
+                        'override_reason' => $validated['override_reason'] ?? null,
+                        'open_defect' => $before['defect'],
+                        'work_performed' => $validated['work_performed'],
+                        'repair_recorded' => $isRepairRecorded,
+                        'repair_completed_at' => $before['completed_at'],
+                        'post_repair_verified' => $isVerified,
+                        'latest_defective_dvir' => $inspectionReadiness->latestDefectiveDvir($asset)?->reference,
+                    ];
                 }
 
-                $audit->handle($request->user(), $work, 'maintenance.released', null, $auditPayload);
+                $audit->handle(
+                    $request->user(),
+                    $work,
+                    'maintenance.released',
+                    $isManagerOverride ? $before : null,
+                    $auditPayload,
+                    $isManagerOverride ? ($validated['override_reason'] ?? null) : null,
+                );
 
                 return $work;
             });
 
             if ($request->expectsJson()) {
                 return response()->json(['data' => $releasedOrder->refresh()]);
+            }
+
+            if ($validated['managerial_override'] ?? false) {
+                return back()->with('flash', [
+                    'tone' => 'warning',
+                    'message' => "Work order for {$asset->code} released by managerial override.".($isVerified ? '' : ' No post-repair verification.'),
+                ]);
             }
 
             return back()->with('flash', [
@@ -397,5 +467,20 @@ final class MaintenanceWorkOrderController extends Controller
         }
 
         return $execute();
+    }
+
+    /**
+     * The finish time of a repair comes from the client, so an inspection covers it only
+     * when it confirms this order's defect or was made after the server recorded the repair.
+     */
+    private function coversRepair(Inspection $inspection, MaintenanceWorkOrder $work): bool
+    {
+        if (InspectionChecklist::confirmsRepair($inspection->checklist, (int) $work->id)) {
+            return true;
+        }
+
+        $recordedAt = RepairRecord::firstRecordedAt([(int) $work->id])[(int) $work->id] ?? null;
+
+        return $recordedAt === null || ! Carbon::parse($inspection->completed_at)->isBefore($recordedAt);
     }
 }

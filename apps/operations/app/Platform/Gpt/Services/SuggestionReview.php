@@ -2,7 +2,9 @@
 
 namespace App\Platform\Gpt\Services;
 
+use App\Modules\Assignment\Data\CraneTypeState;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Gpt\Enums\GptRecommendationStatus;
 use App\Platform\Gpt\Models\GptRecommendation;
@@ -40,14 +42,15 @@ final class SuggestionReview
         }
 
         $proposed = ProposedResources::from($recommendation);
-        $personnel = $this->personnel($job, $this->only($proposed->personnel, $personnelIds));
-        $assets = $this->assets($job, $this->only($proposed->assets, $assetIds));
+        $assets = array_values(array_filter($this->assets($job, $this->only($proposed->assets, $assetIds)), static fn (array $row): bool => $row['eligible']));
+        $craneTypes = CraneTypeCheck::types([...CraneTypeState::typesOf($job), ...array_column($assets, 'crane_type')]);
+        $personnel = $this->personnel($job, $this->only($proposed->personnel, $personnelIds), $craneTypes);
 
         return [
             'advice_id' => (int) $recommendation->id,
             'expected_version' => (int) $job->version,
             'personnel' => array_values(array_filter($personnel, static fn (array $row): bool => $row['eligible'])),
-            'assets' => array_values(array_filter($assets, static fn (array $row): bool => $row['eligible'])),
+            'assets' => $assets,
         ];
     }
 
@@ -63,9 +66,10 @@ final class SuggestionReview
 
     /**
      * @param  array<int, string>  $types
+     * @param  list<string>  $craneTypes  of the job with the proposed cranes
      * @return list<array<string, mixed>>
      */
-    private function personnel(DispatchJob $job, array $types): array
+    private function personnel(DispatchJob $job, array $types, array $craneTypes): array
     {
         $users = User::query()->with(['roles:id,name', 'personnelProfile', 'personnelCredentials', 'dispatchAssignments.job'])
             ->findMany(array_keys($types))->keyBy('id');
@@ -79,6 +83,7 @@ final class SuggestionReview
                     'assignment_type' => $type,
                     'assignment_label' => $this->eligibility->personnelAssignmentLabel($type),
                     ...$this->eligibility->personnel($user, $type, $job),
+                    ...CraneTypeCheck::row($user, $type, $job, $craneTypes),
                 ];
             }
         }
@@ -101,6 +106,7 @@ final class SuggestionReview
                     'id' => $id,
                     'code' => $asset->code,
                     'name' => $asset->name,
+                    'crane_type' => CraneTypeCheck::ofAsset($asset->kind, $asset->subtype),
                     'assignment_type' => $type,
                     'assignment_label' => $this->eligibility->assetAssignmentLabel($type),
                     ...$this->eligibility->asset($asset, $type, $job),

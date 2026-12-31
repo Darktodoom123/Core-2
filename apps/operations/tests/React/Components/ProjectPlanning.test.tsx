@@ -1,4 +1,5 @@
 import {
+    act,
     fireEvent,
     render,
     screen,
@@ -6,11 +7,10 @@ import {
     within,
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProjectPlans } from '@/components/workspace/project-planning/project-plans';
 import { shiftIssues } from '@/components/workspace/project-planning/shared';
-import {
-    DispatchWorkspace,
-    ResourceCoverageWorkspace,
-} from '@/components/workspace/project-planning-workspace';
+import { ResourceCoverageWorkspace } from '@/components/workspace/project-planning-workspace';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type { ProjectPlanningViewModel } from '@/types/workspace';
 
 const post = vi.hoisted(() => vi.fn());
@@ -89,6 +89,7 @@ function fixture(): ProjectPlanningViewModel {
 }
 
 beforeEach(() => {
+    discardDrafts('');
     window.history.replaceState(
         {},
         '',
@@ -118,6 +119,80 @@ beforeEach(() => {
 });
 
 describe('project planning workflow', () => {
+    it('keeps a half-typed coverage record when an SOS takes the screen away, and drops it on Cancel', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        fireEvent.change(screen.getByLabelText('Coverage record name'), {
+            target: { value: 'Harbour lift' },
+        });
+        first.unmount();
+
+        const second = open();
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue(
+            'Harbour lift',
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        second.unmount();
+
+        open();
+        expect(
+            screen.queryByLabelText('Coverage record name'),
+        ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue('');
+    });
+
+    it('does not bring back a form that was already sent', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        const name = screen.getByLabelText('Coverage record name');
+        fireEvent.change(name, { target: { value: 'Harbour lift' } });
+        fireEvent.submit(name.closest('form')!);
+        expect(post).toHaveBeenCalledOnce();
+        first.unmount();
+
+        open();
+        expect(
+            screen.queryByLabelText('Coverage record name'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('keeps the form through an SOS after the server refused it', () => {
+        const open = () =>
+            render(
+                <ResourceCoverageWorkspace planning={fixture()} assets={[]} />,
+            );
+        const first = open();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add coverage record' }),
+        );
+        const name = screen.getByLabelText('Coverage record name');
+        fireEvent.change(name, { target: { value: 'Harbour lift' } });
+        fireEvent.submit(name.closest('form')!);
+        act(() => post.mock.calls[0][2].onError({ code: 'Already used.' }));
+        first.unmount();
+
+        open();
+        expect(screen.getByLabelText('Coverage record name')).toHaveValue(
+            'Harbour lift',
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
     it('presents planning as operational resource coverage with Core 1 context, an h2 heading, and a non-duplicate secondary add button', () => {
         render(<ResourceCoverageWorkspace planning={fixture()} assets={[]} />);
 
@@ -153,13 +228,7 @@ describe('project planning workflow', () => {
     it('hides the previous roles candidates immediately during a role switch', async () => {
         const data = fixture();
         data.projects[0].phases[0].coverage.driver = 1;
-        render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={data} assets={[]} />);
         fireEvent.click(
             screen.getByRole('button', { name: 'Fill crew coverage' }),
         );
@@ -187,13 +256,7 @@ describe('project planning workflow', () => {
     it('lets a coordinator add the first phase to an empty project', () => {
         const data = fixture();
         data.projects[0].phases = [];
-        render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={data} assets={[]} />);
         fireEvent.click(
             screen.getByRole('button', { name: 'Add operating phase' }),
         );
@@ -205,13 +268,7 @@ describe('project planning workflow', () => {
 
     it('preserves an open crew editor across refresh and submits the reviewed versions', async () => {
         const data = fixture();
-        const view = render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        const view = render(<ProjectPlans planning={data} assets={[]} />);
         fireEvent.click(
             screen.getByRole('button', { name: 'Fill crew coverage' }),
         );
@@ -226,13 +283,7 @@ describe('project planning workflow', () => {
         });
         const refreshed = structuredClone(data);
         refreshed.projects[0].version = 5;
-        view.rerender(
-            <DispatchWorkspace
-                planning={refreshed}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        view.rerender(<ProjectPlans planning={refreshed} assets={[]} />);
         expect(
             within(dialog).getByRole('button', {
                 name: 'Remove Alex Reyes from Operators',
@@ -269,13 +320,7 @@ describe('project planning workflow', () => {
                 consequence: 'Confirm it again.',
             }),
         } as Response);
-        render(
-            <DispatchWorkspace
-                planning={fixture()}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={fixture()} assets={[]} />);
         fireEvent.click(
             screen.getByRole('button', {
                 name: /CR-1 · Crane.*Reserved on site/,
@@ -309,13 +354,7 @@ describe('project planning workflow', () => {
         const data = fixture();
         data.projects[0].status = 'draft';
         data.projects[0].approved_version = null;
-        render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={data} assets={[]} />);
         const panel = screen.getByRole('dialog', {
             name: 'Lifting · operating phase',
         });
@@ -414,13 +453,7 @@ describe('project planning workflow', () => {
             }),
         } as Response);
 
-        render(
-            <DispatchWorkspace
-                planning={fixture()}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={fixture()} assets={[]} />);
 
         fireEvent.click(
             screen.getByRole('button', { name: 'Edit operating phase' }),
@@ -493,11 +526,7 @@ describe('project planning workflow', () => {
 
     it('shows a confirmed baseline without a confirm action, and hides it from users who cannot confirm', () => {
         const confirmed = render(
-            <DispatchWorkspace
-                planning={fixture()}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
+            <ProjectPlans planning={fixture()} assets={[]} />,
         );
         const panel = screen.getByRole('dialog', {
             name: 'Lifting · operating phase',
@@ -511,13 +540,7 @@ describe('project planning workflow', () => {
         const data = fixture();
         data.projects[0].status = 'draft';
         data.can_confirm = false;
-        render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={data} assets={[]} />);
         expect(
             screen.queryByRole('button', { name: 'Confirm baseline' }),
         ).not.toBeInTheDocument();
@@ -526,13 +549,7 @@ describe('project planning workflow', () => {
     it('saves a locked-shift crew change straight away with a reason', async () => {
         const data = fixture();
         data.projects[0].phases[0].shifts[0].locked = true;
-        render(
-            <DispatchWorkspace
-                planning={data}
-                assets={[]}
-                dispatches={<div>Daily jobs</div>}
-            />,
-        );
+        render(<ProjectPlans planning={data} assets={[]} />);
         fireEvent.click(
             screen.getByRole('button', { name: 'Fill crew coverage' }),
         );

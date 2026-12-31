@@ -69,12 +69,12 @@ final class WorkspaceFuelRequestsQuery
             $query->where('status', $status);
         }
 
-        $fuelSource = FuelSource::tryFrom(trim((string) ($filters['fuel_source'] ?? '')));
+        $fuelSource = FuelSource::tryFrom(QueryText::from($filters['fuel_source'] ?? null));
         if ($fuelSource !== null) {
             $query->where('fuel_source', $fuelSource->value);
         }
 
-        $search = trim($filters['search'] ?? '');
+        $search = QueryText::from($filters['search'] ?? null);
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function (Builder $q) use ($pattern): void {
@@ -149,6 +149,8 @@ final class WorkspaceFuelRequestsQuery
      *     approved: int,
      *     verified: int,
      *     logged: int,
+     *     rejected: int,
+     *     withdrawn: int,
      *     cancelled: int,
      *     anomalies: int,
      *     receipt_review: int,
@@ -165,6 +167,8 @@ final class WorkspaceFuelRequestsQuery
                 'approved' => 0,
                 'verified' => 0,
                 'logged' => 0,
+                'rejected' => 0,
+                'withdrawn' => 0,
                 'cancelled' => 0,
                 'anomalies' => 0,
                 'receipt_review' => 0,
@@ -181,6 +185,8 @@ final class WorkspaceFuelRequestsQuery
          *     approved?: int|string|null,
          *     verified?: int|string|null,
          *     logged?: int|string|null,
+         *     rejected?: int|string|null,
+         *     withdrawn?: int|string|null,
          *     cancelled?: int|string|null,
          *     anomalies?: int|string|null,
          *     receipt_review?: int|string|null,
@@ -197,6 +203,8 @@ final class WorkspaceFuelRequestsQuery
                 COUNT(CASE WHEN status = 'approved' THEN 1 END) AS approved,
                 COUNT(CASE WHEN status = 'verified' THEN 1 END) AS verified,
                 COUNT(CASE WHEN status = 'logged' THEN 1 END) AS logged,
+                COUNT(CASE WHEN status = 'rejected' THEN 1 END) AS rejected,
+                COUNT(CASE WHEN status = 'withdrawn' THEN 1 END) AS withdrawn,
                 COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled,
                 COUNT(CASE WHEN EXISTS (
                     SELECT 1 FROM fuel_logs
@@ -243,6 +251,8 @@ final class WorkspaceFuelRequestsQuery
             'approved' => (int) ($stats->approved ?? 0),
             'verified' => (int) ($stats->verified ?? 0),
             'logged' => (int) ($stats->logged ?? 0),
+            'rejected' => (int) ($stats->rejected ?? 0),
+            'withdrawn' => (int) ($stats->withdrawn ?? 0),
             'cancelled' => (int) ($stats->cancelled ?? 0),
             'anomalies' => (int) ($stats->anomalies ?? 0),
             'receipt_review' => (int) ($stats->receipt_review ?? 0),

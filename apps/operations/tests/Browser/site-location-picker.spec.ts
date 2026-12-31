@@ -133,9 +133,10 @@ test.describe('Pure Site-Based Location Picker & Pinning Workflow', () => {
         expect(backBox).not.toBeNull();
         expect(backBox!.height).toBeGreaterThanOrEqual(44);
 
+        await page.getByRole('button', { name: /Show checklist/ }).click();
         const readinessLinks = page
-            .locator('[aria-label="Readiness checks"]')
-            .locator('a');
+            .getByRole('region', { name: 'Readiness checks' })
+            .getByRole('link');
         const linkCount = await readinessLinks.count();
         expect(linkCount).toBeGreaterThan(0);
 
@@ -146,6 +147,7 @@ test.describe('Pure Site-Based Location Picker & Pinning Workflow', () => {
             expect(box!.height).toBeGreaterThanOrEqual(44);
         }
 
+        await page.getByRole('button', { name: /Hide checklist/ }).click();
         await page.locator('#dispatch-details > summary').click();
 
         const contextPanel = page.locator('#dispatch-context');

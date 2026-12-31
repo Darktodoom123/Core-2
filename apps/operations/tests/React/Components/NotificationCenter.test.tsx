@@ -172,6 +172,69 @@ describe('NotificationCenterPopover', () => {
     });
 });
 
+describe('NotificationsSurface category totals', () => {
+    const counts = { safety: 2, dispatch: 140, fuel: 0, system: 1 };
+
+    it('shows the server total for each category, not the loaded rows', () => {
+        render(
+            <NotificationsSurface
+                notifications={[makeNotification('n-1')]}
+                total={143}
+                categoryCounts={counts}
+            />,
+        );
+
+        expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent(
+            '143',
+        );
+        expect(
+            screen.getByRole('button', { name: /^Dispatch/ }),
+        ).toHaveTextContent('140');
+        expect(
+            screen.getByRole('button', { name: /^Safety/ }),
+        ).toHaveTextContent('2');
+    });
+
+    it('loads a category whose rows are all older than the loaded page', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                data: [
+                    makeNotification('n-sos', {
+                        type: 'sos.raised',
+                        data: { event: 'sos.raised', message: 'SOS on CRN-2' },
+                    }),
+                ],
+            }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            render(
+                <NotificationsSurface
+                    notifications={[makeNotification('n-1')]}
+                    total={143}
+                    categoryCounts={counts}
+                />,
+            );
+            fireEvent.click(screen.getByRole('button', { name: /^Safety/ }));
+
+            expect(await screen.findByText('SOS on CRN-2')).toBeInTheDocument();
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(String(fetchMock.mock.calls[0][0])).toContain(
+                'category=safety',
+            );
+            expect(
+                screen.getByRole('button', {
+                    name: 'Load older notifications',
+                }),
+            ).toBeInTheDocument();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});
+
 describe('NotificationsSurface search accessibility', () => {
     it('labels the search input, keeps focus-visible styles, and sizes the clear button accessibly', () => {
         render(

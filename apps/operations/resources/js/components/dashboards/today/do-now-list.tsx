@@ -10,9 +10,11 @@ import {
     HeartPulse,
     Hourglass,
     Siren,
+    Timer,
     TrendingUp,
     TriangleAlert,
     UserRoundCog,
+    UserX,
     UsersRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -38,6 +40,8 @@ export interface DoNowNavigate {
 
 export const ICONS: Record<DoNowIcon, LucideIcon> = {
     sos: Siren,
+    declined: UserX,
+    delayed: Timer,
     blocked: Ban,
     readiness: UsersRound,
     conflict: CalendarX2,
@@ -71,6 +75,12 @@ function iconTileClasses(icon: DoNowIcon, tone: DoNowTone): string {
     return 'bg-pill-neutral text-ink-soft';
 }
 
+function emptyTitle(sosActive: boolean): string {
+    return sosActive
+        ? 'Nothing else needs you right now'
+        : 'Nothing needs you right now';
+}
+
 function formatHistoryTime(value: string | null | undefined): string | null {
     if (!value) {
         return null;
@@ -102,6 +112,7 @@ export function DoNowList({
     handledToday,
     availableSections = [],
     loadingNote,
+    sosActive = false,
     promoteTopAction = false,
     focusNote,
     onOpenSchedule,
@@ -114,6 +125,8 @@ export function DoNowList({
     availableSections?: WorkspaceSection[];
     /** Shown under the list while part of its data is still loading or failed. */
     loadingNote?: ReactNode;
+    /** An SOS is in the strip but not in this list, so an empty list is not all clear. */
+    sosActive?: boolean;
     /** Kept for prop compatibility; Penpot M01 uses calm white bordered buttons inside Do now. */
     promoteTopAction?: boolean;
     focusNote?: string | null;
@@ -139,7 +152,7 @@ export function DoNowList({
                 title="Do now"
                 description={
                     items.length === 0
-                        ? 'Nothing needs you right now'
+                        ? emptyTitle(sosActive)
                         : `${items.length} ${items.length === 1 ? 'item needs' : 'items need'} attention`
                 }
                 actions={
@@ -172,11 +185,12 @@ export function DoNowList({
                             />
                         </div>
                         <p className="text-sm font-semibold text-ink">
-                            All clear
+                            {sosActive ? 'The SOS is above' : 'All clear'}
                         </p>
                         <p className="max-w-xs text-xs leading-5 text-muted">
-                            New SOS calls, blockers, conflicts, and fuel
-                            requests will appear here as they arrive.
+                            {sosActive
+                                ? 'Nothing else is waiting on this list.'
+                                : 'New SOS calls, blockers, conflicts, and fuel requests will appear here as they arrive.'}
                         </p>
                     </div>
                 ) : (

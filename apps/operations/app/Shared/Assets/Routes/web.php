@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Dvir\Http\Controllers\Web\AssetDvirHistoryController;
+use App\Modules\Dvir\Http\Controllers\Web\DvirDefectCausesController;
 use App\Modules\Dvir\Http\Controllers\Web\FleetDvirHistoryController;
 use App\Shared\Assets\Http\Controllers\AssetDocumentController;
 use App\Shared\Assets\Http\Controllers\FleetInspectionHistoryController;
@@ -16,6 +17,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/assets/{operationalAsset}/inspections', [InspectionController::class, 'store']);
     Route::get('/assets/{operationalAsset}/dvir-history', [AssetDvirHistoryController::class, 'index'])->name('operations.fleet.dvir-history.index');
     Route::get('/dvir-history', [FleetDvirHistoryController::class, 'index'])->name('operations.fleet.dvir-history.fleet');
+    Route::get('/dvir-defect-causes', [DvirDefectCausesController::class, 'index'])->name('operations.fleet.dvir-defect-causes');
     Route::get('/inspection-history', [FleetInspectionHistoryController::class, 'index'])->name('operations.fleet.inspection-history');
     Route::get('/maintenance-history', [FleetMaintenanceHistoryController::class, 'index'])->name('operations.fleet.maintenance-history');
     Route::post('/assets/{operationalAsset}/documents', [AssetDocumentController::class, 'store'])->name('operations.fleet.documents.store');

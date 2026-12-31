@@ -7,9 +7,13 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Reporting\Actions\CreateReportExportAction;
 use App\Platform\Reporting\Actions\RetryReportExportAction;
 use App\Platform\Reporting\Enums\ReportExportType;
+use App\Platform\Reporting\Exports\ReportExportCatalog;
+use App\Platform\Reporting\Exports\ReportExportLimits;
+use App\Platform\Reporting\Http\Requests\EstimateReportExportRequest;
 use App\Platform\Reporting\Http\Requests\StoreReportExportRequest;
 use App\Platform\Reporting\Models\ReportExport;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -27,20 +31,24 @@ class ReportExportController extends Controller
         $type = ReportExportType::from($validated['export_type']);
         $format = $validated['format'];
 
-        $filters = array_filter([
-            'date_from' => $validated['date_from'] ?? null,
-            'date_to' => $validated['date_to'] ?? null,
-            'fuel_source' => $validated['fuel_source'] ?? null,
-        ]);
-
-        $export = $createAction->execute($user, $type, $format, $filters);
+        $export = $createAction->execute($user, $type, $format, $request->filters());
 
         return back(fallback: route('operations', ['section' => 'reports']))->with('flash', [
             'tone' => 'success',
             'message' => $export->wasRecentlyCreated
                 ? 'Export task requested. Your file is generating in the background.'
                 : 'An identical export is already queued or generating.',
+            'report_export_id' => (string) $export->getKey(),
         ]);
+    }
+
+    /** How many rows an export would have, so the form can say when it is too large for a file. */
+    public function estimate(EstimateReportExportRequest $request, ReportExportCatalog $catalog, ReportExportLimits $limits): JsonResponse
+    {
+        $type = ReportExportType::from($request->validated('export_type'));
+        $catalog->authorize($request->user(), $type);
+
+        return response()->json($limits->estimate($request->user(), $type, $request->filters()), 200, ['Cache-Control' => 'no-store, private']);
     }
 
     public function download(Request $request, ReportExport $export, RecordAuditEvent $recordAudit): StreamedResponse|RedirectResponse

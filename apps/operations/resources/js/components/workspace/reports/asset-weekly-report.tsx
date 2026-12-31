@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from 'react';
 import { EmptyState, Panel, UtilizationMeter } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
+import { pumpTimeSource } from '@/components/workspace/fuel/fuel-helpers';
 import { cn } from '@/lib/utils';
 import {
     EMPTY,
@@ -37,12 +38,18 @@ export { assetWeeklyDownloadUrl } from './asset-weekly-report.helpers';
 
 export function AssetWeeklyReportView({
     initialAssetId = null,
+    initialWeek = '',
+    longerDays,
 }: {
     initialAssetId?: number | null;
+    /** Any day of the week to open on; '' is this week. */
+    initialWeek?: string;
+    /** The chosen days in words, when they run past that week. */
+    longerDays?: string;
 }) {
     const [assets, setAssets] = useState<AssetOption[]>([]);
     const [assetId, setAssetId] = useState<number | null>(initialAssetId);
-    const [week, setWeek] = useState<string>('');
+    const [week, setWeek] = useState<string>(initialWeek);
     const [report, setReport] = useState<AssetWeeklyReport | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -200,6 +207,12 @@ export function AssetWeeklyReportView({
                     </div>
                 )}
             </div>
+
+            {longerDays && week === initialWeek && (
+                <p className="text-sm text-ink-soft">
+                    {`You chose ${longerDays}. This report covers one week, so it opened on the first week of those days.`}
+                </p>
+            )}
 
             {error ? (
                 <Panel className="p-6">
@@ -433,7 +446,7 @@ export function AssetWeeklyReportBody({
                     label="Fuel"
                     empty="No fuel dispensed to this asset this week."
                     headers={[
-                        'Recorded',
+                        'Logged',
                         'Job',
                         'Requested',
                         'Dispensed',
@@ -446,7 +459,14 @@ export function AssetWeeklyReportBody({
                     numeric={[2, 3, 4, 5, 6]}
                     rows={[
                         ...report.fuel.map((f) => [
-                            when(f.recorded_at),
+                            <span key="w">
+                                {when(f.recorded_at)}
+                                {f.pumped_at && (
+                                    <span className="block text-xs text-ink-soft">
+                                        {`Pumped ${when(f.pumped_at)} (${pumpTimeSource(f.is_proxy_recorded)})`}
+                                    </span>
+                                )}
+                            </span>,
                             f.job_reference ?? EMPTY,
                             litres(f.requested_litres),
                             litres(f.actual_litres),

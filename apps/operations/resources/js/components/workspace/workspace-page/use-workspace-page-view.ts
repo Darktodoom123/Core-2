@@ -1,5 +1,8 @@
 import { router } from '@inertiajs/react';
 import { Download, Plus } from 'lucide-react';
+import { dispatchSubtitle } from '@/components/workspace/dispatch-needs';
+import { fleetSubtitle } from '@/components/workspace/fleet/fleet-helpers';
+import { fuelExportReadiness } from '@/lib/section-readiness';
 import { clearOtherSectionParams } from '@/lib/workspace-navigation';
 import type { WorkspacePageProps } from '@/types/workspace';
 import type { WorkspaceNavigationControls } from './use-workspace-navigation';
@@ -17,7 +20,6 @@ export function useWorkspacePageView({
     availableSection,
     showStaleNotice,
     pendingDispatchView,
-    setPendingDispatchView,
     visitSection,
 }: { props: WorkspacePageProps } & WorkspacePageLocalState &
     WorkspaceRefreshControls &
@@ -31,17 +33,17 @@ export function useWorkspacePageView({
         (props.notifications ?? []).filter(
             (n) => n.status !== 'read' && !n.read_at,
         ).length;
-    const pendingApprovalCount =
-        props.badges?.pending_approvals ??
-        (props.approvals ?? []).filter(
-            (approval) => approval.status.value === 'pending',
-        ).length;
+    // The sidebar's Dispatch number: jobs and requests waiting for this person.
+    const dispatchNeedsActionCount =
+        props.badges?.dispatch_needs_action?.total ?? 0;
     const pendingFuelCount =
         props.badges?.pending_fuel ??
         (props.fuelRequests ?? []).filter(
             (r) =>
                 r.status.value === 'forwarded' ||
-                r.status.value === 'submitted',
+                r.status.value === 'submitted' ||
+                (r.status.value === 'approved' &&
+                    props.capabilities.verify_fuel === true),
         ).length;
     const activeUrl =
         pendingVisit && pendingVisit.error === null
@@ -49,7 +51,6 @@ export function useWorkspacePageView({
             : page.url;
     const pageParams = new URLSearchParams(urlSearchOf(activeUrl));
     const sectionViewKey = availableSection ?? 'none';
-    const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
     const dispatchIncoming =
         pendingDispatchView === 'incoming' ||
         (pendingDispatchView === null &&
@@ -61,20 +62,42 @@ export function useWorkspacePageView({
         pageParams.get('dispatch_intake_mode') === 'manual';
     const requestDirectExit = () =>
         window.dispatchEvent(new CustomEvent('core2:direct-dispatch-exit'));
+    /** The booking form, straight from any screen. */
+    const openBookingForm = () => {
+        const event = new CustomEvent('core2:dispatch-create-direct', {
+            cancelable: true,
+        });
+
+        // An open desk switches to the form itself and keeps its state.
+        if (availableSection === 'dispatch' && !window.dispatchEvent(event)) {
+            return;
+        }
+
+        const url = new URL(window.location.href);
+        clearOtherSectionParams(props.navigation, 'dispatch', url);
+        url.searchParams.set('view', 'dispatch');
+        url.searchParams.set('dispatch_view', 'incoming');
+        url.searchParams.set('dispatch_intake', '1');
+        url.searchParams.set('dispatch_intake_mode', 'manual');
+        url.searchParams.delete('tab');
+        visitSection('dispatch', url);
+    };
     const sectionVisitInFlight =
         pendingVisit !== null && pendingVisit.error === null;
     const sectionVisitError = pendingVisit?.error ?? null;
+    // Today adds up the whole fleet; a list Fleet had filtered must not pass for it.
+    const hasForeignAssets =
+        availableSection === 'overview' &&
+        props.assets_pagination?.filtered === true;
     const sectionReady =
         availableSection !== null &&
+        !hasForeignAssets &&
         sectionVisitError === null &&
         (availableSection === 'sos' && props.activeSosIncidents.length > 0
             ? true
             : !sectionVisitInFlight &&
               hasSectionProps(props, availableSection));
     const fleetView = pageParams.get('asset_view');
-    const isFleetListView =
-        availableSection === 'assets' &&
-        (fleetView === null || fleetView === 'list');
     const isLiveTrackingView =
         availableSection === 'tracking' ||
         (availableSection === 'assets' && fleetView === 'map');
@@ -89,145 +112,80 @@ export function useWorkspacePageView({
                   label: 'New dispatch',
                   icon: Plus,
                   variant: 'secondary' as const,
-                  onClick: () => {
-                      const url = new URL(window.location.href);
-                      clearOtherSectionParams(
-                          props.navigation,
-                          'dispatch',
-                          url,
-                      );
-                      url.searchParams.set('view', 'dispatch');
-                      url.searchParams.set('dispatch_view', 'incoming');
-                      url.searchParams.delete('tab');
-                      visitSection('dispatch', url);
-                  },
+                  onClick: openBookingForm,
               }
             : dispatchDirect
               ? null
               : availableSection === 'dispatch' &&
                   sectionReady &&
-                  !dispatchClassic &&
                   props.capabilities.create_dispatch
                 ? {
-                      // v3 M03: on Incoming the header offers a direct
-                      // dispatch for work that did not come through Core 1.
                       id: 'new-dispatch-trigger',
-                      label: dispatchIncoming
-                          ? 'New direct dispatch'
-                          : 'New dispatch',
+                      label: 'New dispatch',
                       icon: Plus,
+                      // The order panel on Incoming owns the gold action.
                       variant: dispatchIncoming
                           ? ('secondary' as const)
                           : undefined,
-                      onClick: () => {
-                          if (dispatchIncoming) {
-                              window.dispatchEvent(
-                                  new CustomEvent(
-                                      'core2:dispatch-create-direct',
-                                  ),
-                              );
-
-                              return;
-                          }
-
-                          const event = new CustomEvent(
-                              'core2:toggle-dispatch-intake',
-                              { cancelable: true },
-                          );
-
-                          if (window.dispatchEvent(event)) {
-                              setPendingDispatchView(
-                                  dispatchIncoming ? 'schedule' : 'incoming',
-                              );
-                          }
-                      },
+                      onClick: openBookingForm,
                   }
-                : isFleetListView &&
+                : availableSection === 'assign' &&
                     sectionReady &&
-                    props.capabilities.inspect_asset
+                    props.projectPlanning?.can_edit
                   ? {
-                        id: 'fleet-record-inspection-trigger',
-                        label: 'Record inspection',
+                        id: 'assign-new-coverage-trigger',
+                        label: 'New coverage plan',
                         icon: Plus,
+                        variant: 'secondary' as const,
                         onClick: () => {
                             window.dispatchEvent(
-                                new CustomEvent(
-                                    'core2:fleet-record-inspection',
-                                ),
+                                new CustomEvent('core2:assign-new-coverage'),
                             );
                         },
                     }
-                  : availableSection === 'assign' &&
+                  : availableSection === 'fuel' &&
                       sectionReady &&
-                      props.projectPlanning?.can_edit
+                      props.capabilities.export_reports
                     ? {
-                          id: 'assign-new-coverage-trigger',
-                          label: 'New coverage plan',
-                          icon: Plus,
+                          id: 'fuel-export-trigger',
+                          label: 'Export fuel',
+                          readiness: fuelExportReadiness,
+                          icon: Download,
                           variant: 'secondary' as const,
                           onClick: () => {
                               window.dispatchEvent(
-                                  new CustomEvent('core2:assign-new-coverage'),
+                                  new CustomEvent('core2:fuel-export'),
                               );
                           },
                       }
-                    : availableSection === 'fuel' &&
+                    : availableSection === 'notifications' &&
                         sectionReady &&
-                        props.capabilities.export_reports
+                        unreadNotificationCount > 0
                       ? {
-                            id: 'fuel-export-trigger',
-                            label: 'Export fuel',
-                            icon: Download,
+                            id: 'notifications-mark-all-trigger',
+                            label: 'Mark all as read',
                             variant: 'secondary' as const,
                             onClick: () => {
-                                window.dispatchEvent(
-                                    new CustomEvent('core2:fuel-export'),
+                                const event = new CustomEvent(
+                                    'core2:notifications-mark-all',
+                                    { cancelable: true },
                                 );
+
+                                window.dispatchEvent(event);
+
+                                if (!event.defaultPrevented) {
+                                    router.post(
+                                        '/operations/notifications/read-all',
+                                        {},
+                                        {
+                                            preserveScroll: true,
+                                            preserveState: true,
+                                        },
+                                    );
+                                }
                             },
                         }
-                      : availableSection === 'notifications' &&
-                          sectionReady &&
-                          unreadNotificationCount > 0
-                        ? {
-                              id: 'notifications-mark-all-trigger',
-                              label: 'Mark all as read',
-                              variant: 'secondary' as const,
-                              onClick: () => {
-                                  const event = new CustomEvent(
-                                      'core2:notifications-mark-all',
-                                      { cancelable: true },
-                                  );
-
-                                  window.dispatchEvent(event);
-
-                                  if (!event.defaultPrevented) {
-                                      router.post(
-                                          '/operations/notifications/read-all',
-                                          {},
-                                          {
-                                              preserveScroll: true,
-                                              preserveState: true,
-                                          },
-                                      );
-                                  }
-                              },
-                          }
-                        : availableSection === 'reports' &&
-                            sectionReady &&
-                            pageParams.get('report') !== 'exports' &&
-                            props.capabilities.export_reports
-                          ? {
-                                id: 'reports-export-trigger',
-                                label: 'Export list',
-                                icon: Download,
-                                variant: 'secondary' as const,
-                                onClick: () => {
-                                    window.dispatchEvent(
-                                        new CustomEvent('core2:reports-export'),
-                                    );
-                                },
-                            }
-                          : null;
+                      : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const suppressStaleUnderTrackingStrip =
         isLiveTrackingView &&
@@ -246,7 +204,7 @@ export function useWorkspacePageView({
                     ? 'tracking service offline'
                     : 'tracking service online';
 
-            return `${totalUnits} units · ${trackingState}`;
+            return `${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'} · ${trackingState}`;
         }
 
         switch (availableSection) {
@@ -257,53 +215,38 @@ export function useWorkspacePageView({
                     day: 'numeric',
                     month: 'short',
                 }).format(nowDate);
-                const timePart = new Intl.DateTimeFormat('en-US', {
-                    hour: 'numeric',
+                const timePart = new Intl.DateTimeFormat('en-GB', {
+                    hour: '2-digit',
                     minute: '2-digit',
+                    hour12: false,
                 }).format(nowDate);
 
                 return todayNeedCount > 0
                     ? `${datePart} · ${timePart} · ${todayNeedCount} need you`
                     : `${datePart} · ${timePart}`;
             }
-            case 'dispatch': {
-                if (dispatchIncoming) {
-                    return 'Core 1 handoff queue';
-                }
-
-                // v3 M02: "{N} running · {M} need attention" from unpaginated server counts.
-                const jobs = props.jobs ?? [];
-                const running =
-                    props.dispatch_desk_counts?.in_progress ??
-                    jobs.filter((job) =>
-                        [
-                            'dispatched',
-                            'accepted',
-                            'en_route',
-                            'arrived',
-                            'working',
-                        ].includes(job.status.value),
-                    ).length;
-                const needAttention =
-                    props.dispatch_desk_counts?.needs_attention ??
-                    jobs.filter(
-                        (job) =>
-                            ['draft', 'scheduled', 'pending_approval'].includes(
-                                job.status.value,
-                            ) &&
-                            (job.personnel_assignments.length === 0 ||
-                                job.asset_assignments.length === 0),
-                    ).length;
-
-                return `${running} running · ${needAttention} need attention`;
-            }
+            case 'dispatch':
+                return dispatchSubtitle(
+                    props.badges?.dispatch_needs_action,
+                    props.dispatch_desk_counts?.needs_assignment,
+                );
             case 'assign':
                 return 'Operators & coverage plans';
             case 'assets': {
-                const total = props.assets_total ?? (props.assets ?? []).length;
-                const blocked = props.badges?.blocking_assets ?? 0;
+                const counts = props.assets_pagination?.counts;
+                const scope = pageParams.get('asset_scope');
+                const total =
+                    counts?.register_total ??
+                    props.assets_total ??
+                    (props.assets ?? []).length;
+                const blocked =
+                    counts?.register_needs_attention ??
+                    (scope === 'fleet' || scope === 'equipment'
+                        ? props.badges?.blocking_assets_by_scope?.[scope]
+                        : props.badges?.blocking_assets) ??
+                    0;
 
-                return `${total} assets · ${blocked} blocked · register from Core 3`;
+                return fleetSubtitle(total, blocked, scope);
             }
             case 'fuel':
                 return 'Requests, logs & variance review';
@@ -324,12 +267,11 @@ export function useWorkspacePageView({
 
     return {
         unreadNotificationCount,
-        pendingApprovalCount,
+        dispatchNeedsActionCount,
         pendingFuelCount,
         activeUrl,
         pageParams,
         sectionViewKey,
-        dispatchClassic,
         dispatchIncoming,
         dispatchDirect,
         requestDirectExit,
@@ -337,7 +279,6 @@ export function useWorkspacePageView({
         sectionVisitError,
         sectionReady,
         fleetView,
-        isFleetListView,
         isLiveTrackingView,
         liveTrackingTitle,
         primaryAction,

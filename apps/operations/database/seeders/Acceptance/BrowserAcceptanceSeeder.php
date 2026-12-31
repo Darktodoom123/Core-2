@@ -506,7 +506,7 @@ final class BrowserAcceptanceSeeder extends Seeder
         ]);
 
         File::ensureDirectoryExists(storage_path('framework/testing'));
-        File::put(storage_path('framework/testing/browser-fixtures.json'), json_encode([
+        File::put($this->fixturesPath(), json_encode([
             'users' => [
                 'admin' => $admin->username,
                 'manager' => $manager->username,
@@ -636,5 +636,14 @@ final class BrowserAcceptanceSeeder extends Seeder
         $attributes['recommendation']['job_version'] ??= $job->fresh()?->version;
 
         return GptRecommendation::query()->create($attributes);
+    }
+
+    /** One file per browser database, so two browser runs can work side by side. */
+    private function fixturesPath(): string
+    {
+        $database = (string) config('database.connections.sqlite.database');
+        $name = str_ends_with($database, '.sqlite') ? basename($database, '.sqlite') : 'browser';
+
+        return storage_path("framework/testing/{$name}-fixtures.json");
     }
 }

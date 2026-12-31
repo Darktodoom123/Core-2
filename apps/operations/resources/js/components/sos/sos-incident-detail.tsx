@@ -11,27 +11,44 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, InlineNotice, StatusBadge } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
+import type { SosEscalationContactSummary } from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
 import {
     formatSosReference,
     formatSosTimestamp,
     humanizeSosValue,
     SOS_ESCALATED_COPY,
+    describeUnit,
 } from './sos-helpers';
 import {
     AcknowledgementCountdown,
     DetailPair,
     HeaderPlace,
     LiveAge,
+    PressedAgain,
+    SosPresses,
     firstName,
 } from './sos-incident-detail.parts';
 import type { SosIncidentDetailProps } from './sos-incident-detail.parts';
 import { SosLocationSummary } from './sos-location-summary';
 import { SosFalseAlarmDialog, SosResolveModal } from './sos-resolution-form';
 
+/** `undefined` means the contacts are still loading: never call that "none". */
+function noAnswerStep(
+    contacts: SosEscalationContactSummary[] | undefined,
+): string {
+    if (contacts === undefined) {
+        return 'No answer? Send someone on site. The company emergency contacts are still loading.';
+    }
+
+    return contacts[0]
+        ? `No answer? Call company escalation contact #1 (${contacts[0].name}) from your company directory.`
+        : 'No answer? Send someone on site. No company emergency contact is set up; a System Administrator can add one.';
+}
+
 export function SosIncidentDetail({
     incident,
-    escalationContacts = [],
+    escalationContacts,
     hideLocationMap = false,
 }: SosIncidentDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
@@ -186,9 +203,19 @@ export function SosIncidentDetail({
                                     </>
                                 )}
                             </p>
+                            <PressedAgain
+                                incident={incident}
+                                className={cn(
+                                    'mt-1 text-sm font-semibold',
+                                    isClosed ? 'text-ink' : 'text-white',
+                                )}
+                            />
                         </div>
                         {!isClosed && (
-                            <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
+                            <div
+                                data-sos-actions
+                                className="flex w-full flex-wrap items-start gap-2 sm:w-auto"
+                            >
                                 {incident.worker.phone ? (
                                     <a
                                         href={`tel:${incident.worker.phone}`}
@@ -382,14 +409,7 @@ export function SosIncidentDetail({
                                 <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
                                     3
                                 </span>
-                                <span>
-                                    No answer? Call company escalation contact
-                                    #1
-                                    {escalationContacts[0]
-                                        ? ` (${escalationContacts[0].name})`
-                                        : ''}{' '}
-                                    from your company directory.
-                                </span>
+                                <span>{noAnswerStep(escalationContacts)}</span>
                             </li>
                             <li className="flex items-start gap-2">
                                 <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
@@ -410,7 +430,12 @@ export function SosIncidentDetail({
                     </section>
                 )}
 
-                {incident.note && (
+                {incident.presses && incident.presses.length > 0 ? (
+                    <SosPresses
+                        presses={incident.presses}
+                        repeatCount={incident.repeat_count ?? 0}
+                    />
+                ) : incident.note ? (
                     <div className="border-b border-line px-4 py-3 md:px-5">
                         <p className="text-xs font-semibold text-ink-soft">
                             Worker note
@@ -419,7 +444,7 @@ export function SosIncidentDetail({
                             {incident.note}
                         </p>
                     </div>
-                )}
+                ) : null}
 
                 <div className="p-4 md:p-5">
                     <SosLocationSummary
@@ -531,14 +556,7 @@ export function SosIncidentDetail({
                                 : 'No active dispatch attached'
                         }
                     />
-                    <DetailPair
-                        label="Asset context"
-                        value={
-                            incident.asset
-                                ? `${incident.asset.code} · ${incident.asset.name}`
-                                : 'No asset attached'
-                        }
-                    />
+                    <DetailPair label="Unit" value={describeUnit(incident)} />
                     <DetailPair
                         icon={Clock3}
                         label="Acknowledgement deadline"
@@ -618,7 +636,11 @@ export function SosIncidentDetail({
                             </p>
                         </div>
                     </div>
-                    {escalationContacts.length > 0 ? (
+                    {escalationContacts === undefined ? (
+                        <p className="mt-3 text-sm text-ink-soft" role="status">
+                            Loading contacts…
+                        </p>
+                    ) : escalationContacts.length > 0 ? (
                         <ol className="mt-3 divide-y divide-line rounded-lg border border-line">
                             {escalationContacts.map((contact) => (
                                 <li

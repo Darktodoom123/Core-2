@@ -3,6 +3,7 @@
 namespace App\Modules\Dispatch\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Dispatch\Actions\ActivateDispatchJob;
 use App\Modules\Dispatch\Actions\ArchiveDispatchJob;
 use App\Modules\Dispatch\Actions\CancelDispatchJob;
@@ -39,17 +40,20 @@ final class DispatchWorkflowController extends Controller
         ActivateDispatchJob $action,
         DispatchV2Commands $commands,
         RecordAuditEvent $audit,
+        CraneTypeConfirmations $craneTypes,
     ): RedirectResponse {
         $expectedVersion = (int) $request->validated('version');
+        $craneTypeConfirmations = $request->validated('crane_type_confirmations', []);
         $attempt = $this->resolveV2Attempt($dispatchJob);
 
         if (config('dispatch.v2_commands_enabled') && $attempt !== null && $attempt->planVersions()->whereIn('status', ['approved', 'submitted'])->exists()) {
             try {
-                $this->underAttemptAndJobVersion($dispatchJob, $attempt, $expectedVersion, function (DispatchJob $locked, DispatchExecutionAttempt $lockedAttempt) use ($commands, $request, $audit): void {
+                $this->underAttemptAndJobVersion($dispatchJob, $attempt, $expectedVersion, function (DispatchJob $locked, DispatchExecutionAttempt $lockedAttempt) use ($commands, $request, $audit, $craneTypes, $craneTypeConfirmations): void {
                     $commands->dispatch($request->user(), $lockedAttempt, DispatchV2Mutation::forVersion(
                         expectedVersion: $lockedAttempt->version,
                         reason: 'Activated via web workflow',
                     ));
+                    $confirmed = $craneTypes->assertActivation($locked, $craneTypes->current($locked, $lockedAttempt), $craneTypeConfirmations);
 
                     $before = $locked->only(['status', 'version']);
                     $locked->transitionTo(DispatchStatus::Dispatched, [
@@ -64,12 +68,13 @@ final class DispatchWorkflowController extends Controller
                         $before,
                         $locked->only(['status', 'version']),
                     );
+                    $craneTypes->recordConfirmed($request->user(), $locked, $confirmed, 'activate');
                 });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $dispatchJob, $attempt);
             }
         } else {
-            $action->handle($request->user(), $dispatchJob, $expectedVersion, $attempt);
+            $action->handle($request->user(), $dispatchJob, $expectedVersion, $attempt, $craneTypeConfirmations);
         }
 
         return to_route('dispatch-jobs.show', $dispatchJob)->with('flash', [

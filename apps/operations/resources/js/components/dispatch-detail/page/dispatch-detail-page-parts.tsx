@@ -1,13 +1,19 @@
-import { MoreHorizontal } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+    describeNeeds,
+    joinWords,
+} from '@/components/dispatch-detail/next-action';
+import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
 import { Button } from '@/components/ui';
-import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     DispatchDetailPageProps,
     DispatchTimelineEntry,
 } from '@/types/workspace';
-import { timelineDotTone, timelineWhen } from './dispatch-detail-page-helpers';
+import {
+    timelineDotTone,
+    timelineSpan,
+    timelineWhen,
+} from './dispatch-detail-page-helpers';
 
 /** v3 M14 "Timeline & audit": what happened to this job, oldest first. */
 export function DispatchTimelineCard({
@@ -15,6 +21,10 @@ export function DispatchTimelineCard({
 }: {
     events: DispatchTimelineEntry[];
 }) {
+    if (events.length === 0) {
+        return null;
+    }
+
     return (
         <section
             aria-labelledby="dispatch-timeline-heading"
@@ -26,84 +36,88 @@ export function DispatchTimelineCard({
             >
                 Timeline &amp; audit
             </h2>
-            {events.length === 0 ? (
-                <p className="mt-4 text-[13px] text-ink-soft">
-                    Nothing recorded yet.
-                </p>
-            ) : (
-                <ol className="relative mt-5 space-y-3">
-                    {events.map((event, index) => (
-                        <li key={event.id} className="relative flex gap-3">
+            <ol className="relative mt-5 space-y-3">
+                {events.map((event, index) => (
+                    <li key={event.id} className="relative flex gap-3">
+                        <span
+                            aria-hidden="true"
+                            className="relative mt-[5px] flex w-2.5 shrink-0 justify-center"
+                        >
                             <span
-                                aria-hidden="true"
-                                className="relative mt-[5px] flex w-2.5 shrink-0 justify-center"
-                            >
-                                <span
-                                    className={cn(
-                                        'h-2.5 w-2.5 rounded-full',
-                                        timelineDotTone(event.label),
-                                    )}
-                                />
-                                {index < events.length - 1 && (
-                                    <span className="absolute top-[13px] h-[30px] w-0.5 bg-divider" />
+                                className={cn(
+                                    'h-2.5 w-2.5 rounded-full',
+                                    timelineDotTone(event.label),
                                 )}
+                            />
+                            {index < events.length - 1 && (
+                                <span className="absolute top-[13px] -bottom-[17px] w-0.5 bg-divider" />
+                            )}
+                        </span>
+                        <span className="min-w-0">
+                            <span className="block text-[13px] leading-4 font-semibold text-ink">
+                                {event.label}
                             </span>
-                            <span className="min-w-0">
-                                <span className="block text-[13px] leading-4 font-semibold text-ink">
-                                    {event.label}
-                                </span>
-                                <span className="mt-0.5 block text-xs text-muted">
-                                    {timelineWhen(event.occurred_at)} ·{' '}
-                                    {event.actor}
-                                </span>
+                            <span className="mt-0.5 block text-xs text-muted">
+                                {timelineWhen(event.occurred_at)} ·{' '}
+                                {event.actor}
                             </span>
-                        </li>
-                    ))}
-                </ol>
-            )}
+                            {event.moved && (
+                                <span className="mt-0.5 block text-xs text-ink-soft">
+                                    {timelineSpan(
+                                        event.moved.from,
+                                        event.moved.from_end,
+                                    )}{' '}
+                                    →{' '}
+                                    {timelineSpan(
+                                        event.moved.to,
+                                        event.moved.to_end,
+                                    )}
+                                </span>
+                            )}
+                            {event.reason && (
+                                <span className="mt-0.5 block text-xs wrap-break-word text-ink-soft">
+                                    {event.reason}
+                                </span>
+                            )}
+                        </span>
+                    </li>
+                ))}
+            </ol>
         </section>
     );
 }
 
-/** v3 M14 "Requirements · From Core 1" facts under the readiness box. */
+/**
+ * Where the job comes from and its written requirements. The crew and equipment
+ * it needs are listed under Readiness and the window is in the header; only a
+ * page without a readiness list (`withPlan`) repeats the planned resources here.
+ */
 export function RequirementFacts({
     job,
+    withPlan = false,
 }: {
     job: DispatchDetailPageProps['job'];
+    withPlan?: boolean;
 }) {
-    const personnel = job.resource_requirements?.personnel ?? {};
-    const crewCount = (personnel.crane_operator ?? 0) + (personnel.driver ?? 0);
-    const start = job.scheduled_start ? new Date(job.scheduled_start) : null;
-    const end = job.scheduled_end ? new Date(job.scheduled_end) : null;
-    const hours =
-        start && end
-            ? Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 10) /
-              10
-            : null;
     const rows: Array<[string, string]> = [
-        [
-            'Source',
-            job.source?.reference
-                ? `${job.source.reference} · ${job.client}`
-                : job.client,
-        ],
+        ...(job.source?.reference
+            ? [['Source', job.source.reference] as [string, string]]
+            : []),
         ...job.requirements.map((requirement, index): [string, string] => [
             index === 0 ? 'Needs' : '',
             requirement,
         ]),
-        ...(crewCount > 0
-            ? [
-                  [
-                      'Crew',
-                      `${crewCount} ${crewCount === 1 ? 'Operator' : 'Operators'}`,
-                  ] as [string, string],
-              ]
+        ...(withPlan && job.resource_requirements
+            ? ([
+                  ['Crew', describeNeeds(job, 'personnel')],
+                  ['Equipment', describeNeeds(job, 'assets')],
+              ] as Array<[string, string]>)
             : []),
-        [
-            'Window',
-            `${formatWorkWindow(job.scheduled_start, job.scheduled_end)}${hours ? ` (${hours} h)` : ''}`,
-        ],
     ];
+
+    if (rows.length === 0) {
+        return null;
+    }
 
     const sourceHeading =
         job.source?.type === 'service_request'
@@ -124,7 +138,7 @@ export function RequirementFacts({
                 {rows.map(([label, value], index) => (
                     <div
                         key={`${label}-${index}`}
-                        className="grid grid-cols-[140px_minmax(0,1fr)] text-[13px] leading-4"
+                        className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 text-[13px] leading-5"
                     >
                         <dt className="text-muted">{label}</dt>
                         <dd className="font-medium text-ink">{value}</dd>
@@ -135,86 +149,53 @@ export function RequirementFacts({
     );
 }
 
-/** The More ⋯ menu on the M14 action bar. */
-export function MoreMenu({
-    items,
+/**
+ * Everyone and everything saved on the job. A check that is done already names
+ * its own side, so this lists only the sides whose check shows a problem.
+ */
+export function SavedResources({
+    job,
+    checks,
 }: {
-    items: Array<{ label: string; onSelect: () => void; danger?: boolean }>;
+    job: DispatchDetailPageProps['job'];
+    /** The checks on screen; empty when a refusal is shown in their place. */
+    checks: ReadinessCheck[];
 }) {
-    const [open, setOpen] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const triggerRef = useRef<HTMLButtonElement>(null);
+    const named = (id: ReadinessCheck['id']) =>
+        checks.some((check) => check.id === id && check.state === 'done');
+    const rows = [
+        {
+            label: 'Saved crew',
+            names: named('crew')
+                ? []
+                : job.personnel_assignments.map(({ name }) => name),
+        },
+        {
+            label: 'Saved equipment',
+            names: named('equipment')
+                ? []
+                : job.asset_assignments.map(({ code }) => code),
+        },
+    ].filter(({ names }) => names.length > 0);
 
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const handlePointerDown = (event: PointerEvent) => {
-            if (
-                containerRef.current &&
-                !containerRef.current.contains(event.target as Node)
-            ) {
-                setOpen(false);
-            }
-        };
-
-        document.addEventListener('pointerdown', handlePointerDown);
-
-        return () =>
-            document.removeEventListener('pointerdown', handlePointerDown);
-    }, [open]);
-
-    if (items.length === 0) {
+    if (rows.length === 0) {
         return null;
     }
 
     return (
-        <div ref={containerRef} className="relative ml-auto">
-            <Button
-                ref={triggerRef}
-                variant="secondary"
-                size="icon"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                aria-label="More dispatch actions"
-                onClick={() => setOpen((value) => !value)}
-            >
-                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-            </Button>
-            {open && (
+        <dl className="mt-3 space-y-1.5">
+            {rows.map(({ label, names }) => (
                 <div
-                    role="menu"
-                    aria-label="More dispatch actions"
-                    className="absolute right-0 z-30 mt-1.5 min-w-56 rounded-lg border border-line bg-surface py-1 shadow-(--shadow-hero)"
-                    onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                            event.preventDefault();
-                            setOpen(false);
-                            triggerRef.current?.focus();
-                        }
-                    }}
+                    key={label}
+                    className="flex flex-wrap gap-x-3 text-[13px] leading-5"
                 >
-                    {items.map((item) => (
-                        <button
-                            key={item.label}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                                setOpen(false);
-                                item.onSelect();
-                            }}
-                            className={cn(
-                                'flex w-full px-3 py-2 text-left text-sm hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none',
-                                item.danger ? 'text-danger' : 'text-ink',
-                            )}
-                        >
-                            {item.label}
-                        </button>
-                    ))}
+                    <dt className="text-muted">{label}</dt>
+                    <dd className="min-w-0 font-medium break-words text-ink">
+                        {joinWords(names)}
+                    </dd>
                 </div>
-            )}
-        </div>
+            ))}
+        </dl>
     );
 }
 

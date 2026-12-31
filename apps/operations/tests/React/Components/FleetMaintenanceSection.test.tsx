@@ -256,7 +256,7 @@ describe('FleetMaintenanceSection UI', () => {
             screen.queryByRole('button', { name: /record repair completion/i }),
         ).not.toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: /release work order/i }),
+            screen.queryByRole('button', { name: /release to service…/i }),
         ).not.toBeInTheDocument();
     });
 
@@ -340,7 +340,7 @@ describe('FleetMaintenanceSection UI', () => {
         );
     });
 
-    it('displays "Repair Completed" badge and enables "Release work order" action when repair is already completed', () => {
+    it('displays "Repair Completed" badge and enables "Release to service" action when repair is already completed', () => {
         const asset = createMockAsset({
             maintenance_work_orders: [
                 {
@@ -363,7 +363,7 @@ describe('FleetMaintenanceSection UI', () => {
 
         expect(screen.getByText(/repair completed/i)).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: /release work order/i }),
+            screen.getByRole('button', { name: /release to service…/i }),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /record repair completion/i }),
@@ -438,7 +438,7 @@ describe('FleetMaintenanceSection UI', () => {
 
         // F38 · Release to service opens as a modal overlay with the BEFORE RELEASE checklist
         fireEvent.click(
-            screen.getByRole('button', { name: /release work order/i }),
+            screen.getByRole('button', { name: /release to service…/i }),
         );
         const releaseDialog = screen.getByRole('dialog', {
             name: /Release CRN-001 to service/i,
@@ -447,12 +447,42 @@ describe('FleetMaintenanceSection UI', () => {
         expect(releaseDialog).toHaveTextContent(
             /Passing post-repair verification inspection recorded/i,
         );
+        const work = screen.getByLabelText(/work performed \*/i);
+        expect(work).toHaveValue('Replaced master cylinder');
+        expect(releaseDialog).not.toHaveTextContent(/managerial override/i);
+        fireEvent.change(work, { target: { value: 'Pressure tested' } });
         fireEvent.click(
-            screen.getByRole('button', { name: /confirm release/i }),
+            screen.getByRole('button', { name: 'Release to service' }),
         );
         expect(mockPost).toHaveBeenCalledWith(
             '/operations/maintenance/102/release',
             expect.any(Object),
         );
+    });
+
+    it('never says a released work order is still awaiting verification', () => {
+        const asset = createMockAsset({
+            maintenance_work_orders: [
+                {
+                    id: 103,
+                    defect: 'Brake cylinder failure',
+                    status: 'ready_for_service',
+                    dispatch_blocking: true,
+                    scheduled_at: null,
+                    next_due_at: null,
+                    completed_at: '2026-09-17T10:30:00.000Z',
+                    work_performed: ['Replaced master cylinder'],
+                    parts: [],
+                    released_at: '2026-09-18T10:30:00.000Z',
+                    remarks: null,
+                },
+            ],
+            inspections: [],
+        });
+
+        render(<FleetMaintenanceSection asset={asset} canMaintain={true} />);
+
+        expect(screen.getByText('All released')).toBeInTheDocument();
+        expect(screen.queryByText(/awaiting/i)).not.toBeInTheDocument();
     });
 });

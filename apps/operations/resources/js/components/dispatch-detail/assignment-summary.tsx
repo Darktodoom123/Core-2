@@ -1,31 +1,40 @@
-import { Link } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, RefreshCw, X } from 'lucide-react';
-import { useState } from 'react';
+import { RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { CraneTypeNotStated } from '@/components/personnel/crane-type-confirmation';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import {
     Button,
-    Modal,
     SectionCard,
     SectionCardBody,
     SectionCardHeader,
 } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
+    DispatchCrewCaution,
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import type { CredentialLineViewModel } from '@/types/workspace-credential-line';
+import { ActivateConfirmDialog } from './activation-dialogs';
 import { CurrentAssignments } from './current-assignments';
-import { describeNeeds } from './next-action';
-import type { NextAction } from './next-action';
+import { toCredentialLine } from './dispatch-detail-helpers';
+import { focusCardHeading } from './focus-targets';
+import { firstOpenCheck } from './next-action';
+import type { NextAction, ReadinessCheck } from './next-action';
+import { ReadinessChecks } from './readiness-checks';
+import { AlreadySavedNotice, StaleSaveAlert } from './stale-save-alert';
 import type { useActivation } from './use-activation';
 
 type Activation = Omit<
     ReturnType<typeof useActivation>,
-    'dismiss' | 'blockers'
+    'dismiss' | 'blockers' | 'craneRefusal'
 > & {
     dismiss?: () => void;
     blockers?: string[];
+    craneRefusal?: ReturnType<typeof useActivation>['craneRefusal'];
 };
 
 /** The page's one primary action, shared by the summary card and the phone bar. */
@@ -33,15 +42,21 @@ export function PrimaryAction({
     action,
     formId,
     saving,
+    stale = false,
     activation,
     onActivateRequest,
+    describedBy,
     className,
 }: {
     action: NextAction;
     formId: string;
     saving: boolean;
+    /** The last save was refused: Refresh comes first. */
+    stale?: boolean;
     activation: Activation;
     onActivateRequest?: () => void;
+    /** The visible lines that say why the button is not available, or what to read first. */
+    describedBy?: string;
     className?: string;
 }) {
     if (action.kind === 'none' || action.label === null) {
@@ -53,9 +68,11 @@ export function PrimaryAction({
             <Button
                 type="submit"
                 form={formId}
+                data-primary-action={action.kind}
                 variant="primary"
                 className={className}
-                disabled={saving}
+                disabled={saving || stale}
+                aria-describedby={describedBy}
                 aria-busy={saving}
             >
                 {saving ? 'Saving assignment…' : action.label}
@@ -69,7 +86,10 @@ export function PrimaryAction({
                 type="button"
                 variant="primary"
                 className={className}
-                disabled={!action.enabled || activation.processing}
+                data-primary-action={action.kind}
+                locked={!action.enabled}
+                disabled={activation.processing}
+                aria-describedby={describedBy}
                 aria-busy={activation.processing}
                 onClick={() => {
                     if (onActivateRequest) {
@@ -85,45 +105,50 @@ export function PrimaryAction({
     }
 
     return (
-        <Button type="button" variant="primary" className={className} disabled>
+        <Button
+            type="button"
+            variant="primary"
+            className={className}
+            data-primary-action={action.kind}
+            locked
+            aria-describedby={describedBy}
+        >
             {action.label}
         </Button>
     );
 }
 
+/** Hidden while empty; the count beside People and Equipment already says so. */
 function Group({
     title,
-    needs,
     children,
     empty,
 }: {
     title: string;
-    needs: string;
     children: ReactNode;
     empty: boolean;
 }) {
     return (
-        <div className="px-4 py-3">
-            <p className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-ink">{title}</span>
-                <span className="text-xs text-ink-soft">needs {needs}</span>
-            </p>
-            {empty ? (
-                <p className="mt-1 text-[0.8125rem] text-ink-soft">
-                    Nothing selected
-                </p>
-            ) : (
-                <div className="mt-1">{children}</div>
-            )}
+        <div className={empty ? 'hidden' : 'px-4 py-3'}>
+            <p className="text-sm font-semibold text-ink">{title}</p>
+            <div className="mt-1">{children}</div>
         </div>
     );
 }
+
+const NOT_CHECKED = ' · Not checked again yet';
 
 function SelectedRows({
     items,
     onRemove,
 }: {
-    items: Array<{ id: number; title: string; meta: string }>;
+    items: Array<{
+        id: number;
+        title: string;
+        meta: string;
+        credential?: CredentialLineViewModel;
+        craneCertificate?: { status: string } | null;
+    }>;
     onRemove: (id: number) => void;
 }) {
     if (items.length === 0) {
@@ -139,12 +164,18 @@ function SelectedRows({
                     className="flex min-h-row items-center gap-2 py-1.5"
                 >
                     <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-ink">
+                        <span className="block text-sm font-medium break-words text-ink">
                             {item.title}
                         </span>
-                        <span className="block truncate text-xs text-ink-soft">
+                        <span className="block text-xs break-words text-ink-soft">
                             {item.meta}
                         </span>
+                        {item.credential && (
+                            <CredentialLine credential={item.credential} />
+                        )}
+                        <CraneTypeNotStated
+                            certificate={item.craneCertificate}
+                        />
                     </span>
                     <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold text-warning-strong">
                         Selected
@@ -154,7 +185,11 @@ function SelectedRows({
                         size="iconSm"
                         variant="quiet"
                         aria-label={`Remove ${item.title} from the selection`}
-                        onClick={() => onRemove(item.id)}
+                        onClick={() => {
+                            onRemove(item.id);
+                            // The row is about to go; carry on from the card.
+                            focusCardHeading('assignment-summary');
+                        }}
                     >
                         <X className="size-4" aria-hidden="true" />
                     </Button>
@@ -164,14 +199,34 @@ function SelectedRows({
     );
 }
 
+/** The written requirements, kept in sight while crew and equipment are chosen. */
+export function AskedFor({
+    requirements,
+    className,
+}: {
+    requirements: string[];
+    className?: string;
+}) {
+    if (requirements.length === 0) {
+        return null;
+    }
+
+    return (
+        <p className={cn('text-sm break-words text-ink', className)}>
+            <span className="font-semibold">Job asks for: </span>
+            {requirements.join('; ')}
+        </p>
+    );
+}
+
 /**
- * Selected and saved crew and equipment, the remaining checks, and the page's
- * single primary action with the reason for its state.
+ * What the job still needs, the page's single primary action beside it, and the
+ * selected and saved crew and equipment.
  */
 export function AssignmentSummary({
     job,
     capabilities,
-    blockers,
+    checks,
     action,
     activation,
     formId,
@@ -185,10 +240,17 @@ export function AssignmentSummary({
     personnelPage,
     assetPage,
     advicePrefill,
+    cautions,
+    unchecked,
+    staleSave,
+    alreadySaved = [],
+    onAddPlan,
+    craneChecks,
 }: {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
-    blockers: string[];
+    /** Crew, equipment and the checks before activation, in that order. */
+    checks: ReadinessCheck[];
     action: NextAction;
     activation: Activation;
     formId: string;
@@ -202,11 +264,32 @@ export function AssignmentSummary({
     personnelPage?: CandidatePageViewModel<PersonnelCandidateViewModel>;
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
+    cautions?: DispatchCrewCaution[];
+    /** Restored choices that no fresh list has shown again yet. */
+    unchecked?: { personnel: number[]; assets: number[] };
+    /** Set while the last save was refused; reloads the dispatch. */
+    staleSave?: () => void;
+    /** Names and codes saved on the dispatch, after a refused save was refreshed. */
+    alreadySaved?: string[];
+    /** Set while activation waits for the resource plan; opens its editor. */
+    onAddPlan?: () => void;
+    /** Ticks the save needs, read just above its button (BR-ASG-009). */
+    craneChecks?: ReactNode;
 }) {
     const [activateModalOpen, setActivateModalOpen] = useState(false);
-    const [blockersModalOpen, setBlockersModalOpen] = useState(false);
-    const savedCount =
-        job.personnel_assignments.length + job.asset_assignments.length;
+    const checkIdPrefix = useId();
+    const reasonId = useId();
+    const openCheck = firstOpenCheck(checks);
+    // A disabled button's reason is the first open check, printed just above it.
+    const reasonInChecklist = !action.enabled && openCheck !== undefined;
+    const actionDescription = reasonInChecklist
+        ? `${checkIdPrefix}-${openCheck.id}`
+        : [
+              ...checks
+                  .filter(({ notes, danger }) => notes || danger?.length)
+                  .map(({ id }) => `${checkIdPrefix}-${id}`),
+              reasonId,
+          ].join(' ');
     const shared = {
         job,
         capabilities,
@@ -217,74 +300,24 @@ export function AssignmentSummary({
         advicePrefill,
     };
 
+    const nothingToShowOnPhone =
+        !activation.error &&
+        !staleSave &&
+        reasonInChecklist &&
+        [
+            selectedPersonnel,
+            selectedAssets,
+            job.personnel_assignments,
+            job.asset_assignments,
+        ].every((list) => list.length === 0);
+
     return (
-        <SectionCard id="assignment-summary">
+        <SectionCard
+            id="assignment-summary"
+            className={nothingToShowOnPhone ? 'max-lg:hidden' : undefined}
+        >
             <SectionCardHeader title="Assignment summary" />
             <SectionCardBody flush>
-                <Group
-                    title="Crew"
-                    needs={describeNeeds(job, 'personnel')}
-                    empty={
-                        selectedPersonnel.length === 0 &&
-                        job.personnel_assignments.length === 0
-                    }
-                >
-                    <SelectedRows
-                        items={selectedPersonnel.map((candidate) => ({
-                            id: candidate.id,
-                            title: candidate.name,
-                            meta: candidate.assignment_label,
-                        }))}
-                        onRemove={(id) => {
-                            const candidate = selectedPersonnel.find(
-                                (item) => item.id === id,
-                            );
-
-                            if (candidate) {
-                                onRemovePersonnel(candidate);
-                            }
-                        }}
-                    />
-                    <CurrentAssignments {...shared} embedded="personnel" />
-                </Group>
-                <Group
-                    title="Equipment"
-                    needs={describeNeeds(job, 'assets')}
-                    empty={
-                        selectedAssets.length === 0 &&
-                        job.asset_assignments.length === 0
-                    }
-                >
-                    <SelectedRows
-                        items={selectedAssets.map((candidate) => ({
-                            id: candidate.id,
-                            title: candidate.code,
-                            meta: candidate.name,
-                        }))}
-                        onRemove={(id) => {
-                            const candidate = selectedAssets.find(
-                                (item) => item.id === id,
-                            );
-
-                            if (candidate) {
-                                onRemoveAsset(candidate);
-                            }
-                        }}
-                    />
-                    <CurrentAssignments {...shared} embedded="asset" />
-                </Group>
-                {savedCount > 0 && blockers.length > 1 && (
-                    <details className="group px-4 py-3">
-                        <summary className="cursor-pointer text-[0.8125rem] font-semibold text-ink">
-                            {blockers.length} checks before activation
-                        </summary>
-                        <ul className="mt-2 space-y-1 text-[0.8125rem] text-warning-strong">
-                            {blockers.map((blocker) => (
-                                <li key={blocker}>{blocker}</li>
-                            ))}
-                        </ul>
-                    </details>
-                )}
                 <div className="space-y-2 px-4 py-3">
                     {activation.error && (
                         <div
@@ -315,164 +348,141 @@ export function AssignmentSummary({
                         </div>
                     )}
                     <div className="hidden lg:block">
+                        <AskedFor
+                            requirements={job.requirements}
+                            className="mb-3"
+                        />
+                        <ReadinessChecks
+                            checks={checks}
+                            stacked
+                            idPrefix={checkIdPrefix}
+                        />
+                        {onAddPlan && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                className="mt-3 w-full"
+                                onClick={onAddPlan}
+                            >
+                                Add the resource plan
+                            </Button>
+                        )}
+                        {staleSave && (
+                            <StaleSaveAlert
+                                onRefresh={staleSave}
+                                className="mt-3"
+                            />
+                        )}
+                        {!staleSave && alreadySaved.length > 0 && (
+                            <AlreadySavedNotice
+                                names={alreadySaved}
+                                className="mt-3"
+                            />
+                        )}
+                        {craneChecks && (
+                            <div className="mt-3">{craneChecks}</div>
+                        )}
                         <PrimaryAction
                             action={action}
                             formId={formId}
                             saving={saving}
+                            stale={staleSave !== undefined}
                             activation={activation}
                             onActivateRequest={() => setActivateModalOpen(true)}
-                            className="w-full"
+                            describedBy={actionDescription}
+                            className="mt-3 w-full"
                         />
                     </div>
-                    <p
-                        className="text-[0.8125rem] leading-5 text-ink-soft"
-                        data-next-action-reason
-                    >
-                        {action.reason}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3">
-                        {action.fix && (
-                            <Link
-                                href={action.fix.href}
-                                className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
-                            >
-                                {action.fix.label}
-                            </Link>
-                        )}
-                        {blockers.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setBlockersModalOpen(true)}
-                                className="inline-flex text-xs font-semibold text-warning-strong underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            >
-                                {`View blockers (${blockers.length})`}
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </SectionCardBody>
-
-            {/* F34 · Activate dispatch confirmation modal (520px) */}
-            <Modal
-                open={activateModalOpen}
-                onClose={() => setActivateModalOpen(false)}
-                title={`Activate ${job.reference}?`}
-                description={`${job.title} · ${job.status.label}`}
-                size="sm"
-                footer={
-                    <div className="flex w-full justify-end gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            data-autofocus
-                            onClick={() => setActivateModalOpen(false)}
+                    {!reasonInChecklist && (
+                        <p
+                            id={reasonId}
+                            className={cn(
+                                'text-[0.8125rem] leading-5',
+                                // The phone bar shows the danger beside its button.
+                                action.danger
+                                    ? 'flex items-start gap-1.5 font-semibold text-danger-strong max-lg:hidden'
+                                    : 'text-ink-soft',
+                            )}
+                            data-next-action-reason
                         >
-                            Not now
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="primary"
-                            disabled={activation.processing}
-                            onClick={() => {
-                                setActivateModalOpen(false);
-                                activation.activate();
-                            }}
-                        >
-                            {activation.processing ? 'Activating…' : 'Activate'}
-                        </Button>
-                    </div>
-                }
-            >
-                <div className="rounded-lg border border-line bg-surface-subtle p-4">
-                    <p className="text-[11px] font-bold tracking-[0.06em] text-ink-soft uppercase">
-                        When you activate
-                    </p>
-                    <ul className="mt-2.5 space-y-2 text-sm text-ink">
-                        <li className="flex items-start gap-2">
-                            <CheckCircle2
-                                className="mt-0.5 size-4 shrink-0 text-success"
-                                aria-hidden="true"
-                            />
-                            <span>
-                                Rechecks assigned crew eligibility, required
-                                inspections, permits, and blocking maintenance
-                                orders.
-                            </span>
-                        </li>
-                        <li className="flex items-start gap-2">
-                            <CheckCircle2
-                                className="mt-0.5 size-4 shrink-0 text-success"
-                                aria-hidden="true"
-                            />
-                            <span>
-                                Sets dispatch status to Dispatched and releases
-                                the assignment to assigned field operators.
-                            </span>
-                        </li>
-                        <li className="flex items-start gap-2">
-                            <CheckCircle2
-                                className="mt-0.5 size-4 shrink-0 text-success"
-                                aria-hidden="true"
-                            />
-                            <span>
-                                Records the activation decision in the dispatch
-                                audit trail.
-                            </span>
-                        </li>
-                    </ul>
-                </div>
-            </Modal>
-
-            {/* F34b · Can't activate yet blockers modal (520px) */}
-            <Modal
-                open={blockersModalOpen}
-                onClose={() => setBlockersModalOpen(false)}
-                title={`Can't activate ${job.reference} yet`}
-                description={`${job.title} · resolve the blockers below before dispatch`}
-                size="sm"
-                footer={
-                    <div className="flex w-full items-center justify-between gap-2">
-                        {action.fix ? (
-                            <Link
-                                href={action.fix.href}
-                                onClick={() => setBlockersModalOpen(false)}
-                                className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
-                            >
-                                {action.fix.label}
-                            </Link>
-                        ) : (
-                            <span />
-                        )}
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => setBlockersModalOpen(false)}
-                        >
-                            Close
-                        </Button>
-                    </div>
-                }
-            >
-                <div className="rounded-lg border border-warning/35 bg-warning-soft/60 p-4">
-                    <p className="text-[11px] font-bold tracking-[0.06em] text-warning-strong uppercase">
-                        Fix first
-                    </p>
-                    <ul className="mt-2.5 space-y-2 text-sm text-ink">
-                        {blockers.map((blocker) => (
-                            <li
-                                key={blocker}
-                                className="flex items-start gap-2"
-                            >
-                                <AlertTriangle
-                                    className="mt-0.5 size-4 shrink-0 text-warning-strong"
+                            {action.danger && (
+                                <TriangleAlert
+                                    className="mt-0.5 size-4 shrink-0"
                                     aria-hidden="true"
                                 />
-                                <span>{blocker}</span>
-                            </li>
-                        ))}
-                    </ul>
+                            )}
+                            <span>{action.reason}</span>
+                        </p>
+                    )}
                 </div>
-            </Modal>
+                <Group
+                    title="Crew"
+                    empty={
+                        selectedPersonnel.length === 0 &&
+                        job.personnel_assignments.length === 0
+                    }
+                >
+                    <SelectedRows
+                        items={selectedPersonnel.map((candidate) => ({
+                            id: candidate.id,
+                            title: candidate.name,
+                            meta: `${candidate.assignment_label}${unchecked?.personnel.includes(candidate.id) ? NOT_CHECKED : ''}`,
+                            credential: toCredentialLine(candidate.credential),
+                            craneCertificate: candidate.crane_certificate,
+                        }))}
+                        onRemove={(id) => {
+                            const candidate = selectedPersonnel.find(
+                                (item) => item.id === id,
+                            );
+
+                            if (candidate) {
+                                onRemovePersonnel(candidate);
+                            }
+                        }}
+                    />
+                    <CurrentAssignments {...shared} embedded="personnel" />
+                </Group>
+                <Group
+                    title="Equipment"
+                    empty={
+                        selectedAssets.length === 0 &&
+                        job.asset_assignments.length === 0
+                    }
+                >
+                    <SelectedRows
+                        items={selectedAssets.map((candidate) => ({
+                            id: candidate.id,
+                            title: candidate.code,
+                            meta: `${candidate.name}${unchecked?.assets.includes(candidate.id) ? NOT_CHECKED : ''}`,
+                        }))}
+                        onRemove={(id) => {
+                            const candidate = selectedAssets.find(
+                                (item) => item.id === id,
+                            );
+
+                            if (candidate) {
+                                onRemoveAsset(candidate);
+                            }
+                        }}
+                    />
+                    <CurrentAssignments {...shared} embedded="asset" />
+                </Group>
+            </SectionCardBody>
+
+            <ActivateConfirmDialog
+                open={activateModalOpen}
+                job={job}
+                cautions={cautions}
+                refusal={activation.craneRefusal}
+                processing={activation.processing}
+                onClose={() => setActivateModalOpen(false)}
+                onConfirm={(confirmations) =>
+                    activation.activate({
+                        confirmations,
+                        onClose: () => setActivateModalOpen(false),
+                    })
+                }
+            />
         </SectionCard>
     );
 }

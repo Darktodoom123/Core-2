@@ -169,7 +169,8 @@ it('loads Assign with people, assets, dispatches and coverage plans', function (
             ->loadDeferredProps('workspace-assign', fn (Assert $section) => $section
                 ->has('jobs')
                 ->has('assets')
-                ->has('dispatchResourceUsers')
+                ->has('operators')
+                ->missing('dispatchResourceUsers')
                 ->has('projectPlanning')));
 });
 

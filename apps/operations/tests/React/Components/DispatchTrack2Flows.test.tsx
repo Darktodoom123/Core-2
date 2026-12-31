@@ -7,7 +7,6 @@ import {
 } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OperatorDetailModal } from '@/components/workspace/dispatch-desk/operator-detail-modal';
 import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake';
 import DispatchDetail from '@/pages/dispatch-detail';
 import type {
@@ -234,7 +233,7 @@ describe('DispatchDetail Track 2 fixes', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('hides Return to resource coverage link when project_context.return_url is null and renders Reschedule modal button', () => {
+    it('hides Return to resource coverage link when project_context.return_url is null and offers a date change in the More menu', () => {
         const base = makeDetailProps({
             project_context: {
                 name: 'Pier 4 Expansion',
@@ -252,8 +251,11 @@ describe('DispatchDetail Track 2 fixes', () => {
         expect(
             screen.queryByRole('link', { name: 'Return to resource coverage' }),
         ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'More dispatch actions' }),
+        );
         expect(
-            screen.getByRole('button', { name: 'Reschedule' }),
+            screen.getByRole('menuitem', { name: 'Change date and time' }),
         ).toBeInTheDocument();
     });
 
@@ -289,6 +291,22 @@ describe('DispatchDetail Track 2 fixes', () => {
                 'Crane operator requirement is not satisfied yet.',
             ),
         ).toBeInTheDocument();
+    });
+
+    it('goes back to the report a dispatch was opened from', () => {
+        // The address does not promise an order of its params.
+        const report = '/?from=2026-12-21&report=dispatch&view=reports';
+        window.history.replaceState(
+            {},
+            '',
+            `/operations/dispatch-jobs/42?return_to=${encodeURIComponent(report)}`,
+        );
+
+        render(<DispatchDetail {...makeDetailProps()} />);
+
+        expect(
+            screen.getByRole('link', { name: 'Back to report' }),
+        ).toHaveAttribute('href', report);
     });
 
     it('warns before leaving Assign mode when unsaved selections exist', () => {
@@ -349,86 +367,6 @@ describe('DispatchDetail Track 2 fixes', () => {
         );
         expect(container.querySelector('#dispatch-details')).toBeNull();
         expect(container.querySelector('#dispatch-context')).toBeNull();
-    });
-});
-
-describe('OperatorDetailModal Track 2 fixes', () => {
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('queries hos-shifts by operator_id, preserves return_to on Open dispatch, and formats stale HoS cleanly', async () => {
-        const fetchMock = vi.fn().mockResolvedValue({
-            ok: true,
-            json: async () => ({
-                data: [],
-            }),
-        });
-        vi.stubGlobal('fetch', fetchMock);
-
-        render(
-            <OperatorDetailModal
-                open
-                date="2026-09-20"
-                returnTo="/?view=assign&operator_search=Rico"
-                onClose={vi.fn()}
-                row={{
-                    id: 14,
-                    name: 'Rico Mendoza',
-                    detail: 'Crane operator',
-                    status: 'Available',
-                    unrecorded: false,
-                    warning: true,
-                    hasOverlap: false,
-                    commitments: [makeJob({ id: 77, reference: 'DSP-77' })],
-                    user: {
-                        id: 14,
-                        name: 'Rico Mendoza',
-                        role: 'crane_operator',
-                        role_label: 'Crane operator',
-                        is_active: true,
-                        suspended_at: null,
-                        availability_status: 'available',
-                        has_credentials: true,
-                        credential_summaries: [],
-                        hos_summary: {
-                            shift_active: true,
-                            current_duty_status: 'Driving / Transit',
-                            hours_elapsed: 560.1,
-                            limit_warning_hours: 9,
-                            limit_cap_hours: 10,
-                            dole_warning: true,
-                            dole_limit_reached: true,
-                            is_stale: true,
-                            fatigue_status: 'violation',
-                        },
-                    },
-                }}
-            />,
-        );
-
-        expect(screen.getByText(/Unclosed shift \(>24 h/)).toBeInTheDocument();
-        expect(screen.queryByText(/560\.1/)).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('tab', { name: /Leave & schedule/i }));
-        expect(
-            screen.getByRole('link', { name: 'Open dispatch' }),
-        ).toHaveAttribute(
-            'href',
-            '/operations/dispatch-jobs/77?return_to=%2F%3Fview%3Dassign%26operator_search%3DRico',
-        );
-
-        fireEvent.click(
-            screen.getByRole('tab', { name: /Hours & dispatches/i }),
-        );
-
-        await waitFor(() => {
-            expect(fetchMock).toHaveBeenCalled();
-        });
-
-        const requestedUrl = String(fetchMock.mock.calls[0][0]);
-        expect(requestedUrl).toContain('operator_id=14');
-        expect(requestedUrl).not.toContain('search=');
     });
 });
 

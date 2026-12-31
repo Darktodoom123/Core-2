@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
 import type {
     AssetViewModel,
+    SosIncidentViewModel,
     DispatchJobViewModel,
     FuelRequestViewModel,
     LocationUpdateViewModel,
@@ -250,17 +251,25 @@ describe('OperationsOverviewDashboard', () => {
             />,
         );
 
-        // The waiting fuel request is a decision for this manager.
-        const hero = screen.getByRole('region', {
-            name: /^Fuel request · 150 L diesel$/,
-        });
-        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
+        // No decision and no total until today's jobs are checked: they move.
+        expect(
+            screen.getByRole('region', { name: 'Checking what needs you…' }),
+        ).toHaveTextContent(/Next decision(?! ·)/);
+        expect(
+            screen.queryByRole('region', { name: /^Fuel request/ }),
+        ).not.toBeInTheDocument();
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
         ).toHaveTextContent(/\d+ of \d+ ready now · \d+ free · \d+ on a job/);
         expect(
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
+        // The waiting fuel request is a decision for this manager.
+        expect(
+            await screen.findByRole('region', {
+                name: /^Fuel request · 150 L diesel$/,
+            }),
+        ).toHaveTextContent(/Next decision · 1 of \d/);
 
         // The old dashboard pieces are gone from Today.
         expect(
@@ -269,6 +278,74 @@ describe('OperationsOverviewDashboard', () => {
         expect(
             screen.queryByRole('button', { name: /Users & Credentials/i }),
         ).not.toBeInTheDocument();
+    });
+
+    it('names the units and people nobody can send out, with a way to each list', () => {
+        mockAuthRole = 'operations_manager';
+        const blockedCrane = {
+            ...mockAssets[0],
+            id: 204,
+            code: 'CRN-204',
+            kind: 'mobile_crane',
+            status: { value: 'available', label: 'Available' },
+            is_dispatchable: false,
+            blocking_work_orders_count: 0,
+            dispatchability: {
+                is_dispatchable: false,
+                blockers: [
+                    {
+                        code: 'inspection',
+                        label: 'Workshop inspection required',
+                        detail: '',
+                    },
+                ],
+            },
+        } as unknown as AssetViewModel;
+
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[blockedCrane]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={[]}
+                crewStanding={{
+                    total: 22,
+                    held: [
+                        {
+                            id: 14,
+                            name: 'Ernesto Villanueva',
+                            state: 'blocked',
+                            reason: 'No driver licence recorded',
+                        },
+                    ],
+                }}
+                heldUnitTotal={7}
+                capabilities={capabilities}
+                availableSections={['overview', 'assets', 'assign']}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const card = screen.getByRole('region', { name: 'Readiness' });
+        expect(card).toHaveTextContent("7 units can't go out");
+        expect(card).toHaveTextContent('and 6 more');
+        expect(card).toHaveTextContent('CRN-204: Workshop inspection required');
+        expect(card).toHaveTextContent("1 of 22 operators can't be assigned");
+        expect(card).toHaveTextContent(
+            'Ernesto Villanueva: No driver licence recorded',
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'See units' }));
+        expect(mockOnSectionChange).toHaveBeenLastCalledWith('assets', {
+            params: { asset_attention: 'needs_attention' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'See operators' }));
+        expect(mockOnSectionChange).toHaveBeenLastCalledWith(
+            'assign',
+            undefined,
+        );
     });
 
     it('opens Fleet from the readiness card', () => {
@@ -312,5 +389,39 @@ describe('OperationsOverviewDashboard', () => {
         expect(doNow).toHaveTextContent('1 credential expired');
         expect(doNow).toHaveTextContent('1 account suspended');
         expect(await screen.findByText('System health')).toBeInTheDocument();
+    });
+
+    it('leaves an active SOS to the strip and does not call the day all clear', () => {
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={[]}
+                activeSosIncidents={[
+                    {
+                        id: 'sos-1',
+                        status: { value: 'active', label: 'Active' },
+                        category: { value: 'medical', label: 'Medical' },
+                        worker: { id: 9, name: 'Rey Santos' },
+                        received_at: new Date().toISOString(),
+                    } as unknown as SosIncidentViewModel,
+                ]}
+                capabilities={capabilities}
+                availableSections={['overview', 'sos']}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+
+        expect(doNow).not.toHaveTextContent('Rey Santos');
+        expect(
+            within(doNow).queryByRole('button', { name: /View incident/ }),
+        ).not.toBeInTheDocument();
+        expect(doNow).not.toHaveTextContent('All clear');
+        expect(doNow).toHaveTextContent('Nothing else is waiting');
     });
 });

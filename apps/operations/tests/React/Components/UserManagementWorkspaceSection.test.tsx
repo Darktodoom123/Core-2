@@ -309,9 +309,33 @@ describe('UserManagementWorkspaceSection', () => {
                 name: 'Operations Manager',
             }),
         ).toBeEnabled();
+        const role = within(dialog).getByRole('combobox', {
+            name: 'Account role',
+        });
+        expect(role).toHaveValue('');
+        expect(role).toBeRequired();
         expect(
-            within(dialog).getByRole('combobox', { name: 'Account role' }),
-        ).toHaveValue('operations_manager');
+            within(dialog).getByRole('option', { name: 'Choose a role' }),
+        ).toBeInTheDocument();
+    });
+
+    it('keeps the role of a stored create-account draft', async () => {
+        window.sessionStorage.setItem(
+            'core2:draft:create-account',
+            JSON.stringify({ name: 'Kept', role: 'crane_operator' }),
+        );
+        mockFetch.mockResolvedValue(jsonResponse(paginated([account])));
+
+        renderSection();
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
+        fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+        expect(
+            within(screen.getByRole('dialog')).getByRole('combobox', {
+                name: 'Account role',
+            }),
+        ).toHaveValue('crane_operator');
+        window.sessionStorage.clear();
     });
 
     it('selects a desktop account when a non-name cell is clicked', async () => {
@@ -413,6 +437,10 @@ describe('UserManagementWorkspaceSection', () => {
             within(dialog).queryByRole('option', { name: /Rigger/i }),
         ).not.toBeInTheDocument();
         fireEvent.change(
+            within(dialog).getByRole('combobox', { name: 'Account role' }),
+            { target: { value: 'operations_manager' } },
+        );
+        fireEvent.change(
             within(dialog).getByRole('textbox', { name: 'Full name' }),
             { target: { value: 'New Operator' } },
         );
@@ -487,6 +515,10 @@ describe('UserManagementWorkspaceSection', () => {
         await screen.findAllByRole('button', { name: /Alex Admin/ });
         fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
         const dialog = screen.getByRole('dialog');
+        fireEvent.change(
+            within(dialog).getByRole('combobox', { name: 'Account role' }),
+            { target: { value: 'operations_manager' } },
+        );
         fireEvent.change(
             within(dialog).getByRole('textbox', { name: 'Full name' }),
             { target: { value: 'Sam Operator' } },
@@ -853,6 +885,15 @@ describe('UserManagementWorkspaceSection', () => {
             );
         });
 
+        mockFetch.mockResolvedValue(
+            jsonResponse({
+                data: [],
+                meta: { current_page: 1, last_page: 1, total: 0 },
+                counts: {},
+                overview: { people: 0, credentials: 0 },
+                people: [],
+            }),
+        );
         window.history.replaceState({}, '', '/?view=users&tab=credentials');
         fireEvent(window, new PopStateEvent('popstate'));
 

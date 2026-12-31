@@ -22,6 +22,7 @@ final class StoreDispatchJobRequest extends FormRequest
         $linkedToServiceRequest = $this->filled('service_request_id');
 
         return [
+            'command_id' => ['sometimes', 'nullable', 'uuid'],
             'service_request_id' => [
                 'nullable',
                 'integer',
@@ -56,8 +57,8 @@ final class StoreDispatchJobRequest extends FormRequest
             'resource_requirements' => [Rule::prohibitedIf($linkedToServiceRequest), 'sometimes', 'array:personnel,assets'],
             'resource_requirements.personnel' => ['sometimes', 'array:driver,crane_operator'],
             'resource_requirements.assets' => ['sometimes', 'array:truck,vehicle,crane,mobile_crane,tower_crane,equipment'],
-            'resource_requirements.personnel.*' => ['integer', 'min:0', 'max:50'],
-            'resource_requirements.assets.*' => ['integer', 'min:0', 'max:50'],
+            'resource_requirements.personnel.*' => ['numeric', 'integer', 'min:0', 'max:50'],
+            'resource_requirements.assets.*' => ['numeric', 'integer', 'min:0', 'max:50'],
         ];
     }
 

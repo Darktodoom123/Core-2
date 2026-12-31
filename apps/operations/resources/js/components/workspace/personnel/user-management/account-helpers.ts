@@ -20,7 +20,7 @@ export const EMPTY_CREATE_FORM: CreateAccountForm = {
     username: '',
     email: '',
     phone: '',
-    role: 'operations_manager',
+    role: '',
 };
 
 export const EMPTY_ACCOUNT_LIST: AccountUser[] = [];
@@ -51,7 +51,7 @@ export function readCreateAccountDraft(): CreateAccountForm | null {
                 parsed.role === 'operations_manager' ||
                 parsed.role === 'crane_operator'
                     ? parsed.role
-                    : 'operations_manager',
+                    : '',
         };
     } catch {
         return null;

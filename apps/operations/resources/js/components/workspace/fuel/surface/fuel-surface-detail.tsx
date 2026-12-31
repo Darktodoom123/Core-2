@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { useOwner } from '@/hooks/use-kept-draft';
 import { cn } from '@/lib/utils';
 import type {
     FuelApprovePayload,
@@ -10,6 +11,7 @@ import type {
 } from '../fuel-authorization-dialogs';
 import { FuelRequestDetail } from '../fuel-request-detail';
 import type { FuelReviewDecision } from '../fuel-request-detail';
+import { rememberDecided } from './just-decided';
 import type { FuelSurfaceState } from './use-fuel-surface';
 
 export function FuelSurfaceDetail({ surface }: { surface: FuelSurfaceState }) {
@@ -38,6 +40,7 @@ export function FuelSurfaceDetail({ surface }: { surface: FuelSurfaceState }) {
         backToResults,
         showMobileDetail,
     } = surface;
+    const owner = useOwner();
 
     return (
         <>
@@ -99,6 +102,7 @@ export function FuelSurfaceDetail({ surface }: { surface: FuelSurfaceState }) {
                                     ...(reason !== undefined ? { reason } : {}),
                                 },
                                 `${id}:${decision}`,
+                                () => rememberDecided(id, owner),
                             )
                         }
                         onCancel={(id, reason) =>

@@ -75,23 +75,53 @@ describe('complete dispatch search', () => {
         expect(result.current.state.view).toBe('incoming');
         expect(result.current.state.showIntake).toBe(true);
     });
-    it('uses a local calendar interval and carries search and page to the server', () => {
-        const params = new URLSearchParams(
-            dispatchSearchParams(
-                readDispatchDeskState(
-                    '?dispatch_date=2026-09-05&dispatch_mode=calendar&dispatch_period=month&dispatch_page=3&dispatch_q=old',
-                ),
-            ),
+    const paramsFor = (url: string) =>
+        new URLSearchParams(dispatchSearchParams(readDispatchDeskState(url)));
+
+    it('sends the local day, search and page of a list to the server', () => {
+        const params = paramsFor(
+            '?dispatch_date=2026-09-05&dispatch_page=3&dispatch_q=old',
         );
+
         expect(params.get('ends_after')).toBe(
-            new Date(2026, 8, 1).toISOString(),
+            new Date(2026, 8, 5).toISOString(),
         );
         expect(params.get('starts_before')).toBe(
-            new Date(2026, 9, 1).toISOString(),
+            new Date(2026, 8, 6).toISOString(),
         );
         expect(params.get('page')).toBe('3');
         expect(params.get('q')).toBe('old');
+        expect(params.has('calendar')).toBe(false);
     });
+
+    it('asks for every dispatch of the weeks a month board draws', () => {
+        const params = paramsFor(
+            '?dispatch_date=2026-09-05&dispatch_mode=calendar&dispatch_period=month',
+        );
+
+        // 1 September 2026 is a Tuesday, so the board starts on Monday 31 August.
+        expect(params.get('calendar')).toBe('1');
+        expect(params.get('ends_after')).toBe(
+            new Date(2026, 7, 31).toISOString(),
+        );
+        expect(
+            Date.parse(params.get('starts_before')!) -
+                Date.parse(params.get('ends_after')!),
+        ).toBe(42 * 86_400_000);
+    });
+
+    it.each(['day', 'week', 'month'])(
+        'never lets a filter change what a %s board is told',
+        (period) => {
+            const board = `?dispatch_date=2026-09-05&dispatch_mode=calendar&dispatch_period=${period}`;
+
+            expect(
+                paramsFor(
+                    `${board}&dispatch_attention=1&dispatch_q=old&dispatch_source=manual&dispatch_needs_assignment=1&dispatch_page=3`,
+                ).toString(),
+            ).toBe(paramsFor(board).toString());
+        },
+    );
 
     it('resets pagination for a new filter while selection preserves the page', () => {
         const { result } = renderHook(() =>

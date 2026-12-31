@@ -817,11 +817,14 @@ it('supports workspace search, fuel_source filter, fuel_config, mobile station_c
         ->and($petronOnlyLogs[0][3])->toBe('ACCT-RPT-1');
 
     $weeklyDataset = app(WeeklyFuelConsumptionExportDataset::class);
-    expect($weeklyDataset->headers())->toContain('Request Ref', 'PO Number', 'External PO', 'Fuel Source', 'Authorized Station', 'Actual Station', 'Receipt No.', 'Receipt State', 'Is Anomaly');
     $bowserOnlyWeekly = iterator_to_array($weeklyDataset->rows($manager, ['fuel_source' => 'on_site_bowser']));
     expect($bowserOnlyWeekly)->toHaveCount(1)
-        ->and($bowserOnlyWeekly[0][22])->toBe('On-site bowser')
-        ->and($bowserOnlyWeekly[0][25])->toBe('Not required (authorized bowser)');
+        ->and($bowserOnlyWeekly[0][2])->toBe(200.0)
+        ->and($weeklyDataset->count($manager, ['fuel_source' => 'on_site_bowser']))->toBe(1);
+    $bowserOnlyLogs = iterator_to_array($fuelLogsDataset->rows($manager, ['fuel_source' => 'on_site_bowser']));
+    expect($bowserOnlyLogs)->toHaveCount(1)
+        ->and($bowserOnlyLogs[0][4])->toBe('On-site bowser')
+        ->and($bowserOnlyLogs[0][15])->toBe('Not required (authorized bowser)');
 
     // Export endpoint persists fuel_source filter
     $this->actingAs($manager, 'web')->post('/operations/reports/exports', [

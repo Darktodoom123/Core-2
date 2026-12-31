@@ -31,6 +31,8 @@ final class DispatchTimeline
         'dispatch.status_transition' => 'Status changed',
         'dispatch.status_updated' => 'Status changed',
         'dispatch.delay_reported' => 'Delay reported',
+        'dispatch.crane_type_confirmed' => 'Crane certificate checked',
+        'dispatch.crane_type_unconfirmed' => 'Crane certificate not checked',
         'dispatch.archived' => 'Archived',
         'dispatch.restored' => 'Restored',
         'service_request.converted' => 'Created from Core 1 handoff',
@@ -38,7 +40,15 @@ final class DispatchTimeline
         'assignment.resources_reassigned' => 'Crew or unit reassigned',
     ];
 
-    /** @return array<int, array{id: int, label: string, occurred_at: string|null, actor: string}> */
+    /** Only these show their reason: others may hold another module's private notes. */
+    private const array REASON_ACTIONS = [
+        'dispatch.cancelled',
+        'dispatch.reopened',
+        'dispatch.rescheduled',
+        'dispatch.delay_reported',
+    ];
+
+    /** @return array<int, array{id: int, label: string, occurred_at: string|null, actor: string, reason: string|null, moved: array{from: string, to: string}|null}> */
     public static function for(DispatchJob $job): array
     {
         return AuditEvent::query()
@@ -58,9 +68,43 @@ final class DispatchTimeline
                 'actor' => $event->getRelation('actor') instanceof User
                     ? $event->getRelation('actor')->name
                     : 'system',
+                'reason' => self::reason($event),
+                'moved' => self::moved($event),
             ])
             ->values()
             ->all();
+    }
+
+    private static function reason(AuditEvent $event): ?string
+    {
+        if (! in_array($event->action, self::REASON_ACTIONS, true)) {
+            return null;
+        }
+
+        // A delay keeps its reason with the delay facts, not in the reason column.
+        $reason = $event->action === 'dispatch.delay_reported'
+            ? ($event->after['reason_label'] ?? null)
+            : $event->reason;
+
+        return is_string($reason) && $reason !== '' ? $reason : null;
+    }
+
+    /** @return array{from: string, to: string, from_end: string|null, to_end: string|null}|null */
+    private static function moved(AuditEvent $event): ?array
+    {
+        $from = $event->before['scheduled_start'] ?? null;
+        $to = $event->after['scheduled_start'] ?? null;
+        $fromEnd = $event->before['scheduled_end'] ?? null;
+        $toEnd = $event->after['scheduled_end'] ?? null;
+
+        return $event->action === 'dispatch.rescheduled' && is_string($from) && is_string($to)
+            ? [
+                'from' => $from,
+                'to' => $to,
+                'from_end' => is_string($fromEnd) ? $fromEnd : null,
+                'to_end' => is_string($toEnd) ? $toEnd : null,
+            ]
+            : null;
     }
 
     private static function humanize(string $action): string

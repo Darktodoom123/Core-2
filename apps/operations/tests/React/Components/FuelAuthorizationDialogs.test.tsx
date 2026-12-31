@@ -16,7 +16,13 @@ import {
     RecordProxyFuelLogDialog,
     ReissueFuelPoDialog,
 } from '@/components/workspace/fuel/fuel-authorization-dialogs';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import type { FuelRequestViewModel } from '@/types/workspace';
+
+// An approval left open outlives its screen; each test starts without one.
+beforeEach(() => {
+    discardDrafts('fuel-approve:');
+});
 
 function createCraneRequest(
     overrides: Partial<FuelRequestViewModel> = {},
@@ -217,7 +223,7 @@ describe('ApproveReleaseFuelDialog', () => {
         ).toBeChecked();
         expect(
             within(updatedDialog).getByRole('button', {
-                name: 'Approve & issue PO',
+                name: 'Approve & release',
             }),
         ).toBeInTheDocument();
     });
@@ -254,7 +260,7 @@ describe('ApproveReleaseFuelDialog', () => {
         });
 
         fireEvent.click(
-            within(dialog).getByRole('button', { name: 'Approve & issue PO' }),
+            within(dialog).getByRole('button', { name: 'Approve & release' }),
         );
 
         expect(onSubmit).toHaveBeenCalledWith({
@@ -343,7 +349,7 @@ describe('ApproveReleaseFuelDialog', () => {
             name: 'Approve fuel request',
         });
         expect(dialog).toHaveTextContent(
-            /PO number \(FPO-YYYY-NNNN\) will be generated when verified/i,
+            /PO number \(FPO-YYYY-NNNN\) will be generated when released/i,
         );
         expect(
             within(dialog).getByRole('button', { name: 'Approve request' }),

@@ -1,6 +1,6 @@
 # Shared services
 
-Last reviewed: 2026-12-26.
+Last reviewed: 2026-12-31.
 
 Part of the [Core-2 SRS](README.md). These serve all five modules; none of
 them is a module. Code: `apps/operations/app/Platform/`, plus
@@ -37,7 +37,11 @@ Code: `app/Platform/Identity/`.
   leave), employee number and emergency contact are set from **Edit profile**
   on the Personnel row (`PATCH /operations/users/{user}/personnel-profile`,
   audited with before and after values). Users see and can revoke their own
-  sessions and mobile tokens.
+  sessions and mobile tokens: **My account** lists signed-in browsers and
+  unexpired phone tokens, **Sign out other sessions** ends both, and each is
+  audited. The Personnel credentials table is searched, counted and paged (25
+  rows) by the server over everyone (`GET /operations/personnel-credentials`,
+  `users.manage`).
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
   stored in the phone's secure storage. A revoked token fails closed: the phone
   also drops its offline session and cached wallet, so the account cannot be
@@ -123,6 +127,20 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   something, the alert goes out beside it.
   If the cancel fails, the phone says the alert may still be active. Details
   typed for one alert are cleared before the next.
+  The hold control is always on the SOS sheet, whatever happened to the last
+  alert; only the 5-second cancel window takes its place, and an SOS that is
+  switched off (BR-SOS-001). It does not wait for a send that hangs. After an
+  alert that expired or was never confirmed, the sheet says so, keeps the call
+  actions and is ready for a new alert; the old one stays under Saved actions.
+  An alert that runs out of its sending time expires on the phone at that moment,
+  also with no signal, so the sheet never promises to send what it will not.
+  An alert whose outcome is unknown reads **Emergency not confirmed**, never as
+  if nothing was sent.
+  While an alert is out the control reads **Hold to alert again** (BR-SOS-009)
+  and the sheet shows when SOS was pressed again and whether that press was
+  sent, is still on the phone or was not confirmed. **Cancel this press** takes
+  back only a repeat that has not left the phone; it never cancels the first
+  alert, and otherwise the phone says the alert may still be active.
   After sending, the phone shows the configured call and text actions
   (BR-SOS-007); when none are configured it offers a manual **Call 911**,
   dialled only if the operator taps it.
@@ -133,15 +151,22 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   `unclassified`, but a classified incident cannot revert to `unclassified`.
 - **BR-SOS-003** · Implemented — Statuses: `active` → `acknowledged` →
   `resolved`; `active` → `escalated` when not acknowledged in time;
+  `acknowledged` → `active` when SOS is pressed again (BR-SOS-009);
   `cancelled` for a false alarm. Only `active` or `escalated` incidents can be
-  acknowledged.
+  acknowledged. An Operator has at most one open incident: another SOS raised
+  while it is open is added to that incident (`TriggerSosIncident`).
 - **BR-SOS-004** · Implemented — Raising an SOS broadcasts on the
   `operations.sos` channel and queues responder notifications (database and
-  real-time) on the `emergency` queue.
+  real-time) on the `emergency` queue. The alerts are queued before the
+  broadcast, and a failed broadcast is reported but never stops an alert or
+  turns a saved SOS into an error for the phone.
 - **BR-SOS-005** · Partial — An incident not acknowledged within
   `SOS_ACK_DEADLINE_SECONDS` (default **180 s**) becomes `escalated`, is
   audited, and queues an escalation to company emergency contacts. An
-  acknowledgement that arrives after the deadline still escalates. Core-2
+  acknowledgement that arrives after the deadline still escalates. Pressing
+  SOS again never extends a running deadline; an acknowledged incident that
+  becomes `active` again gets a new one and can escalate again, but a contact
+  already reached is not messaged twice. Core-2
   never contacts public authorities automatically. *Gap:* `SafetyServiceProvider`
   supports `null`, `log`, and `webhook` delivery drivers (default `null`), so
   no external message leaves the system unless a delivery driver is configured.
@@ -152,14 +177,54 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   encrypted at rest (`phone_e164`) alongside an HMAC-SHA256 `phone_hash` keyed
   with the application key for duplicate checks, and are never returned to web
   clients or written to logs.
-- **BR-SOS-008** · Implemented — SOS coordinates are kept 30 days
-  (`SOS_COORDINATE_RETENTION_DAYS`). SOS requests are limited to 12 per
-  minute per user and token.
+- **BR-SOS-008** · Implemented — SOS coordinates, those of repeated presses
+  included, are kept 30 days (`SOS_COORDINATE_RETENTION_DAYS`). SOS requests
+  are limited to 12 per minute per user and token.
+- **BR-SOS-009** · Implemented — A new SOS press while the Operator's incident
+  is open is saved on that incident (`sos_incident_repeats`), audited as
+  `safety.sos_repeated` without note or coordinates, and shown at once as
+  "Pressed again" with its time on the SOS strip, on the incident and in the
+  spoken alert; on another open incident than the one the strip names, only a
+  wide strip has room for it, beside "+1 more". The first details are never
+  overwritten; the office sees the newest position, job, unit and reason, also
+  after the incident is closed, and so do the notification, the push and the
+  message to company contacts. A job or unit that cannot be matched is left
+  empty and never stops the repeat. Responders are alerted again at most once
+  every 60 seconds per incident; a responder who was added since, or an alert
+  that did not go out, does not wait for that minute. An `active` or
+  `escalated` incident keeps its status and deadline. An `acknowledged` incident
+  becomes `active` again with a new deadline and always alerts; when nobody can
+  respond it escalates at once. A retry of the same press does nothing, also
+  after the incident is closed, unless no responder was ever told: then the
+  alert is queued again. The Operator cannot cancel an incident that was pressed
+  again (422, the phone says it is still active). A manager can cancel or
+  resolve it on the web only with the number of repeats that was on the screen
+  when the dialog was opened (`repeat_count`): when SOS was pressed since, or the
+  number is missing, nothing is closed and the dialog says when it was pressed
+  (`SosRepeatsSeenCheck`). `/api/v1` has no such number, so a cancel there is
+  refused once SOS was pressed again. Until the migration of the table has run,
+  a repeat is not stored or shown, but it is audited, reopens and alerts.
 - **FR-SOS-002** · Implemented — Operations Managers see a live incident list
   with acknowledgement, responder and escalation state. SOS history is
   web-only and supports both a synchronized past-incidents list and a
-  multi-pin history map plotting trigger-time coordinates retained within the
-  30-day window (`BR-SOS-008`), filtered by outcome and search query.
+  multi-pin history map plotting the last coordinates sent with a press,
+  retained within the 30-day window (`BR-SOS-008`). The server searches
+  (reference, reporter, job, unit, reason), filters by outcome and by the Manila
+  days SOS was received, counts and pages the history 25 at a time; the map pins
+  the page on screen. The **Reports** SOS log uses the same list and also shows
+  open incidents.
+- **FR-SOS-004** · Implemented — While an SOS is open, every web screen that
+  lists its worker, unit or job marks it: the Assign roster, person panel and
+  picker, Fleet rows and map list, the asset header, Today's dispatches, the
+  Dispatch list, day, week and month, and the dispatch panel and page. When the phone names no unit, the strip and the
+  incident list the units out on that job and say the phone named none, and
+  those units read "SOS active on this job"; every other mark reads
+  "SOS active". The strip gives the position the phone reported;
+  with none it gives the job's site, labelled "Job site".
+  Every signed-in web screen keeps itself current while nobody touches it: it
+  asks for open incidents every 15 seconds, and at once on an `operations.sos`
+  broadcast. On pages outside the workspace (a job, Account) this asks for the
+  strip only (`useSosWatch`), so unsaved work stays as it is.
 - **FR-SOS-003** · Implemented — A user with `sos.configure` (System
   Administrator) manages the company emergency contacts used for escalation on
   the **Users & access → SOS contacts** tab: name, role, phone in E.164 format
@@ -272,7 +337,9 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
   category (`dispatch.*`, `safety.*`, `fuel.*`, `system.*`). Field users
   receive push notifications for new assignments. Opening a notification goes
   to its record (the dispatch job, fuel request, SOS incident or asset) when
-  the payload names one. Office users are also notified when an Operator
+  the payload names one. The count beside each category is the server total for
+  that person, not the rows loaded so far, and choosing a category lists it
+  from the server (`category` on `GET /operations/notifications`). Office users are also notified when an Operator
   declines an assignment (`dispatch.assignment_declined`), a critical DVIR
   locks out a unit (`inspection.dvir_lockout`), an assigned asset is locked
   down (`dispatch.asset_locked_down`), or a shift reaches the 10h cap
@@ -280,25 +347,103 @@ The capstone title retains "GPT Mini" historically; the configured model is set 
 - **FR-EXP-001** · Implemented — Users with `reports.export` export CSV or PDF
   in the background on the `reports` queue: `dispatches`, `job_reports`
   (completion records), `fuel_logs`, `weekly_fuel_consumption`,
-  `maintenance_logs`, `location_audit`, `system_audit` (gated separately in
-  embedded `RequestExportForm`), `daily_accomplishment`. Retries are
+  `maintenance_logs`, `location_audit`, `system_audit` (gated separately by
+  `audit.view`), `daily_accomplishment`, `dispatch_outcomes`,
+  `operator_summary`, `utilization`, `inspections`, `sos_incidents` and
+  `duty_hours`. Each also needs the permission of the same data on screen.
+  A dataset filters whole Manila days on its work date and prints that date in
+  the PDF header: dispatches by scheduled start (else created); completion
+  records by work start (else sent, else created); work orders by scheduled day
+  (else opened); fuel when recorded; inspections when completed; SOS when
+  received; shifts by start; location when captured. A dataset that matches a
+  report on screen prints the same totals: above the PDF table, after the CSV
+  rows. `weekly_fuel_consumption` has one row per unit; single fills are in
+  `fuel_logs`. No export has a phone, employee or licence number or a
+  coordinate, and `sos_incidents` leaves out typed notes. `duty_hours` is a
+  plain office log, not the timesheet export of
+  [FR-HOS-005](m2-assignment.md). Retries are
   deduplicated (`request_fingerprint` cleared on completion or failure, with
   stale `processing` recovery after 360 s and immediate failure on
   `InvalidArgumentException`, `LengthException`, or
   `AuthorizationException`); `/exports` redirects are role-aware; downloads are
-  private and signed; files are purged after 7 days.
+  private and signed, and refused once the user no longer holds the permission
+  of the data; a download link works for 24 hours and files are purged after
+  7 days, said in the same words wherever files are offered. The export form
+  keeps what was changed while the screen is left (for an SOS), and the chosen
+  format stays for the rest of the tab. Reversed days are refused as soon as
+  they are chosen. Each generated file's row
+  and PDF header name the days it covers; a file about a period asked for
+  without days covers the week it was asked in, also when it is made or retried
+  later, because those days are stored with the request; any other covers all
+  dates. Times are printed in Manila time.
 - **FR-EXP-002** · Implemented — Daily operations summary and weekly per-asset
   report are available to permitted users. The weekly per-asset report Summary
   includes scheduled hours, in-use hours and utilization
   ([FR-AST-006](m3-fleet.md)).
+- **FR-EXP-003** · Implemented — The size of an export is checked before it is
+  queued: at most 10,000 rows for CSV and 1,000 for PDF. A larger one is refused
+  with the advice to choose CSV or a shorter range, and
+  `GET /operations/reports/exports/estimate` gives the row count first (10 a
+  minute for locations, 60 for the others, apart from the limit on requests).
+  When the tracking service cannot be reached to count locations, the export is
+  still queued. The job keeps the same limits. `ReportExportLimits`
+- **FR-RPT-001** · Implemented — Every report covers whole Manila days, the
+  first and last included: this Monday–Sunday week unless other days are chosen,
+  at most 366 days. `ReportPeriod`, `ReportPeriodRequest`
+- **FR-RPT-002** · Implemented — **Overview** gives one line for each of the five
+  modules: a headline, main figures and what needs a look, each linked to its
+  report. The figures are those of the linked report. When no
+  fuel litre has a price, the cost is left empty and the line reads _cost not
+  recorded_, never 0. When shifts of the days name no unit, it says once beside
+  Fleet and Equipment how many, with their hours. A module the user may not
+  see has no line. Each view is audited. `OverviewReport`
+- **FR-RPT-003** · Implemented — **Dispatch report** (`dispatch.view_all`), by
+  scheduled start. Every dispatch has one outcome: _on time_ (completed by the
+  scheduled end with no delay reported), _finished late_ (completed after the
+  scheduled end), _finished in time after a delay_, _completed, times not
+  recorded_ (no scheduled end or completion time), _cancelled_ or _still open_.
+  On time % = on time ÷ completed dispatches with recorded times. _Delayed_
+  counts any dispatch with a reported delay beside its outcome. Delays are
+  grouped by cause with the minutes the crew estimated, or "not recorded".
+  Archived dispatches are not counted. `DispatchOutcomeReport`
+- **FR-RPT-004** · Implemented — **Operators report** (`dispatch.view_all` and
+  `assignments.view_all`): for each Operator the jobs assigned, completed and
+  declined (by scheduled start), hours, days at 9 hours or more and at the
+  10-hour limit ([BR-HOS-002](m2-assignment.md)), and qualifications expired or expiring within
+  30 days of today, by name and date only. Those two lists and their counts take
+  every active credential with an expiry date, driver licences included. The
+  certificate and licence are otherwise judged as Assign judges them today, so
+  the two never disagree: an Operator with neither on record is said to have
+  none, never that none is expiring; one without a usable certificate is shown
+  with a valid driver licence and its expiry; one whose only paper is revoked or
+  not yet valid is shown with the reason Assign gives. Only the first of these
+  is counted as having none. A
+  job counts when the Operator did not decline it and was still on it at its
+  scheduled start, and counts once in the totals however many Operators were on
+  it (_jobs with an operator assigned_). Hours are whole shift
+  totals plus the duty still running, as in the Hours list
+  ([FR-HOS-003](m2-assignment.md)): a shift counts in the period, and on the
+  Manila day, it started, and is not split at midnight.
+  `OperatorSummaryReport`
+- **FR-RPT-005** · Implemented — **Utilization report** for every unit the user
+  may see, by the rule of [FR-AST-006](m3-fleet.md) over the chosen days: used
+  and scheduled hours, the capped and the uncapped percentage, and units not used
+  (not scheduled, or scheduled but not used). A unit used with no scheduled time
+  has no percentage, so it is not counted as used more than scheduled; it is
+  counted as used without a schedule. Shifts that name no unit cannot be
+  counted for any unit: the screen and the file say how many there are and their
+  operating and driving hours. `UtilizationReport`
 
 ## S.7 Audit (AUD)
 
 - **BR-AUD-001** · Implemented — Every important mutation records an audit
   event with actor, subject, action, before/after summary where relevant,
-  reason, request ID, IP and time, in the same transaction as the change.
+  reason, request ID, IP and time, in the same transaction as the change. A
+  managerial override of a maintenance release records the open defect and the
+  state of the repair as well ([BR-AST-005](m3-fleet.md)).
 - **BR-AUD-002** · Implemented — Audit events are not edited or deleted
-  through the product. Viewing needs `audit.view`.
+  through the product. Viewing needs `audit.view`. The trail is searched by
+  action, reason, request ID or dispatch reference.
 
 ## S.8 Real-time updates
 

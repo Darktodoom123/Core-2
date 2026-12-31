@@ -6,8 +6,10 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
+use App\Platform\Reporting\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 
 final class WorkspaceJobReportsQuery
 {
@@ -16,6 +18,7 @@ final class WorkspaceJobReportsQuery
      *     search?: string|null,
      *     job_id?: int|null,
      *     meter_flagged?: bool|null,
+     *     period?: ReportPeriod|null,
      *     page?: int|null,
      *     per_page?: int|null,
      * }  $filters
@@ -32,7 +35,7 @@ final class WorkspaceJobReportsQuery
             return $emptyPaginator;
         }
 
-        $query = JobReport::query()->visibleTo($user);
+        $query = $this->withinPeriod(JobReport::query()->visibleTo($user), $filters['period'] ?? null);
 
         if (! empty($filters['job_id'])) {
             $query->where('dispatch_job_id', (int) $filters['job_id']);
@@ -47,7 +50,7 @@ final class WorkspaceJobReportsQuery
             }
         }
 
-        $search = trim($filters['search'] ?? '');
+        $search = QueryText::from($filters['search'] ?? null);
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function (Builder $q) use ($pattern, $search): void {
@@ -94,6 +97,19 @@ final class WorkspaceJobReportsQuery
     }
 
     /**
+     * Reports of whole Manila days, by the same day as the `job_reports` export.
+     *
+     * @param  Builder<JobReport>  $query
+     * @return Builder<JobReport>
+     */
+    private function withinPeriod(Builder $query, ?ReportPeriod $period): Builder
+    {
+        return $period === null ? $query : $query
+            ->where(DB::raw(JobReport::WORK_DAY), '>=', $period->startUtc())
+            ->where(DB::raw(JobReport::WORK_DAY), '<', $period->endUtc());
+    }
+
+    /**
      * @param  Builder<JobReport>  $query
      * @return Builder<JobReport>
      */
@@ -109,7 +125,7 @@ final class WorkspaceJobReportsQuery
         ]);
     }
 
-    /** @param  array{job_id?: int|null, meter_flagged?: bool|null}  $filters */
+    /** @param  array{job_id?: int|null, meter_flagged?: bool|null, period?: ReportPeriod|null}  $filters */
     public function count(User $user, array $filters = []): int
     {
         if (! $user->can(PermissionName::ReportsViewAll->value)
@@ -119,8 +135,7 @@ final class WorkspaceJobReportsQuery
         }
 
         $jobId = $filters['job_id'] ?? null;
-        $query = JobReport::query()
-            ->visibleTo($user)
+        $query = $this->withinPeriod(JobReport::query()->visibleTo($user), $filters['period'] ?? null)
             ->when($jobId !== null && $jobId !== 0, fn (Builder $query) => $query->where('dispatch_job_id', $jobId));
 
         if (! empty($filters['meter_flagged'])) {

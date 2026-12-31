@@ -43,6 +43,8 @@ export interface ManagerQueueInput {
     assets: AssetViewModel[];
     approvals: ApprovalViewModel[];
     fuelRequests: FuelRequestViewModel[];
+    /** The server's count of unreviewed flagged refuels, when it was sent. */
+    flaggedRefuels?: number;
     capabilities: WorkspaceCapabilities;
 }
 
@@ -108,7 +110,6 @@ export interface JobInterval {
 export interface ScheduleSummary {
     total: number;
     counts: Record<ScheduleState, number>;
-    delayReported: number;
 }
 
 export interface TimelineWindow {

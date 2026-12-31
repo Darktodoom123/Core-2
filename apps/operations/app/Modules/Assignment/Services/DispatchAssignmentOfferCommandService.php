@@ -31,6 +31,7 @@ final class DispatchAssignmentOfferCommandService
 
     public function __construct(
         private readonly DispatchV2TransactionEnvelope $transactions,
+        private readonly CraneTypeConfirmations $craneTypes,
     ) {}
 
     public function propose(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchAssignmentOffer
@@ -223,6 +224,11 @@ final class DispatchAssignmentOfferCommandService
                             exceptUserId: (int) $actor->id,
                         );
                     }
+                }
+
+                $job = $target === DispatchAssignmentOfferStatus::Accepted ? DispatchJob::query()->find($lockedAttempt->legacy_dispatch_job_id) : null;
+                if ($job !== null) {
+                    $this->craneTypes->recordAcceptedOffer($actor, $job, $lockedAttempt);
                 }
 
                 $action = 'dispatch.v2.assignment_offer.'.$target->value;

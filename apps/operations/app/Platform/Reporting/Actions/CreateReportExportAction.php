@@ -7,8 +7,10 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportStatus;
 use App\Platform\Reporting\Enums\ReportExportType;
 use App\Platform\Reporting\Exports\ReportExportCatalog;
+use App\Platform\Reporting\Exports\ReportExportLimits;
 use App\Platform\Reporting\Jobs\GenerateReportExportJob;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Reporting\Support\ReportPeriod;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +21,7 @@ class CreateReportExportAction
     public function __construct(
         private readonly RecordAuditEvent $recordAudit,
         private readonly ReportExportCatalog $catalog,
+        private readonly ReportExportLimits $limits,
     ) {}
 
     /**
@@ -28,6 +31,10 @@ class CreateReportExportAction
     {
         $this->catalog->authorize($user, $type);
         $format = strtolower($format);
+        if ($type->coversPeriod()) {
+            $filters = ReportPeriod::fillDays($filters, now());
+        }
+        $this->limits->assertFits($user, $type, $format, $filters);
         ksort($filters);
         $fingerprint = hash('sha256', json_encode([
             'user_id' => $user->id,

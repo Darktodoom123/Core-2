@@ -1,4 +1,5 @@
 import type { AssetStatusValue } from './workspace-assets';
+import type { CredentialLineViewModel } from './workspace-credential-line';
 import type { DispatchResourceHosSummaryViewModel } from './workspace-dispatch';
 import type { StatusViewModel } from './workspace-shell';
 
@@ -37,6 +38,7 @@ export interface ProjectPhaseViewModel {
         operational_asset_id: number;
         code: string;
         name: string;
+        crane_type?: CraneType | null;
         status: string;
         kind: 'reservation' | 'maintenance';
         starts_at: string;
@@ -62,13 +64,17 @@ export interface ProjectShiftViewModel {
         name: string;
         assignment_type: 'driver' | 'crane_operator';
         response: string;
+        crane_certificate?: CraneCertificateViewModel | null;
     }>;
     assets?: Array<{
         id: number;
         code: string;
         name: string;
+        crane_type?: CraneType | null;
         status: string;
     }>;
+    /** The shift's crane types once its crew is saved. */
+    crane_types?: CraneType[];
 }
 
 export interface AssignmentScheduleConflictViewModel {
@@ -78,10 +84,40 @@ export interface AssignmentScheduleConflictViewModel {
     scheduled_end: string | null;
 }
 
+/** The type of a crane; a unit with no or an unknown type has null. */
+export type CraneType = 'mobile_cranes' | 'tower_cranes';
+
+/** The job's crane types after the save, sorted and joined with "+". */
+export type CraneTypeKey = CraneType | 'mobile_cranes+tower_cranes';
+
+/** What a person's valid operator certificates name (BR-ASG-009). Compare `types` as sets; never read `names`. */
+export interface CraneCertificateViewModel {
+    /** Against the saved job, without what is picked on the page. */
+    status: 'match' | 'mismatch' | 'not_stated' | 'not_compared';
+    types: (CraneType | 'other_cranes')[];
+    names: string[];
+}
+
+/** One tick: "I checked that this person may operate this crane". */
+export interface CraneTypeConfirmation {
+    user_id: number;
+    crane_type: CraneTypeKey;
+}
+
 export interface PersonnelCandidateWarningViewModel {
     code: string;
     severity: 'warning' | 'danger';
     message: string;
+}
+
+/** Another open job of this person on the Manila day(s) of the job being staffed. */
+export interface CandidateDayJobViewModel {
+    job_id: number;
+    reference: string;
+    /** Null together with `ends_at` when the job has no full schedule yet. */
+    starts_at: string | null;
+    ends_at: string | null;
+    status: StatusViewModel<string>;
 }
 
 export interface PersonnelCandidateViewModel {
@@ -92,12 +128,20 @@ export interface PersonnelCandidateViewModel {
     eligible: boolean;
     reasons: string[];
     availability: StatusViewModel<
-        'available' | 'assigned' | 'unavailable' | 'on_leave' | 'not_recorded'
+        | 'available'
+        | 'assigned'
+        | 'on_job_now'
+        | 'unavailable'
+        | 'on_leave'
+        | 'not_recorded'
     >;
     account_status: StatusViewModel<'active' | 'inactive' | 'suspended'>;
     credential: {
         kind: 'driver_license' | 'operator_certification' | null;
         label: string;
+        /** The certificate itself, e.g. "TESDA NC II"; null when not recorded. */
+        name?: string | null;
+        kind_label?: string;
         status:
             | 'valid'
             | 'missing'
@@ -108,10 +152,28 @@ export interface PersonnelCandidateViewModel {
         expires_at: string | null;
         expires_soon?: boolean;
     };
+    on_job_now?: {
+        id: number;
+        reference: string;
+        title: string;
+        status: StatusViewModel<string>;
+    } | null;
+    /** At most five; `jobs_that_day_total` counts them all. */
+    jobs_that_day?: CandidateDayJobViewModel[];
+    jobs_that_day_total?: number;
     hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    /** False when the job is on another day than the hours in `hos_summary`. */
+    hos_applies_to_job?: boolean;
+    /** Null for a driver. */
+    crane_certificate?: CraneCertificateViewModel | null;
     warnings?: PersonnelCandidateWarningViewModel[];
     schedule_conflicts: AssignmentScheduleConflictViewModel[];
     already_assigned: boolean;
+    /** This person's latest decline of this job; informs only, they stay selectable. */
+    declined_this_job?: {
+        reason: string | null;
+        responded_at: string | null;
+    } | null;
 }
 
 export interface AssetCandidateViewModel {
@@ -119,6 +181,7 @@ export interface AssetCandidateViewModel {
     code: string;
     name: string;
     subtype: string | null;
+    crane_type?: CraneType | null;
     capacity: string | null;
     assignment_type:
         | 'truck'
@@ -151,4 +214,20 @@ export interface CandidatePageViewModel<T> {
     job_version: number;
     schedule_fingerprint: string;
     error: string | null;
+}
+
+/** Who "Assign to a job" sends to the picker, or why nobody is ticked. */
+export interface PersonnelPrefillViewModel {
+    person: PersonnelCandidateViewModel | null;
+    notice: string | null;
+}
+
+/** The certificate the server adds to each suggested crew member. */
+export interface WithCredential {
+    credential?: CredentialLineViewModel | null;
+}
+
+/** The certificate the server adds to each option for a blocked resource. */
+export interface WithCandidateCredential {
+    candidate_credential?: CredentialLineViewModel | null;
 }

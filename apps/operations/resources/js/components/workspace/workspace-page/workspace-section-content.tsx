@@ -92,7 +92,10 @@ export function WorkspaceSectionContent({
             ) : !sectionReady ? (
                 <WorkspaceSectionLoading section={availableSection} />
             ) : (
+                // A boundary per section: without it React keeps the section the
+                // user leaves, and any dialog it opened, until the next one loads.
                 <Suspense
+                    key={sectionViewKey}
                     fallback={
                         <WorkspaceSectionLoading section={availableSection} />
                     }
@@ -106,10 +109,7 @@ export function WorkspaceSectionContent({
                             }
                             incidents={props.activeSosIncidents}
                             history={props.sosHistory ?? []}
-                            escalationContacts={
-                                props.sosEmergencyContacts ?? []
-                            }
-                            historyLoading={!('sosHistory' in props)}
+                            escalationContacts={props.sosEmergencyContacts}
                             initialTab={
                                 pageParams.get('sos_tab') === 'history'
                                     ? 'history'
@@ -127,12 +127,15 @@ export function WorkspaceSectionContent({
                             assets={props.assets ?? []}
                             assetsTotal={props.assets_total}
                             fuelRequests={props.fuelRequests ?? []}
+                            flaggedRefuels={props.fuelRequests_stats?.anomalies}
                             locations={props.locations ?? []}
                             activeSosIncidents={props.activeSosIncidents}
                             approvals={props.approvals ?? []}
                             users={props.users ?? []}
                             gptRecommendations={props.gptRecommendations ?? []}
                             handledToday={props.handledToday}
+                            crewStanding={props.crewStanding}
+                            heldUnitTotal={props.badges?.blocking_assets}
                             capabilities={props.capabilities}
                             availableSections={availableSections}
                             refresh={refreshState.tracking}
@@ -142,7 +145,10 @@ export function WorkspaceSectionContent({
                         />
                     ) : availableSection === 'assign' ? (
                         <AssignWorkspace
-                            users={props.dispatchResourceUsers ?? []}
+                            operators={props.operators}
+                            canViewReports={availableSections.includes(
+                                'reports',
+                            )}
                             assets={props.assets ?? []}
                             jobs={props.jobs ?? []}
                             planning={props.projectPlanning}
@@ -219,7 +225,6 @@ export function WorkspaceSectionContent({
                             activeSosIncidents={props.activeSosIncidents}
                             sosHistory={props.sosHistory ?? []}
                             capabilities={props.capabilities}
-                            total={props.jobReports_total}
                             pagination={props.jobReports_pagination}
                         />
                     ) : availableSection === 'notifications' ? (
@@ -228,6 +233,7 @@ export function WorkspaceSectionContent({
                             notifications={props.notifications ?? []}
                             total={props.notifications_total}
                             hasMore={props.notifications_has_more ?? false}
+                            categoryCounts={props.notifications_category_counts}
                             unreadCount={unreadNotificationCount}
                             availableSections={availableSections}
                             onNavigate={changeSection}

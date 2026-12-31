@@ -24,12 +24,15 @@ export const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'serviceRequests',
         'assets',
         'assets_total',
+        'assets_pagination',
         'fuelRequests',
+        'fuelRequests_stats',
         'locations',
         'approvals',
         'users',
         'gptRecommendations',
         'handledToday',
+        'crewStanding',
     ],
     dispatch: [
         'projectPlanning',
@@ -45,13 +48,7 @@ export const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'dispatchResourceUsers',
         'gptRecommendations',
     ],
-    assign: [
-        'projectPlanning',
-        'jobs',
-        'assets',
-        'assets_total',
-        'dispatchResourceUsers',
-    ],
+    assign: ['projectPlanning', 'operators', 'jobs', 'assets', 'assets_total'],
     assets: [
         'assets',
         'assets_total',
@@ -89,6 +86,7 @@ export const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'notifications',
         'notifications_total',
         'notifications_has_more',
+        'notifications_category_counts',
     ],
     archive: ['archivedJobs', 'archivedJobs_total', 'archivedJobs_pagination'],
     'gpt-recommendations': [

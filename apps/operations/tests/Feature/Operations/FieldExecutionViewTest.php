@@ -67,7 +67,7 @@ it('routes active office users to recorded execution evidence without preparatio
         'kind' => 'operator_certification',
         'credential_number' => 'OP-FUTURE-1',
         'credential_type' => 'crane_operator',
-        'issued_at' => now()->addDay(),
+        'issued_at' => now()->addDays(2),
         'expires_at' => now()->addYear(),
         'status' => 'active',
     ]);
@@ -101,15 +101,16 @@ it('routes active office users to recorded execution evidence without preparatio
             ->component('dispatch-detail')
             ->where('job.status.value', DispatchStatus::Working->value)
             ->missing('progression')
-            ->where('job.personnel_assignments.0.credential.status', 'Missing')
-            ->where('job.personnel_assignments.1.credential.status', 'Not yet valid')
+            ->where('job.personnel_assignments.0.credential.status', 'missing')
+            ->where('job.personnel_assignments.1.credential.status', 'not_yet_valid')
             ->where('execution.status.value', DispatchStatus::Working->value)
             ->has('execution.milestones', 1)
             ->where('execution.site.latest_location.latitude', 14.58)
             ->where('execution.site.latest_location.user.name', 'Execution Manager')
             ->where('execution.site.latest_location.captured_at', $capturedAt->toIso8601String())
             ->where('execution.site.latest_location.received_at', $receivedAt->toIso8601String())
-            ->has('execution.activity', 2)
+            ->has('execution.activity', 4)
+            ->where('execution.activity', fn ($activity): bool => $activity->countBy('kind')->all() == ['crew' => 2, 'location' => 1, 'status' => 1])
         );
 });
 

@@ -7,18 +7,14 @@ namespace App\Platform\Workspace\Queries;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Models\Notification;
 use App\Platform\Safety\Enums\SosIncidentStatus;
 use App\Platform\Safety\Models\SosIncident;
-use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 
@@ -28,9 +24,15 @@ use Illuminate\Support\Facades\Schema;
  */
 final class WorkspaceBadgesQuery
 {
+    public function __construct(
+        private readonly DispatchAttentionRules $attention,
+        private readonly DispatchDeskIncomingQuery $incoming,
+    ) {}
+
     /**
      * @return array{
      *     jobs: int,
+     *     dispatch_needs_action: array{total: int, incoming: int, declined: int, delayed: int, ready_to_send: int, plan_missing: int},
      *     pending_approvals: int,
      *     unread_notifications: int,
      *     blocking_assets: int,
@@ -41,9 +43,7 @@ final class WorkspaceBadgesQuery
      */
     public function forUser(User $user, ?int $activeSosCount = null): array
     {
-        $jobs = Gate::forUser($user)->allows('viewAny', DispatchJob::class)
-            ? DispatchJob::query()->visibleTo($user)->count()
-            : 0;
+        $dispatch = $this->dispatchCounts($user);
 
         $approvalKinds = ApprovalRequest::pendingDispatchKindsFor($user);
         $pendingApprovals = $approvalKinds === []
@@ -65,9 +65,9 @@ final class WorkspaceBadgesQuery
             ->whereNull('read_at')
             ->count();
 
-        // Blocked (non-dispatchable) assets per sidebar page, aligned with WorkspaceAssetsViewModel in one query.
+        // Assets someone must act on per sidebar page: the same rule as the Fleet "Needs attention" filter.
         $blockingKinds = Gate::forUser($user)->allows('viewAny', OperationalAsset::class)
-            ? $this->applyNonDispatchableFilter(OperationalAsset::query()->visibleTo($user))
+            ? NonDispatchableAssetFilter::needsAttention(OperationalAsset::query()->visibleTo($user))
                 ->toBase()
                 ->selectRaw('kind, count(*) as aggregate')
                 ->groupBy('kind')
@@ -79,14 +79,25 @@ final class WorkspaceBadgesQuery
             ->map(static fn (array $kinds): int => (int) $blockingKinds->only($kinds)->sum())
             ->all();
 
+        // An approved request still waits for whoever may release it, as on Today.
+        $waitingFuel = ['forwarded', 'submitted', ...($user->can(PermissionName::FuelVerify->value) ? ['approved'] : [])];
         $pendingFuel = Gate::forUser($user)->allows('viewAny', FuelRequest::class)
-            ? FuelRequest::query()->visibleTo($user)->whereIn('status', ['forwarded', 'submitted'])->count()
+            ? FuelRequest::query()->visibleTo($user)->whereIn('status', $waitingFuel)->count()
             : 0;
 
         $resolvedActiveSos = $activeSosCount ?? $this->countActiveSos($user);
 
         return [
-            'jobs' => $jobs,
+            'jobs' => $dispatch['jobs'],
+            'dispatch_needs_action' => [
+                'total' => $dispatch['incoming'] + $dispatch['open_needing_action'],
+                // `delayed` counts jobs that are late or delayed (FR-DSP-054).
+                'incoming' => $dispatch['incoming'],
+                'declined' => $dispatch['declined'],
+                'delayed' => $dispatch['delayed'],
+                'ready_to_send' => $dispatch['ready_to_send'],
+                'plan_missing' => $dispatch['plan_missing'],
+            ],
             'pending_approvals' => $pendingApprovals,
             'unread_notifications' => $unreadNotifications,
             'blocking_assets' => $blockingAssets,
@@ -97,116 +108,56 @@ final class WorkspaceBadgesQuery
     }
 
     /**
-     * Mirror WorkspaceAssetsViewModel / AssetInspectionReadiness / AssetPermitCompliance
-     * non-dispatchable conditions inside a single SQL query (status, open blocking
-     * work orders, missing/invalidated workshop inspection, or blocking permit).
+     * One query for every dispatch count, so the shell stays within its query budget.
      *
-     * @param  Builder<OperationalAsset>  $query
-     * @return Builder<OperationalAsset>
+     * @return array{jobs: int, declined: int, delayed: int, ready_to_send: int, plan_missing: int, open_needing_action: int, incoming: int}
      */
-    private function applyNonDispatchableFilter(Builder $query): Builder
+    private function dispatchCounts(User $user): array
     {
-        $today = CarbonImmutable::now('Asia/Manila')->toDateString();
-        $requiredPermits = (array) config('fleet.required_permits', []);
-        $blockMissingPermits = (bool) config('fleet.block_missing_permits', false);
-
-        return $query->where(static function (Builder $blocked) use ($today, $requiredPermits, $blockMissingPermits): void {
-            // 1. Operational status prevents dispatch.
-            $blocked->whereNotIn('operational_assets.status', [
-                AssetStatus::Available->value,
-                AssetStatus::ReadyForService->value,
-            ]);
-
-            // 2. Open dispatch-blocking maintenance work order.
-            $blocked->orWhereHas('maintenanceWorkOrders', static function (Builder $orders): void {
-                $orders->where('dispatch_blocking', true)->whereNull('released_at');
-            });
-
-            // 3. Missing or invalidated workshop inspection clearance (BR-AST-007).
-            $blocked->orWhereNotExists(static function (QueryBuilder $passing): void {
-                $passing->selectRaw('1')
-                    ->from('inspections as p')
-                    ->whereColumn('p.operational_asset_id', 'operational_assets.id')
-                    ->where('p.result', 'passed')
-                    ->whereNotNull('p.completed_at')
-                    ->whereNotExists(static function (QueryBuilder $newerInspection): void {
-                        $newerInspection->selectRaw('1')
-                            ->from('inspections as later_i')
-                            ->whereColumn('later_i.operational_asset_id', 'p.operational_asset_id')
-                            ->whereNotNull('later_i.completed_at')
-                            ->where(static function (QueryBuilder $tieBreak): void {
-                                $tieBreak->whereColumn('later_i.completed_at', '>', 'p.completed_at')
-                                    ->orWhere(static function (QueryBuilder $sameTime): void {
-                                        $sameTime->whereColumn('later_i.completed_at', '=', 'p.completed_at')
-                                            ->whereColumn('later_i.id', '>', 'p.id');
-                                    });
-                            });
-                    })
-                    ->whereNotExists(static function (QueryBuilder $defectiveDvir): void {
-                        $defectiveDvir->selectRaw('1')
-                            ->from('dvir_inspections as d')
-                            ->whereColumn('d.operational_asset_id', 'p.operational_asset_id')
-                            ->whereColumn('d.completed_at', '>', 'p.completed_at')
-                            ->where(static function (QueryBuilder $defectFlag): void {
-                                $defectFlag->where('d.has_defects', true)
-                                    ->orWhere('d.critical_defects_count', '>', 0);
-                            })
-                            ->whereNotExists(static function (QueryBuilder $newerDvir): void {
-                                $newerDvir->selectRaw('1')
-                                    ->from('dvir_inspections as later_d')
-                                    ->whereColumn('later_d.operational_asset_id', 'd.operational_asset_id')
-                                    ->where(static function (QueryBuilder $tieBreak): void {
-                                        $tieBreak->whereColumn('later_d.completed_at', '>', 'd.completed_at')
-                                            ->orWhere(static function (QueryBuilder $sameTime): void {
-                                                $sameTime->whereColumn('later_d.completed_at', '=', 'd.completed_at')
-                                                    ->whereColumn('later_d.id', '>', 'd.id');
-                                            });
-                                    });
-                            });
-                    });
-            });
-
-            // 4. Required permit expired/revoked (or missing when FLEET_BLOCK_MISSING_PERMITS is enabled).
-            foreach ($requiredPermits as $kind => $categories) {
-                $categoryList = is_array($categories) ? array_values(array_filter($categories, 'is_string')) : [];
-                if ($categoryList === []) {
-                    continue;
-                }
-
-                $blocked->orWhere(static function (Builder $kindGroup) use ($kind, $categoryList, $today, $blockMissingPermits): void {
-                    $kindGroup->whereRaw('LOWER(operational_assets.kind) = ?', [strtolower((string) $kind)])
-                        ->where(static function (Builder $categoryGroup) use ($categoryList, $today, $blockMissingPermits): void {
-                            foreach ($categoryList as $category) {
-                                $categoryGroup->orWhere(static function (Builder $permitCheck) use ($category, $today, $blockMissingPermits): void {
-                                    if (! $blockMissingPermits) {
-                                        $permitCheck->whereExists(static function (QueryBuilder $existing) use ($category): void {
-                                            $existing->selectRaw('1')
-                                                ->from('asset_documents as ad_any')
-                                                ->whereColumn('ad_any.operational_asset_id', 'operational_assets.id')
-                                                ->whereNull('ad_any.deleted_at')
-                                                ->where('ad_any.category', $category)
-                                                ->where('ad_any.status', '!=', AssetDocumentStatus::Superseded->value);
-                                        });
-                                    }
-
-                                    $permitCheck->whereNotExists(static function (QueryBuilder $valid) use ($category, $today): void {
-                                        $valid->selectRaw('1')
-                                            ->from('asset_documents as ad_valid')
-                                            ->whereColumn('ad_valid.operational_asset_id', 'operational_assets.id')
-                                            ->whereNull('ad_valid.deleted_at')
-                                            ->where('ad_valid.category', $category)
-                                            ->where('ad_valid.status', AssetDocumentStatus::Active->value)
-                                            ->where(static function (QueryBuilder $expiry) use ($today): void {
-                                                $expiry->whereNull('ad_valid.expires_at')
-                                                    ->orWhereDate('ad_valid.expires_at', '>=', $today);
-                                            });
-                                    });
-                                });
-                            }
-                        });
-                });
+        $queries = array_filter(['incoming' => $this->incoming->totalQuery($user)]);
+        if (Gate::forUser($user)->allows('viewAny', DispatchJob::class)) {
+            $declined = fn (Builder $job) => $this->attention->declined($job, $user);
+            $delayed = fn (Builder $job) => $this->attention->lateOrDelayed($job);
+            $visible = static fn (): Builder => DispatchJob::query()->visibleTo($user);
+            $waiting = [$declined, $delayed];
+            // Same permission as the desk's cause (DispatchAttentionRules).
+            if ($user->can(PermissionName::DispatchActivate->value)) {
+                $ready = fn (Builder $job) => $this->attention->readyToSend($job);
+                $unplanned = fn (Builder $job) => $this->attention->unsentWithoutPlan($job);
+                $queries['ready_to_send'] = $visible()->where($ready)->toBase();
+                $queries['plan_missing'] = $visible()->where($unplanned)->toBase();
+                array_push($waiting, $ready, $unplanned);
             }
-        });
+            $queries += [
+                'jobs' => $visible()->toBase(),
+                'declined' => $visible()->where($declined)->toBase(),
+                'delayed' => $visible()->where($delayed)->toBase(),
+                'open_needing_action' => $visible()
+                    ->where(static function (Builder $any) use ($waiting): void {
+                        foreach ($waiting as $reason) {
+                            $any->orWhere($reason);
+                        }
+                    })
+                    ->toBase(),
+            ];
+        }
+
+        $combined = null;
+        foreach ($queries as $name => $query) {
+            $query->selectRaw("'{$name}' as name, COUNT(*) as aggregate");
+            $combined = $combined === null ? $query : $combined->unionAll($query);
+        }
+        $counts = $combined?->pluck('aggregate', 'name') ?? collect();
+
+        return [
+            'jobs' => (int) $counts->get('jobs', 0),
+            'declined' => (int) $counts->get('declined', 0),
+            'delayed' => (int) $counts->get('delayed', 0),
+            'ready_to_send' => (int) $counts->get('ready_to_send', 0),
+            'plan_missing' => (int) $counts->get('plan_missing', 0),
+            'open_needing_action' => (int) $counts->get('open_needing_action', 0),
+            'incoming' => (int) $counts->get('incoming', 0),
+        ];
     }
 
     private function countActiveSos(User $user): int

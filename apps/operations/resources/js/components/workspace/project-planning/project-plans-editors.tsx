@@ -95,6 +95,7 @@ export function ProjectPlansEditors({ state }: { state: ProjectPlansState }) {
                 editPhase.shifts.some((s) => s.id === editor.shift) && (
                     <SwapAssetForm
                         plan={editPlan}
+                        allocations={editPhase.allocations}
                         shift={editPhase.shifts.find(
                             (s) => s.id === editor.shift,
                         )!}

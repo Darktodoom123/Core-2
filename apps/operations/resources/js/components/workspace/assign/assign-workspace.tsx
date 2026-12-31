@@ -1,20 +1,20 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { buttonVariants } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
-import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
+import { OperatorRoster } from '@/components/workspace/assign/roster/operator-roster';
 import { DispatchResources } from '@/components/workspace/dispatch-desk/dispatch-resources';
 import { ResourceCoverageWorkspace } from '@/components/workspace/project-planning-workspace';
 import { localDateKey } from '@/lib/date-utils';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
-    DispatchResourceUserViewModel,
     ProjectPlanningViewModel,
 } from '@/types/workspace';
+import type { OperatorRosterViewModel } from '@/types/workspace-dispatch';
 
-export type AssignTab = 'people' | 'equipment' | 'coverage' | 'hours';
+export type AssignTab = 'people' | 'equipment' | 'coverage';
 
 /** The tab named by `assign_tab`; Operators (`people`) by default. */
 export function assignTabFromUrl(url: string): AssignTab {
@@ -29,33 +29,25 @@ export function assignTabFromUrl(url: string): AssignTab {
         return 'equipment';
     }
 
-    if (value === 'hours') {
-        return 'hours';
-    }
-
     return 'people';
-}
-
-/** The operator search term named by `operator_search`, if present. */
-export function operatorSearchFromUrl(url: string): string {
-    const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
-
-    return (new URLSearchParams(query).get('operator_search') ?? '').trim();
 }
 
 /**
  * Assign (Penpot M15, M19, M20): Operators, Equipment, and Coverage plans.
- * Assigning crew to a job starts from that dispatch, so rows link to the
- * dispatch and the docked inspector shows non-PII qualifications and HoS.
+ * An operator's details list the jobs that still need them; assigning is done
+ * on that dispatch.
  */
 export function AssignWorkspace({
-    users,
+    operators,
+    canViewReports,
     assets,
     jobs,
     planning,
     refreshing,
 }: {
-    users: DispatchResourceUserViewModel[];
+    /** Undefined while loading, null without permission to see the roster. */
+    operators: OperatorRosterViewModel | null | undefined;
+    canViewReports: boolean;
     assets: AssetViewModel[];
     jobs: DispatchJobViewModel[];
     planning?: ProjectPlanningViewModel | null;
@@ -64,34 +56,13 @@ export function AssignWorkspace({
     const { url } = usePage();
     const [prevUrl, setPrevUrl] = useState(url);
     const [tab, setTab] = useState<AssignTab>(() => assignTabFromUrl(url));
-    const [operatorSearch, setOperatorSearch] = useState<string>(() =>
-        operatorSearchFromUrl(url),
-    );
     const [today] = useState(() => localDateKey(new Date()));
 
     if (url !== prevUrl) {
-        const prevSearch = operatorSearchFromUrl(prevUrl);
-        const nextSearch = operatorSearchFromUrl(url);
         setPrevUrl(url);
         setTab(assignTabFromUrl(url));
-
-        if (nextSearch !== prevSearch) {
-            setOperatorSearch(nextSearch);
-        }
     }
 
-    const operatorCount = useMemo(
-        () =>
-            users.filter(
-                (user) =>
-                    ['driver', 'crane_operator', 'field_foreman'].includes(
-                        user.role ?? '',
-                    ) ||
-                    user.availability_status !== null ||
-                    user.has_credentials,
-            ).length,
-        [users],
-    );
     const coverageCount = planning?.projects?.length ?? 0;
 
     const [createRequest, setCreateRequest] = useState(0);
@@ -170,7 +141,7 @@ export function AssignWorkspace({
                             {
                                 value: 'people',
                                 label: 'Operators',
-                                count: operatorCount,
+                                count: operators?.meta.roster_total,
                             },
                             {
                                 value: 'coverage',
@@ -182,7 +153,7 @@ export function AssignWorkspace({
                             },
                         ]}
                     />
-                    {(tab === 'hours' || tab === 'equipment') && (
+                    {tab === 'equipment' && (
                         <button
                             type="button"
                             onClick={() => changeTab('people')}
@@ -213,18 +184,7 @@ export function AssignWorkspace({
                 )}
             </div>
 
-            {tab === 'hours' ? (
-                <div
-                    role="tabpanel"
-                    id="assign-panel-hours"
-                    aria-labelledby="assign-tab-people"
-                    className="p-4 md:p-6"
-                >
-                    <div className="mx-auto max-w-[1600px]">
-                        <ShiftHistoryLog />
-                    </div>
-                </div>
-            ) : tab !== 'coverage' ? (
+            {tab !== 'coverage' ? (
                 <div
                     role="tabpanel"
                     id="assign-panel-people"
@@ -232,19 +192,22 @@ export function AssignWorkspace({
                     className="p-4 md:p-6"
                 >
                     <div className="mx-auto max-w-[1600px]">
-                        <DispatchResources
-                            users={users}
-                            assets={assets}
-                            jobs={jobs}
-                            initialDate={today}
-                            initialQuery={operatorSearch}
-                            returnTo={url}
-                            refreshing={refreshing}
-                            controlledKind={
-                                tab === 'equipment' ? 'assets' : 'people'
-                            }
-                            fullPage
-                        />
+                        {tab === 'equipment' ? (
+                            <DispatchResources
+                                users={[]}
+                                assets={assets}
+                                jobs={jobs}
+                                initialDate={today}
+                                returnTo={url}
+                                refreshing={refreshing}
+                                fullPage
+                            />
+                        ) : (
+                            <OperatorRoster
+                                operators={operators}
+                                canViewReports={canViewReports}
+                            />
+                        )}
                     </div>
                 </div>
             ) : (

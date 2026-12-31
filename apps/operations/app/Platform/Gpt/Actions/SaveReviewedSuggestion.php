@@ -35,10 +35,11 @@ final class SaveReviewedSuggestion
     /**
      * @param  list<array{user_id: int, assignment_type: string}>  $personnel
      * @param  list<array{operational_asset_id: int, assignment_type: string}>  $assets
+     * @param  list<array{user_id: int, crane_type: string}>  $craneTypeConfirmations
      */
-    public function handle(User $actor, DispatchJob $job, array $personnel, array $assets, int $version, int $adviceId): DispatchJob
+    public function handle(User $actor, DispatchJob $job, array $personnel, array $assets, int $version, int $adviceId, array $craneTypeConfirmations = []): DispatchJob
     {
-        return DB::transaction(function () use ($actor, $job, $personnel, $assets, $version, $adviceId): DispatchJob {
+        return DB::transaction(function () use ($actor, $job, $personnel, $assets, $version, $adviceId, $craneTypeConfirmations): DispatchJob {
             // Lock order everywhere: dispatch job first, then its recommendation.
             $lockedJob = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
             $recommendation = GptRecommendation::query()->lockForUpdate()->find($adviceId);
@@ -51,7 +52,7 @@ final class SaveReviewedSuggestion
                 $this->settle($actor, $lockedJob, $recommendation, $personnel, $assets);
             }
 
-            return $this->assign->handle($actor, $job, $personnel, $assets, $version);
+            return $this->assign->handle($actor, $job, $personnel, $assets, $version, $craneTypeConfirmations);
         });
     }
 

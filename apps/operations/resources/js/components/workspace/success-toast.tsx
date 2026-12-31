@@ -40,6 +40,13 @@ export function successToastKey(flash: WorkspaceFlash): number {
     return nextFlashKey;
 }
 
+const silenced = new WeakSet<WorkspaceFlash>();
+
+/** For a message the screen already gives in its own words. */
+export function silenceFlash(flash: WorkspaceFlash): void {
+    silenced.add(flash);
+}
+
 export interface SuccessToastAction {
     label: string;
     onClick: () => void;
@@ -130,7 +137,7 @@ export function SuccessToast({ flash, action }: SuccessToastProps) {
         <div
             role="region"
             aria-label="Notifications"
-            className="pointer-events-none fixed top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.5rem)] right-4 left-4 z-(--z-toast) flex justify-center sm:right-6 sm:left-auto sm:w-[min(32rem,calc(100vw-3rem))] sm:justify-end"
+            className="pointer-events-none fixed top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.5rem)] right-4 left-4 z-(--z-toast) flex justify-center sm:right-6 sm:left-auto sm:w-[min(32rem,calc(100vw-3rem))] sm:justify-end [body:has([data-sos-actions])_&]:top-auto [body:has([data-sos-actions])_&]:bottom-4"
         >
             {!dismissed && !modalOpen && (
                 <div
@@ -178,6 +185,10 @@ export function SuccessToast({ flash, action }: SuccessToastProps) {
             )}
         </div>
     );
+
+    if (silenced.has(flash)) {
+        return null;
+    }
 
     if (typeof document !== 'undefined') {
         return createPortal(toastNode, document.body);

@@ -131,7 +131,6 @@ export function FilterButton({
         <button
             type="button"
             aria-pressed={pressed}
-            aria-label={`${label} (${count})`}
             onClick={onClick}
             className={cn(
                 'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden md:min-h-9',
@@ -140,7 +139,7 @@ export function FilterButton({
                     : 'text-ink-soft hover:text-ink',
             )}
         >
-            {label}
+            {label}{' '}
             <span
                 aria-hidden="true"
                 className={cn(
@@ -154,6 +153,8 @@ export function FilterButton({
             >
                 {count}
             </span>
+            {/* Named by its words, so the spoken name matches what is shown. */}
+            <span className="sr-only">({count})</span>
         </button>
     );
 }

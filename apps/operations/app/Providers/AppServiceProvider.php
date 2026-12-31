@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Platform\Integrations\Data\IntegrationCallerContext;
+use App\Platform\Reporting\Enums\ReportExportType;
 use App\Platform\Workspace\Support\WorkspacePerformanceCollector;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -75,6 +76,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('downloads', static fn (Request $request): Limit => Limit::perMinute(60)->by($request->user()?->id ?: $request->ip() ?: 'unknown'));
 
         RateLimiter::for('exports', static fn (Request $request): Limit => Limit::perMinute(10)->by($request->user()?->id ?: $request->ip() ?: 'unknown'));
+
+        // Counting locations reads pages from the tracking service, so it gets the limit of an export, in its own bucket.
+        RateLimiter::for('export-estimates', static function (Request $request): Limit {
+            $isLocations = $request->query('export_type') === ReportExportType::LocationAudit->value;
+
+            return Limit::perMinute($isLocations ? 10 : 60)
+                ->by(($isLocations ? 'locations:' : 'other:').($request->user()?->id ?: $request->ip() ?: 'unknown'));
+        });
 
         RateLimiter::for('gpt', static fn (Request $request): Limit => Limit::perMinute(10)->by($request->user()?->id ?: $request->ip() ?: 'unknown'));
         RateLimiter::for('gpt-governance', static fn (Request $request): Limit => Limit::perMinute(60)->by($request->user()?->id ?: $request->ip() ?: 'unknown'));

@@ -4,7 +4,7 @@ import { humanize } from '@/lib/formatters';
 import {
     capitalize,
     hasResourceOverlap,
-    operatorGroupOf,
+    isOnJobNow,
     resourceCommitments,
 } from './dispatch-resources-helpers';
 import type {
@@ -22,13 +22,13 @@ export function useDispatchResources({
     refreshing,
     selectedJob,
     onSelectJob,
-    controlledKind,
     fullPage = false,
 }: DispatchResourcesProps) {
     const [internalKind, setInternalKind] = useState<'people' | 'assets'>(
         'people',
     );
-    const kind = controlledKind ?? internalKind;
+    // The full page is equipment; operators have their own roster on Assign.
+    const kind = fullPage ? 'assets' : internalKind;
     const [query, setQuery] = useState(initialQuery);
     const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
 
@@ -37,12 +37,8 @@ export function useDispatchResources({
         setQuery(initialQuery);
     }
 
-    const [quickFilter, setQuickFilter] = useState<
-        'all' | 'attention' | 'free'
-    >('all');
     const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
     const [inspectorDismissed, setInspectorDismissed] = useState(false);
-    const [openFullOperator, setOpenFullOperator] = useState(false);
     const jobDate = selectedJob?.scheduled_start
         ? localDateKey(new Date(selectedJob.scheduled_start))
         : null;
@@ -58,53 +54,30 @@ export function useDispatchResources({
             : defaultDate;
 
     const allRows = useMemo<ResourceRow[]>(() => {
-        const people = users
-            .filter(
-                (user) =>
-                    ['driver', 'crane_operator', 'field_foreman'].includes(
-                        user.role ?? '',
-                    ) ||
-                    user.availability_status !== null ||
-                    user.has_credentials,
-            )
-            .map((user) => {
-                const creds = user.credential_summaries ?? [];
-                const hasExpiredCred = creds.some(
-                    (c) =>
-                        c.validity_status === 'expired' ||
-                        c.validity_status === 'revoked',
-                );
-                const hosReached = Boolean(
-                    user.hos_summary?.dole_limit_reached,
-                );
+        const people = users.map((user) => {
+            const { state } = user.readiness;
 
-                return {
-                    id: user.id,
-                    name: user.name,
-                    detail:
-                        user.role_label ?? humanize(user.role ?? 'Operator'),
-                    status:
-                        !user.is_active || user.suspended_at
-                            ? 'Account unavailable'
-                            : user.availability_status
-                              ? capitalize(humanize(user.availability_status))
-                              : 'Availability not recorded',
-                    unrecorded:
-                        Boolean(user.is_active) &&
-                        !user.suspended_at &&
-                        !user.availability_status,
-                    warning:
-                        !user.is_active ||
-                        Boolean(user.suspended_at) ||
-                        hasExpiredCred ||
-                        hosReached ||
-                        Boolean(
-                            user.availability_status &&
-                            user.availability_status !== 'available',
-                        ),
-                    user,
-                };
-            });
+            return {
+                id: user.id,
+                name: user.name,
+                detail: user.role_label ?? humanize(user.role ?? 'Operator'),
+                status:
+                    !user.is_active || user.suspended_at
+                        ? 'Account unavailable'
+                        : user.availability_status
+                          ? capitalize(humanize(user.availability_status))
+                          : 'Availability not recorded',
+                unrecorded:
+                    Boolean(user.is_active) &&
+                    !user.suspended_at &&
+                    !user.availability_status,
+                warning:
+                    state === 'blocked' ||
+                    state === 'unavailable' ||
+                    Boolean(user.hos_summary?.dole_limit_reached),
+                user,
+            };
+        });
         const equipment = assets.map((asset) => ({
             id: asset.id,
             name: `${asset.code} · ${asset.name}`,
@@ -128,9 +101,15 @@ export function useDispatchResources({
         const mapped = (kind === 'people' ? people : equipment).map((row) => {
             const commitments = resourceCommitments(jobs, kind, row.id, date);
             const hasOverlap = hasResourceOverlap(commitments);
+            const onJobNow =
+                date === localDateKey(new Date()) && isOnJobNow(commitments);
+            const isFreeByRecord =
+                kind === 'people' && row.status === 'Available';
 
             return {
                 ...row,
+                status:
+                    onJobNow && isFreeByRecord ? 'On a job now' : row.status,
                 commitments,
                 hasOverlap,
             };
@@ -140,63 +119,26 @@ export function useDispatchResources({
             return mapped;
         }
 
-        return [...mapped].sort((left, right) => {
-            const rank = (row: ResourceRow) => {
-                const group = operatorGroupOf(row);
+        const needsAttention = (row: ResourceRow) =>
+            row.hasOverlap || row.warning;
 
-                return group === 'blocked' ? 0 : group === 'ready' ? 1 : 2;
-            };
-
-            return rank(left) - rank(right);
-        });
+        return [...mapped].sort(
+            (left, right) =>
+                Number(needsAttention(right)) - Number(needsAttention(left)),
+        );
     }, [assets, users, jobs, kind, date, fullPage]);
-
-    const attentionCount = useMemo(
-        () =>
-            allRows.filter((row) => operatorGroupOf(row) === 'blocked').length,
-        [allRows],
-    );
-    const freeAllDayCount = useMemo(
-        () =>
-            allRows.filter(
-                (row) =>
-                    operatorGroupOf(row) === 'ready' &&
-                    row.commitments.length === 0,
-            ).length,
-        [allRows],
-    );
 
     const rows = useMemo<ResourceRow[]>(() => {
         const term = query.trim().toLowerCase();
 
-        return allRows.filter((row) => {
-            if (
-                fullPage &&
-                kind === 'people' &&
-                quickFilter === 'attention' &&
-                operatorGroupOf(row) !== 'blocked'
-            ) {
-                return false;
-            }
-
-            if (
-                fullPage &&
-                kind === 'people' &&
-                quickFilter === 'free' &&
-                (operatorGroupOf(row) !== 'ready' || row.commitments.length > 0)
-            ) {
-                return false;
-            }
-
-            if (!term) {
-                return true;
-            }
-
-            return `${row.name} #EMP-${row.id} ${row.detail} ${row.status}`
-                .toLowerCase()
-                .includes(term);
-        });
-    }, [allRows, fullPage, kind, query, quickFilter]);
+        return allRows.filter(
+            (row) =>
+                !term ||
+                `${row.name} ${row.detail} ${row.status}`
+                    .toLowerCase()
+                    .includes(term),
+        );
+    }, [allRows, query]);
 
     const selectedRow = useMemo(() => {
         if (!fullPage || rows.length === 0 || inspectorDismissed) {
@@ -210,16 +152,6 @@ export function useDispatchResources({
         return matched ?? rows[0];
     }, [fullPage, rows, kind, selectedRowKey, inspectorDismissed]);
 
-    const firstOpenDraft = useMemo(
-        () =>
-            jobs.find((job) =>
-                ['draft', 'scheduled', 'pending_approval'].includes(
-                    job.status.value,
-                ),
-            ) ?? null,
-        [jobs],
-    );
-
     return {
         users,
         assets,
@@ -230,7 +162,6 @@ export function useDispatchResources({
         refreshing,
         selectedJob,
         onSelectJob,
-        controlledKind,
         fullPage,
         internalKind,
         setInternalKind,
@@ -239,14 +170,10 @@ export function useDispatchResources({
         setQuery,
         prevInitialQuery,
         setPrevInitialQuery,
-        quickFilter,
-        setQuickFilter,
         selectedRowKey,
         setSelectedRowKey,
         inspectorDismissed,
         setInspectorDismissed,
-        openFullOperator,
-        setOpenFullOperator,
         jobDate,
         defaultDate,
         dateContext,
@@ -254,11 +181,8 @@ export function useDispatchResources({
         setDateSelection,
         date,
         allRows,
-        attentionCount,
-        freeAllDayCount,
         rows,
         selectedRow,
-        firstOpenDraft,
     };
 }
 

@@ -14,6 +14,8 @@ export function useDirectDispatchView({
     onDirtyChange,
     onEntryFocus,
     onExitFocus,
+    waitingCount = 0,
+    onShowWaiting,
 }: DirectDispatchIntakeProps) {
     const headingRef = useRef<HTMLHeadingElement>(null);
     const entryFocusedRef = useRef(false);
@@ -27,6 +29,7 @@ export function useDirectDispatchView({
         customRequirement,
         customRequirements,
         isDirty,
+        isRestored,
         setCustomRequirement,
         setEquipmentSubtype,
         setWorkStream,
@@ -36,14 +39,12 @@ export function useDirectDispatchView({
         removeCustomRequirement,
         resetDraft,
         submit,
+        leaveQuestion,
     } = useDirectDispatchForm({
         onDirtyChange,
-        onSubmitted: () => {
-            onExitFocus?.('success');
-            onClose?.();
-        },
     });
-    const [moreOpen, setMoreOpen] = useState(false);
+    // A requirement typed halfway is easy to miss inside closed details.
+    const [moreOpen, setMoreOpen] = useState(customRequirement.trim() !== '');
     const errorList = Object.entries(form.errors).filter(
         (entry): entry is [string, string] => Boolean(entry[1]),
     );
@@ -82,9 +83,20 @@ export function useDirectDispatchView({
         }
 
         entryFocusedRef.current = true;
-        heading.focus({ preventScroll: true });
+        // With a mouse, start typing at once; on a phone the keyboard would
+        // jump up over the form, so the heading takes focus.
+        const client = window.matchMedia?.('(hover: hover) and (pointer: fine)')
+            .matches
+            ? document.getElementById('direct-dispatch-client')
+            : null;
+        (client ?? heading).focus({ preventScroll: true });
         onEntryFocus?.(heading);
     }, [onEntryFocus]);
+
+    const startOver = useCallback(() => {
+        resetDraft();
+        document.getElementById('direct-dispatch-client')?.focus();
+    }, [resetDraft]);
 
     const performExit = useCallback(
         (
@@ -158,12 +170,15 @@ export function useDirectDispatchView({
     }, [requestExit]);
 
     return {
+        leaveQuestion,
         clients,
         onBack,
         onClose,
         onDirtyChange,
         onEntryFocus,
         onExitFocus,
+        waitingCount,
+        onShowWaiting,
         headingRef,
         entryFocusedRef,
         pendingExitReason,
@@ -173,6 +188,7 @@ export function useDirectDispatchView({
         customRequirement,
         customRequirements,
         isDirty,
+        isRestored,
         setCustomRequirement,
         setEquipmentSubtype,
         setWorkStream,
@@ -181,6 +197,7 @@ export function useDirectDispatchView({
         addCustomRequirement,
         removeCustomRequirement,
         resetDraft,
+        startOver,
         submit,
         moreOpen,
         setMoreOpen,

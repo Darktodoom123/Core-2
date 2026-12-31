@@ -21,6 +21,7 @@ import type {
 
 let mockPageUrl = '/?view=overview';
 let mockEchoInstance: unknown = null;
+const mockPoll = { start: vi.fn(), stop: vi.fn() };
 
 vi.mock('@inertiajs/react', () => ({
     Head: ({ children }: { children?: React.ReactNode }) => (
@@ -52,10 +53,7 @@ vi.mock('@inertiajs/react', () => ({
         component: 'workspace',
         version: null,
     }),
-    usePoll: () => ({
-        start: vi.fn(),
-        stop: vi.fn(),
-    }),
+    usePoll: () => mockPoll,
     router: {
         visit: vi.fn(),
         get: vi.fn(),
@@ -134,6 +132,7 @@ function makeWorkspaceProps(
         serviceRequests: [],
         assets: [],
         assets_total: 0,
+        assets_pagination: null,
         fuelRequests: [],
         locations: [],
         approvals: [],
@@ -212,6 +211,30 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
     });
+
+    it('leaves recording an inspection to the asset panel, not the Fleet page header', async () => {
+        mockPageUrl = '/?view=assets';
+        window.history.replaceState({}, '', mockPageUrl);
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    initial_section: 'assets',
+                    selectedAsset: null,
+                })}
+            />,
+        );
+
+        expect(
+            await screen.findByText(
+                'No assets available',
+                {},
+                { timeout: 5000 },
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /record inspection/i }),
+        ).toBeNull();
+    }, 15000);
 
     it('requests sosEmergencyContacts for sos and sosHistory for reports, and recovers from section load failures with Retry and Go back', async () => {
         const visitMock = vi.mocked(router.visit);
@@ -311,6 +334,64 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         }
     });
 
+    it('does not refresh in the background again after Back replaced the page', () => {
+        const reloadMock = vi.mocked(router.reload);
+        const { unmount } = render(<Workspace {...makeWorkspaceProps()} />);
+
+        window.history.replaceState({}, '', '/?view=assets');
+        fireEvent(window, new PopStateEvent('popstate'));
+        const reload = reloadMock.mock.lastCall?.[0];
+        unmount();
+        mockPoll.start.mockClear();
+        reload?.onFinish?.({} as never);
+
+        expect(mockPoll.start).not.toHaveBeenCalled();
+    });
+
+    it('shows the section in the address when Back rebuilds the page from history', () => {
+        // Section visits never refresh initial_section, so history still says Today.
+        mockPageUrl = '/?view=notifications';
+        window.history.replaceState({}, '', mockPageUrl);
+
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    initial_section: 'overview',
+                    notifications: [],
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', { level: 1, name: 'Notifications' }),
+        ).toBeInTheDocument();
+    });
+
+    it('never counts a list Fleet had filtered on Today, and asks for the whole fleet', () => {
+        render(
+            <Workspace
+                {...makeWorkspaceProps({
+                    assets_pagination: {
+                        current_page: 1,
+                        last_page: 1,
+                        per_page: 50,
+                        total: 2,
+                        filtered: true,
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Readiness' }),
+        ).not.toBeInTheDocument();
+        expect(router.reload).toHaveBeenCalledWith(
+            expect.objectContaining({
+                only: expect.arrayContaining(['assets', 'assets_pagination']),
+            }),
+        );
+    });
+
     it('resyncs useServerListQuery state when usePage().url changes or popstate fires', () => {
         mockPageUrl = '/?view=fuel&fuel_request=10&fuel_search=diesel';
         window.history.replaceState({}, '', mockPageUrl);
@@ -336,6 +417,30 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         expect(screen.getByTestId('search-val')).toHaveTextContent('bowser');
     });
 
+    it('gives the sticky phone header a solid background', () => {
+        render(
+            <LiveWorkspaceShell
+                navigation={baseNavigation}
+                section={null}
+                stale={false}
+                refreshing={false}
+                title="Account"
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Settings content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        const header = screen
+            .getByRole('heading', { level: 1, name: 'Account' })
+            .closest('header')!;
+        expect(header).toHaveClass('sticky', 'bg-canvas');
+        expect(header.className).not.toMatch(/(^| )bg-canvas\//);
+    });
+
     it('recognizes /settings alias in LiveWorkspaceShell for account help copy', () => {
         mockPageUrl = '/settings?tab=security';
         window.history.replaceState({}, '', mockPageUrl);
@@ -359,7 +464,7 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Help' }));
         expect(
             screen.getByText(
-                'Your profile, password, two-step sign-in and trusted devices.',
+                'Profile holds your details, Security your password and two-step sign-in, and Sign-in Activity the browsers and phones signed in to your account.',
             ),
         ).toBeInTheDocument();
     });
@@ -468,6 +573,12 @@ describe('Track 1 shell, routing, URL resync, and scope disclosures', () => {
                     notifications: [],
                     notifications_total: 3,
                     notifications_has_more: false,
+                    notifications_category_counts: {
+                        safety: 0,
+                        dispatch: 3,
+                        fuel: 0,
+                        system: 0,
+                    },
                     badges: {
                         jobs: 0,
                         pending_approvals: 0,

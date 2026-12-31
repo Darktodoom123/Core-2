@@ -5,6 +5,7 @@ namespace App\Modules\Assignment\Actions;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -32,6 +33,7 @@ final class ReassignDispatchResources
         private RecordAuditEvent $audit,
         private DispatchResourceEligibility $eligibility,
         private OperationalAssetAvailability $availability,
+        private CraneTypeConfirmations $craneTypes,
         private ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
@@ -40,6 +42,7 @@ final class ReassignDispatchResources
      * @param  list<int>  $endAssetIds
      * @param  list<array{user_id: int, assignment_type: string}>  $newPersonnel
      * @param  list<array{operational_asset_id: int, assignment_type: string}>  $newAssets
+     * @param  list<array{user_id: int, crane_type: string}>  $craneTypeConfirmations
      */
     public function handle(
         User $actor,
@@ -50,6 +53,7 @@ final class ReassignDispatchResources
         array $newAssets = [],
         ?string $reason = null,
         int $version = 0,
+        array $craneTypeConfirmations = [],
     ): ReassignmentResult {
         Gate::forUser($actor)->authorize('reassignResources', $job);
         if (ProjectShift::query()->where('dispatch_job_id', $job->id)->exists()) {
@@ -65,6 +69,7 @@ final class ReassignDispatchResources
             $newAssets,
             $reason,
             $version,
+            $craneTypeConfirmations,
         ): ReassignmentResult {
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($job->id);
             Gate::forUser($actor)->authorize('reassignResources', $job);
@@ -81,6 +86,11 @@ final class ReassignDispatchResources
                 $newAssets,
             );
             Gate::forUser($actor)->authorize('reassignResources', $job);
+            $confirmed = $this->craneTypes->assertSave(
+                $job,
+                $this->craneTypes->afterSave($job, $newPersonnel, $newAssets, $endPersonnelIds, $endAssetIds),
+                $craneTypeConfirmations,
+            );
 
             $isPostActivation = in_array($job->status, [
                 DispatchStatus::Dispatched,
@@ -95,6 +105,7 @@ final class ReassignDispatchResources
                 $this->assertNoPendingApproval($job);
 
                 $nextVersion = $job->version + 1;
+                $requestedConfirmations = $this->craneTypes->toRequest($confirmed);
                 $approval = ApprovalRequest::query()->create([
                     'subject_type' => $job->getMorphClass(),
                     'subject_id' => $job->id,
@@ -104,6 +115,7 @@ final class ReassignDispatchResources
                         'end_asset_ids' => $endAssetIds,
                         'new_personnel' => $newPersonnel,
                         'new_assets' => $newAssets,
+                        'crane_type_confirmations' => $requestedConfirmations,
                         'version' => $nextVersion,
                     ],
                     'status' => ApprovalStatus::Pending,
@@ -124,6 +136,7 @@ final class ReassignDispatchResources
                         'end_asset_ids' => $endAssetIds,
                         'new_personnel' => $newPersonnel,
                         'new_assets' => $newAssets,
+                        'crane_type_confirmations' => $requestedConfirmations,
                     ],
                     $reason,
                 );
@@ -162,29 +175,9 @@ final class ReassignDispatchResources
                 ],
                 $reason,
             );
+            $this->craneTypes->recordConfirmed($actor, $job, $confirmed, 'reassign');
 
-            $endedAssignments = $prepared['personnel_assignments'];
-            DB::afterCommit(function () use ($job, $endedAssignments, $newPersonnel, $reason): void {
-                foreach ($endedAssignments as $assignment) {
-                    $user = $assignment->user ?? User::query()->find($assignment->user_id);
-                    if ($user && $user->is_active) {
-                        SendQueuedNotificationJob::dispatch(
-                            $user,
-                            new DispatchReassignmentNotification($job, 'released', $reason)
-                        );
-                    }
-                }
-
-                foreach ($newPersonnel as $assignment) {
-                    $user = User::query()->find($assignment['user_id']);
-                    if ($user && $user->is_active) {
-                        SendQueuedNotificationJob::dispatch(
-                            $user,
-                            new DispatchAssignmentNotification($job, $assignment['assignment_type'])
-                        );
-                    }
-                }
-            });
+            $this->notifyAfterCommit($job, $prepared['personnel_assignments'], $newPersonnel, $reason);
 
             return new ReassignmentResult(
                 $job->load(['personnelAssignments.user', 'assetAssignments.asset']),
@@ -222,6 +215,11 @@ final class ReassignDispatchResources
             $changes['new_assets'],
         );
         Gate::forUser($approver)->authorize('decide', $approval);
+        $confirmed = $this->craneTypes->assertApproved(
+            $job,
+            $this->craneTypes->afterSave($job, $changes['new_personnel'], $changes['new_assets'], $changes['end_personnel_ids'], $changes['end_asset_ids']),
+            $approval->requested_changes['crane_type_confirmations'] ?? null,
+        );
         $this->writeChanges(
             $job,
             $prepared['personnel_assignments'],
@@ -251,32 +249,34 @@ final class ReassignDispatchResources
             ],
             $decisionReason,
         );
+        $this->craneTypes->recordConfirmed($approval->requester ?? $approver, $job, $confirmed, 'reassign_approved', ['approval_request_id' => $approval->id]);
 
-        $endedAssignments = $prepared['personnel_assignments'];
-        $newPersonnel = $changes['new_personnel'];
-        DB::afterCommit(function () use ($job, $endedAssignments, $newPersonnel, $decisionReason): void {
+        $this->notifyAfterCommit($job, $prepared['personnel_assignments'], $changes['new_personnel'], $decisionReason);
+
+        return $job->load(['personnelAssignments.user', 'assetAssignments.asset']);
+    }
+
+    /**
+     * @param  Collection<int, DispatchPersonnelAssignment>  $endedAssignments
+     * @param  list<array{user_id: int, assignment_type: string}>  $newPersonnel
+     */
+    private function notifyAfterCommit(DispatchJob $job, Collection $endedAssignments, array $newPersonnel, ?string $reason): void
+    {
+        DB::afterCommit(function () use ($job, $endedAssignments, $newPersonnel, $reason): void {
             foreach ($endedAssignments as $assignment) {
                 $user = $assignment->user ?? User::query()->find($assignment->user_id);
                 if ($user && $user->is_active) {
-                    SendQueuedNotificationJob::dispatch(
-                        $user,
-                        new DispatchReassignmentNotification($job, 'released', $decisionReason)
-                    );
+                    SendQueuedNotificationJob::dispatch($user, new DispatchReassignmentNotification($job, 'released', $reason));
                 }
             }
 
             foreach ($newPersonnel as $assignment) {
                 $user = User::query()->find($assignment['user_id']);
                 if ($user && $user->is_active) {
-                    SendQueuedNotificationJob::dispatch(
-                        $user,
-                        new DispatchAssignmentNotification($job, $assignment['assignment_type'])
-                    );
+                    SendQueuedNotificationJob::dispatch($user, new DispatchAssignmentNotification($job, $assignment['assignment_type']));
                 }
             }
         });
-
-        return $job->load(['personnelAssignments.user', 'assetAssignments.asset']);
     }
 
     /**
@@ -400,7 +400,7 @@ final class ReassignDispatchResources
     {
         if ($job->version !== $version) {
             throw ValidationException::withMessages([
-                'version' => 'Dispatch job version is stale. Refresh and review before reassigning.',
+                'version' => 'Someone else changed this dispatch. Refresh to see the latest.',
             ]);
         }
     }

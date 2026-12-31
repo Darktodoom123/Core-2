@@ -200,6 +200,97 @@ describe('GPT recommendations surface', () => {
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    it('puts the pause switch and pending advice first, with cost and history closed', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[recommendation]}
+                capabilities={capabilities}
+            />,
+        );
+
+        const status = await screen.findByRole('heading', {
+            name: 'AI advice is running',
+        });
+        const pause = screen.getByRole('button', { name: 'Pause AI advice' });
+        const pending = screen.getByRole('heading', {
+            name: 'Pending human review (0)',
+        });
+        const usage = screen.getByText('Usage and cost').closest('details')!;
+        const history = screen
+            .getByText('Recommendation decision history')
+            .closest('details')!;
+        const order = [status, pause, pending, usage, history];
+
+        for (let index = 1; index < order.length; index += 1) {
+            expect(
+                order[index - 1].compareDocumentPosition(order[index]) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        }
+
+        expect(usage).not.toHaveAttribute('open');
+        expect(history).not.toHaveAttribute('open');
+        expect(usage).toContainElement(screen.getByText('Monthly spend'));
+        expect(
+            screen.queryByRole('heading', {
+                name: 'AI advice & governance',
+            }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('says once that AI advice is paused and offers to resume it', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValue(
+                    response({ ...telemetry, circuit_breaker_active: true }),
+                ),
+        );
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[]}
+                capabilities={capabilities}
+            />,
+        );
+
+        expect(
+            await screen.findByRole('heading', { name: 'AI advice is paused' }),
+        ).toBeInTheDocument();
+        expect(screen.getAllByText(/is paused/i)).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: 'Resume AI advice' }),
+        ).toBeInTheDocument();
+    });
+
+    it('keeps a later history page open after a reload', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(telemetry)));
+
+        render(
+            <GptRecommendationsSurface
+                recommendations={[recommendation]}
+                historyPagination={{
+                    current_page: 2,
+                    last_page: 3,
+                    per_page: 10,
+                    total: 25,
+                    from: 11,
+                    to: 20,
+                }}
+                capabilities={capabilities}
+            />,
+        );
+
+        expect(
+            screen
+                .getByText('Recommendation decision history')
+                .closest('details'),
+        ).toHaveAttribute('open');
+    });
+
     it('opens the recommendation referenced by a dispatch deep link and closes on Escape', async () => {
         window.history.replaceState(
             {},

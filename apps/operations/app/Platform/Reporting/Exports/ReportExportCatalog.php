@@ -21,6 +21,12 @@ final class ReportExportCatalog
         LocationAuditExportDataset $locationAudit,
         SystemAuditExportDataset $systemAudit,
         DailyAccomplishmentExportDataset $dailyAccomplishment,
+        DispatchOutcomesExportDataset $dispatchOutcomes,
+        OperatorSummaryExportDataset $operatorSummary,
+        UtilizationExportDataset $utilization,
+        InspectionsExportDataset $inspections,
+        SosIncidentsExportDataset $sosIncidents,
+        DutyHoursExportDataset $dutyHours,
     ) {
         $this->datasets = [
             $jobReports->type()->value => $jobReports,
@@ -31,6 +37,12 @@ final class ReportExportCatalog
             $locationAudit->type()->value => $locationAudit,
             $systemAudit->type()->value => $systemAudit,
             $dailyAccomplishment->type()->value => $dailyAccomplishment,
+            $dispatchOutcomes->type()->value => $dispatchOutcomes,
+            $operatorSummary->type()->value => $operatorSummary,
+            $utilization->type()->value => $utilization,
+            $inspections->type()->value => $inspections,
+            $sosIncidents->type()->value => $sosIncidents,
+            $dutyHours->type()->value => $dutyHours,
         ];
     }
 

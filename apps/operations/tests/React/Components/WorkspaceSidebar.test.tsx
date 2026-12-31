@@ -1,9 +1,10 @@
 import type * as InertiaReact from '@inertiajs/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
+import { installSosVisits } from '@/lib/sos-visit';
 import type {
     SosIncidentViewModel,
     WorkspaceNavigationItem,
@@ -13,6 +14,7 @@ const mockState = vi.hoisted(() => ({
     url: '/operations',
     roleLabel: 'Operations Manager' as string | null,
     userName: 'Elena Morales',
+    badges: undefined as unknown,
 }));
 
 vi.mock('@inertiajs/react', async (importOriginal) => {
@@ -34,6 +36,7 @@ vi.mock('@inertiajs/react', async (importOriginal) => {
                     },
                     role_label: mockState.roleLabel,
                 },
+                badges: mockState.badges,
                 flash: {},
                 errors: {},
             },
@@ -269,7 +272,7 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
                     },
                     dispatch: {
                         count: 0,
-                        label: 'approvals waiting',
+                        label: 'need you',
                         tone: 'neutral',
                     },
                 }}
@@ -429,6 +432,136 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
     });
 });
 
+describe('Dispatch badge', () => {
+    afterEach(() => {
+        mockState.badges = undefined;
+    });
+
+    function show(total: number) {
+        render(
+            <LiveWorkspaceShell
+                navigation={
+                    [
+                        {
+                            id: 'dispatch',
+                            label: 'Dispatch',
+                            href: '/?view=dispatch',
+                        },
+                    ] as never
+                }
+                section={'overview' as never}
+                stale={false}
+                refreshing={false}
+                title="Today"
+                pendingApprovalCount={total}
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div />
+            </LiveWorkspaceShell>,
+        );
+    }
+
+    it('names the parts of its number', () => {
+        mockState.badges = {
+            dispatch_needs_action: {
+                total: 5,
+                incoming: 3,
+                declined: 1,
+                delayed: 1,
+            },
+        };
+        show(5);
+
+        const item = screen.getAllByRole('button', { name: /^Dispatch/ })[0];
+        expect(item).toHaveAccessibleName(
+            'Dispatch, 5 need you: 3 new requests, 1 crew declined, 1 late or delayed',
+        );
+        expect(item).toHaveTextContent('5');
+        expect(
+            screen.getAllByTitle(
+                '3 new requests, 1 crew declined, 1 late or delayed',
+            ).length,
+        ).toBeGreaterThan(0);
+    });
+
+    it.each([
+        [4, 'Dispatch, 4 need you'],
+        [1, 'Dispatch, 1 needs you'],
+        [0, 'Dispatch'],
+    ])(
+        'names only the number when its parts are not known (%i)',
+        (total, name) => {
+            show(total);
+
+            expect(
+                screen.getAllByRole('button', { name }).length,
+            ).toBeGreaterThan(0);
+        },
+    );
+});
+
+describe('Page header', () => {
+    function show(
+        props: Partial<Parameters<typeof LiveWorkspaceShell>[0]> = {},
+    ) {
+        return render(
+            <LiveWorkspaceShell
+                navigation={managerNav}
+                section="dispatch"
+                stale={false}
+                refreshing={false}
+                title="Dispatch"
+                updatedAt="2026-10-15T08:00:00+08:00"
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+                {...props}
+            >
+                <div />
+            </LiveWorkspaceShell>,
+        );
+    }
+
+    it('wraps a long subtitle instead of cutting it', () => {
+        const text =
+            '3 new requests · 1 crew declined · 1 delayed · 20 need crew or equipment';
+        show({ subtitle: text });
+
+        const line = screen.getByText(text);
+        expect(line).not.toHaveClass('truncate');
+        expect(line).toHaveClass('max-[839px]:basis-full');
+    });
+
+    it('keeps the refreshing note out of the page flow', () => {
+        show({ refreshing: true });
+
+        const note = screen.getByText('Refreshing').closest('p');
+        expect(note).toHaveClass('max-[839px]:sr-only', 'min-[840px]:absolute');
+    });
+
+    it.each([
+        ['New dispatch', true],
+        ['Export job reports', false],
+    ])(
+        'names the button on a phone (%s), in view when it fits',
+        (label, fits) => {
+            show({ primaryAction: { label, onClick: vi.fn() } });
+
+            const button = screen.getByRole('button', { name: label });
+            expect(button).toHaveAttribute('title', label);
+            expect(
+                within(button)
+                    .getByText(label)
+                    .classList.contains('min-[385px]:not-sr-only'),
+            ).toBe(fits);
+        },
+    );
+});
+
 describe('LiveWorkspaceShell SOS top strip integration', () => {
     beforeEach(() => {
         mockState.url = '/operations';
@@ -552,7 +685,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
             'acknowledged',
         );
         expect(acknowledgedStrip).toHaveTextContent(
-            'SOS acknowledged · DSP-042 · resolve it in the incident',
+            'AcknowledgedRico Mendoza · DSP-042 · resolve it in the incident',
         );
     });
 
@@ -777,4 +910,49 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         const separators = nav.querySelectorAll('span[aria-hidden="true"]');
         expect(separators).toHaveLength(2);
     });
+});
+
+describe('the account menu and an SOS', () => {
+    it.each([['/?view=fuel'], ['/?view=sos']])(
+        'closes when an SOS is opened from %s',
+        (page) => {
+            setMatchMedia(true);
+            window.history.replaceState({}, '', page);
+            const uninstall = installSosVisits();
+            render(
+                <WorkspaceSidebar
+                    ref={createRef<HTMLElement>()}
+                    closeButtonRef={createRef<HTMLButtonElement>()}
+                    navigation={managerNav}
+                    activeKey="fuel"
+                    badges={{}}
+                    mobileOpen={false}
+                    onNavigate={vi.fn()}
+                    onCloseMobile={vi.fn()}
+                />,
+            );
+            const trigger = document.getElementById('user-menu-trigger')!;
+            fireEvent.click(trigger);
+            expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+            act(() => {
+                document.dispatchEvent(
+                    new CustomEvent('inertia:start', {
+                        detail: {
+                            visit: {
+                                id: 'sos-visit',
+                                url: new URL(
+                                    '/?view=sos',
+                                    window.location.origin,
+                                ),
+                            },
+                        },
+                    }),
+                );
+            });
+
+            expect(trigger).toHaveAttribute('aria-expanded', 'false');
+            uninstall();
+        },
+    );
 });

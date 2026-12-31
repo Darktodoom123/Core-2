@@ -14,22 +14,28 @@ use Illuminate\Support\Collection;
 final class SafetyWorkspaceViewModel
 {
     /**
-     * @param  Collection<int, Model>  $incidents
+     * @param  Collection<int, covariant Model>  $incidents
      * @return array<int, array<string, mixed>>
      */
     public static function activeSosIncidents(Collection $incidents, bool $canRespond): array
     {
-        return $incidents->map(static function (Model $incident) use ($canRespond): array {
+        SosPresses::load($incidents);
+        $places = self::sosPlaces($incidents);
+
+        return $incidents->map(static function (Model $incident) use ($canRespond, $places): array {
+            $presses = new SosPresses($incident);
             $reporter = self::sosRelation($incident, 'reporter');
             $acknowledgedBy = self::sosRelation($incident, 'acknowledgedBy');
             $resolvedBy = self::sosRelation($incident, 'resolvedBy');
             $cancelledBy = self::sosRelation($incident, 'cancelledBy');
-            $dispatch = self::sosRelation($incident, 'dispatchJob');
-            $asset = self::sosRelation($incident, 'operationalAsset');
+            $dispatch = $presses->currentDispatch();
+            $asset = $presses->currentAsset();
+            $located = $presses->currentlyLocated();
             $location = self::sosRelation($incident, 'location');
 
             $status = self::sosEnumValue($incident, 'status');
-            $category = self::sosEnumValue($incident, 'category');
+            $categorised = $presses->currentlyCategorised();
+            $category = self::sosEnumValue($categorised, 'category');
             $resolutionCode = $incident->getAttribute('resolution_code');
 
             return [
@@ -37,7 +43,7 @@ final class SafetyWorkspaceViewModel
                 'reference' => $incident->getAttribute('reference'),
                 'category' => [
                     'value' => $category,
-                    'label' => self::sosEnumLabel($incident, 'category', $category),
+                    'label' => self::sosEnumLabel($categorised, 'category', $category),
                 ],
                 'status' => [
                     'value' => $status,
@@ -66,14 +72,18 @@ final class SafetyWorkspaceViewModel
                     'reference' => (string) $dispatch->getAttribute('reference'),
                     'title' => (string) $dispatch->getAttribute('title'),
                     'site' => $dispatch->getAttribute('site'),
+                    'units' => self::sosUnits($dispatch),
                 ],
                 'asset' => $asset === null ? null : [
                     'id' => (int) $asset->getKey(),
                     'code' => (string) $asset->getAttribute('code'),
                     'name' => (string) $asset->getAttribute('name'),
                 ],
-                'location' => $location === null ? self::sosLocation($incident) : self::sosLocation($location),
-                'location_pruned_at' => self::sosDate($incident, 'location_pruned_at'),
+                'location' => self::sosLocation($location ?? $located, $places),
+                'last_repeat_at' => $presses->lastRepeatAt(),
+                'repeat_count' => $presses->repeatCount(),
+                'presses' => $presses->list(),
+                'location_pruned_at' => self::sosDate($located, 'location_pruned_at'),
                 'delivery_attempts' => self::sosDeliveryAttempts($incident),
                 'can_acknowledge' => $canRespond && in_array($status, ['active', 'escalated'], true),
                 'can_resolve' => $canRespond && in_array($status, ['acknowledged', 'escalated'], true),
@@ -97,6 +107,32 @@ final class SafetyWorkspaceViewModel
             'role_label' => (string) $contact->role_label,
             'escalation_order' => (int) $contact->escalation_order,
         ])->all());
+    }
+
+    /**
+     * Units out on the worker's job: the phone rarely names the one involved.
+     *
+     * @return list<array{id: int, code: string, name: string}>
+     */
+    private static function sosUnits(Model $dispatch): array
+    {
+        if (! $dispatch->relationLoaded('assetAssignments')) {
+            return [];
+        }
+
+        $units = [];
+        foreach ($dispatch->getRelationValue('assetAssignments') as $assignment) {
+            $unit = self::sosRelation($assignment, 'asset');
+            if ($unit !== null) {
+                $units[(int) $unit->getKey()] = [
+                    'id' => (int) $unit->getKey(),
+                    'code' => (string) $unit->getAttribute('code'),
+                    'name' => (string) $unit->getAttribute('name'),
+                ];
+            }
+        }
+
+        return array_values($units);
     }
 
     private static function sosRelation(Model $model, string $relation): ?Model
@@ -143,8 +179,26 @@ final class SafetyWorkspaceViewModel
         return $value instanceof CarbonInterface ? $value->toIso8601String() : (is_string($value) ? $value : null);
     }
 
-    /** @return array<string, mixed>|null */
-    private static function sosLocation(Model $model): ?array
+    /**
+     * The place names of every shown position, read once for the whole list.
+     *
+     * @param  Collection<int, covariant Model>  $incidents
+     * @return array<string, array<string, string|null>>
+     */
+    private static function sosPlaces(Collection $incidents): array
+    {
+        return app(PlaceNameResolver::class)->describeMany($incidents->map(static function (Model $incident): array {
+            $model = self::sosRelation($incident, 'location') ?? (new SosPresses($incident))->currentlyLocated();
+
+            return [$model->getAttribute('latitude'), $model->getAttribute('longitude')];
+        }));
+    }
+
+    /**
+     * @param  array<string, array<string, string|null>>  $places
+     * @return array<string, mixed>|null
+     */
+    private static function sosLocation(Model $model, array $places): ?array
     {
         $latitude = $model->getAttribute('latitude');
         $longitude = $model->getAttribute('longitude');
@@ -164,7 +218,7 @@ final class SafetyWorkspaceViewModel
             'captured_at' => $capturedAt,
             'freshness_status' => $age === null || $age > 1800 ? 'offline' : ($age >= 900 ? 'stale' : ($age > 180 ? 'delayed' : 'fresh')),
             'context' => $model->getAttribute('location_context'),
-            'place' => app(PlaceNameResolver::class)->describe($latitude, $longitude),
+            'place' => $places[PlaceNameResolver::key((float) $latitude, (float) $longitude)] ?? null,
         ];
     }
 

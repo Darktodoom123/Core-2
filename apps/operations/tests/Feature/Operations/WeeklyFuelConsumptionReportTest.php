@@ -192,12 +192,15 @@ it('streams formatted rows and headers in WeeklyFuelConsumptionExportDataset', f
 
     expect($dataset->type())->toBe(ReportExportType::WeeklyFuelConsumption)
         ->and($dataset->authorize($manager))->toBeTrue()
-        ->and($dataset->headers())->toContain('Log ID', 'Week Range', 'Asset Code', 'Variance (L)', 'Is Anomaly');
+        ->and($dataset->headers())->toBe([
+            'Asset Code', 'Asset Name', 'Litres', 'Total Cost (PHP)', 'Flagged Fills', 'Average Burn Rate', 'Expected Burn Rate', 'Burn Rate Unit',
+            'Over Expected (%)', 'Highest Over Expected (%)', 'Burn Rate Check', 'Litres Over Expected', 'Cost Over Expected (PHP)',
+        ]);
 
     $rows = iterator_to_array($dataset->rows($manager, []));
-    expect($rows)->toHaveCount(1)
-        ->and($rows[0][2])->toBe('TRK-EXP-01')
-        ->and($rows[0][14])->toBe('NO');
+    expect($rows)->toBe([
+        ['TRK-EXP-01', 'Export Truck', 150.0, 240.0, 0, 2.86, 2.86, 'km/L', 0.0, null, 'Within expected', 0.0, 0.0],
+    ])->and($dataset->count($manager, []))->toBe(1);
 });
 
 it('enforces RBAC authorization for weekly fuel consumption export requests', function () {
@@ -539,32 +542,14 @@ it('exports display burn rate, unit, and baseline in matching BR-FUL-031 display
     $dataset = app(WeeklyFuelConsumptionExportDataset::class);
     $rows = iterator_to_array($dataset->rows($manager, []));
 
-    expect($rows)->toHaveCount(4);
+    $burnRates = array_map(static fn (array $row): array => [$row[0], $row[5], $row[6], $row[7]], $rows);
 
-    // Row 0: truck with km/L baseline -> 4.00 km/L vs 4.00 baseline
-    expect($rows[0][2])->toBe('TRK-BR-01')
-        ->and($rows[0][11])->toBe('4.00')
-        ->and($rows[0][12])->toBe('km/L')
-        ->and($rows[0][13])->toBe('4.00')
-        ->and($rows[0][14])->toBe('NO');
-
-    // Row 1: truck with L/km baseline -> both inverted to 2.86 km/L
-    expect($rows[1][2])->toBe('TRK-BR-02')
-        ->and($rows[1][11])->toBe('2.86')
-        ->and($rows[1][12])->toBe('km/L')
-        ->and($rows[1][13])->toBe('2.86');
-
-    // Row 2: truck with null log burn rate -> N/A rate, fallback km/L unit, 2.86 baseline
-    expect($rows[2][2])->toBe('TRK-BR-02')
-        ->and($rows[2][11])->toBe('N/A')
-        ->and($rows[2][12])->toBe('km/L')
-        ->and($rows[2][13])->toBe('2.86');
-
-    // Row 3: crane with L/hr baseline -> 19.25 L/hr vs 18.50 baseline
-    expect($rows[3][2])->toBe('CRN-BR-01')
-        ->and($rows[3][11])->toBe('19.25')
-        ->and($rows[3][12])->toBe('L/hr')
-        ->and($rows[3][13])->toBe('18.50');
+    // One row per unit: km/L stays, L/km is shown as km/L (a fill without a rate adds none), L/hr stays.
+    expect($burnRates)->toBe([
+        ['TRK-BR-01', 4.0, 4.0, 'km/L'],
+        ['TRK-BR-02', 2.86, 2.86, 'km/L'],
+        ['CRN-BR-01', 19.25, 18.5, 'L/hr'],
+    ])->and($rows[1][2])->toBe(155.0);
 
     Carbon::setTestNow();
 });

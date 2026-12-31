@@ -8,9 +8,12 @@ import { cn } from '@/lib/utils';
 import type { DeskEmptyCause } from '../desk-job-table';
 import { hasActiveFilters } from '../desk-toolbar';
 import {
+    isLateOrDelayed,
     deriveDispatchDeskConflicts,
     jobNeedsAssignment,
     jobOverlapsPeriod,
+    needsAttention,
+    sortByStart,
     sourceMatches,
 } from '../dispatch-desk-helpers';
 import { DispatchReviewPanel } from '../dispatch-review-panel';
@@ -22,7 +25,10 @@ import type {
     DispatchProgressStage,
 } from '../types';
 import { useDispatchDeskState } from '../use-dispatch-desk-state';
-import { useDispatchSearch } from '../use-dispatch-search';
+import {
+    attentionSpansAllDates,
+    useDispatchSearch,
+} from '../use-dispatch-search';
 import { WeekBoard } from '../week-board';
 import { isUndatedPreparation, matchesStatus } from './desk-view-items';
 import { useIsDesktop } from './use-is-desktop';
@@ -91,13 +97,28 @@ export function useDispatchDesk({
         setPage,
     } = useDispatchDeskState(initialServiceRequestId, currentWorkspaceUrl);
     const isDesktop = useIsDesktop();
-    const mode: DispatchDeskMode = isDesktop ? state.mode : 'list';
-    const search = useDispatchSearch(state, initialJobs, refreshing);
+    // Coverage needs a desktop's width; Day, Week and Month scroll on a phone.
+    const mode: DispatchDeskMode =
+        isDesktop || state.mode === 'calendar' ? state.mode : 'list';
+    const search = useDispatchSearch(
+        // A phone always shows the list, so it must ask for the list's scope.
+        { ...state, mode },
+        initialJobs,
+        refreshing,
+    );
+    const allDates = attentionSpansAllDates({ ...state, mode });
     const { jobs, contextJobs } = search;
-    const [directIntakeDirty, setDirectIntakeDirty] = useState(false);
     const [mobileReview, setMobileReview] = useState(
         state.selectedJobId !== null,
     );
+    const [reviewedJobId, setReviewedJobId] = useState(state.selectedJobId);
+
+    // A job chosen by the address (a draft just saved, a link) opens on a phone too.
+    if (state.selectedJobId !== reviewedJobId) {
+        setReviewedJobId(state.selectedJobId);
+        setMobileReview(state.selectedJobId !== null);
+    }
+
     const listPosition = useRef(0);
     const selectedRow = useRef<HTMLElement | null>(null);
     const reviewRef = useRef<HTMLDivElement>(null);
@@ -123,37 +144,64 @@ export function useDispatchDesk({
                 jobs: contextJobs,
                 assets,
                 approvals,
-                gptRecommendations,
             }),
-        [approvals, assets, gptRecommendations, contextJobs],
+        [approvals, assets, contextJobs],
     );
-    const assignmentCount =
-        search.page?.needs_assignment_total ??
-        jobs.filter((job) => jobNeedsAssignment(job)).length;
-    const attentionCount =
-        search.page?.attention_total ??
-        jobs.filter((job) =>
-            conflicts.some((conflict) => conflict.jobId === job.id),
-        ).length;
+    const isCalendar = state.view === 'schedule' && mode === 'calendar';
+    // Every dispatch of the board's days, whatever the filters say: rows, people
+    // and their status are read from these.
+    const boardJobs = useMemo(
+        () =>
+            isCalendar
+                ? jobs.filter((job) => matchesStatus(job, 'schedule'))
+                : [],
+        [isCalendar, jobs],
+    );
+    const isTruncated = isCalendar && Boolean(search.page?.truncated);
+    // The list's filter spans all dates, so it shows the header's number; the
+    // board only draws one period and names it in the label. A search or source
+    // filter also narrows the list, so then no number is shown. A board that is
+    // still loading or not complete has no true number either.
+    const isNarrowed =
+        mode === 'list' &&
+        (state.query.trim() !== '' || state.source !== 'all');
+    const listAttentionCount =
+        search.page?.desk_counts?.needs_attention ??
+        deskCounts?.needs_attention ??
+        null;
+    const boardAttentionCount =
+        isTruncated || !search.page
+            ? null
+            : boardJobs.filter(
+                  (job) =>
+                      jobOverlapsPeriod(job, state.date, state.period) &&
+                      needsAttention(job),
+              ).length;
+    const attentionCount = isCalendar
+        ? boardAttentionCount
+        : isNarrowed
+          ? null
+          : listAttentionCount;
     const filteredJobs = useMemo(() => {
         const normalizedQuery = state.query.trim().toLowerCase();
-        const schedulePeriod = mode === 'list' ? 'day' : state.period;
 
-        return jobs.filter((job) => {
+        const matching = jobs.filter((job) => {
             if (!matchesStatus(job, state.view)) {
                 return false;
             }
 
             if (
                 state.view === 'schedule' &&
-                !jobOverlapsPeriod(job, state.date, schedulePeriod) &&
+                !isCalendar &&
+                !allDates &&
+                !jobOverlapsPeriod(job, state.date, 'day') &&
                 !isUndatedPreparation(job)
             ) {
                 return false;
             }
 
-            // A complete server search has already applied these filters.
-            if (search.page) {
+            // The server has already filtered a list; a board filters here.
+            if (search.page && !isCalendar) {
                 return true;
             }
 
@@ -164,7 +212,9 @@ export function useDispatchDesk({
             if (
                 state.attentionOnly &&
                 state.view === 'schedule' &&
-                !conflicts.some((conflict) => conflict.jobId === job.id)
+                // A board never dims a job the server has not checked yet.
+                !(isCalendar && !search.page) &&
+                !needsAttention(job)
             ) {
                 return false;
             }
@@ -172,7 +222,7 @@ export function useDispatchDesk({
             if (
                 state.delayedOnly &&
                 state.view === 'in-progress' &&
-                !job.latest_delay
+                !isLateOrDelayed(job)
             ) {
                 return false;
             }
@@ -211,7 +261,23 @@ export function useDispatchDesk({
                     .includes(normalizedQuery)
             );
         });
-    }, [conflicts, jobs, state, search.page, mode]);
+
+        // History keeps the server's newest-first order.
+        return state.view === 'history' ? matching : sortByStart(matching);
+    }, [allDates, isCalendar, jobs, state, search.page]);
+    /** What the filters leave on a board; null when nothing is filtered out. */
+    const matchingJobIds = useMemo(
+        () =>
+            isCalendar && filteredJobs.length < boardJobs.length
+                ? new Set(filteredJobs.map((job) => job.id))
+                : null,
+        [boardJobs, filteredJobs, isCalendar],
+    );
+    const boardNote = isTruncated
+        ? `Showing ${boardJobs.length} of ${search.page!.total} dispatches in this ${state.period}. A unit without a bar here may still be booked.`
+        : isCalendar && !search.page && search.pending
+          ? `Loading every dispatch in this ${state.period}. A unit without a bar may still be booked.`
+          : null;
 
     const stageCounts = useMemo(() => {
         const stages: ReadonlyArray<[DispatchProgressStage, string]> = [
@@ -234,7 +300,7 @@ export function useDispatchDesk({
         const snapshotInProgress = jobs.filter(
             (job) =>
                 matchesStatus(job, 'in-progress') &&
-                (!state.delayedOnly || Boolean(job.latest_delay)),
+                (!state.delayedOnly || isLateOrDelayed(job)),
         );
 
         return stages.map(([value, label]) => ({
@@ -313,9 +379,10 @@ export function useDispatchDesk({
         () =>
             state.selectedJobId === null
                 ? null
-                : (filteredJobs.find((job) => job.id === state.selectedJobId) ??
-                  null),
-        [filteredJobs, state.selectedJobId],
+                : ((isCalendar ? boardJobs : filteredJobs).find(
+                      (job) => job.id === state.selectedJobId,
+                  ) ?? null),
+        [boardJobs, filteredJobs, isCalendar, state.selectedJobId],
     );
     const panelOpen = state.selectedJobId !== null;
 
@@ -333,22 +400,17 @@ export function useDispatchDesk({
                 : [],
         [conflicts, selectedJob],
     );
-    const pendingDeskPatchRef = useRef<(() => void) | null>(null);
-    const [discardDraftDialogOpen, setDiscardDraftDialogOpen] = useState(false);
+    const isDirectForm = state.intakeMode === 'manual';
+    const wasDirectForm = useRef(isDirectForm);
 
-    const changeDesk = (patch: () => void) => {
-        if (directIntakeDirty) {
-            pendingDeskPatchRef.current = patch;
-            setDiscardDraftDialogOpen(true);
+    useEffect(() => {
+        const hasLeftForm = wasDirectForm.current && !isDirectForm;
+        wasDirectForm.current = isDirectForm;
 
-            return false;
+        if (hasLeftForm && state.selectedJobId !== null) {
+            reviewRef.current?.focus({ preventScroll: true });
         }
-
-        patch();
-
-        return true;
-    };
-
+    }, [isDirectForm, state.selectedJobId]);
     const selectJob = (jobId: number) => {
         listPosition.current = window.scrollY;
 
@@ -407,29 +469,50 @@ export function useDispatchDesk({
         requestAnimationFrame(() => focusSelectedRow(jobId));
     };
 
-    useEscapeClose(panelOpen && !discardDraftDialogOpen, closeReview);
+    useEscapeClose(panelOpen, closeReview);
 
-    const switchView = (value: DispatchDeskView) =>
-        changeDesk(() => {
-            setMobileReview(false);
-            updateState({
-                view: value,
-                showIntake: value === 'incoming',
-                intakeMode: null,
-            });
+    /** On a phone the card covers the schedule, so choosing a display closes it. */
+    const leaveCardForDisplay = () => {
+        if (isDesktop || !panelOpen) {
+            return;
+        }
+
+        setSelectedJobId(null);
+        setMobileReview(false);
+    };
+
+    const switchView = (value: DispatchDeskView) => {
+        setMobileReview(false);
+        updateState({
+            view: value,
+            showIntake: value === 'incoming',
+            intakeMode: null,
         });
+    };
 
-    const toggleIntake = () =>
-        switchView(state.view === 'incoming' ? 'schedule' : 'incoming');
+    const openBookingForm = () => {
+        setMobileReview(false);
+        updateState({
+            view: 'incoming',
+            showIntake: true,
+            intakeMode: 'manual',
+            selectedJobId: null,
+        });
+    };
+
+    /** Leaves the form for the queue; what was typed is kept. */
+    const showWaitingRequests = () => {
+        setIntakeMode(null);
+        requestAnimationFrame(() =>
+            document.getElementById('incoming-work-panel')?.focus(),
+        );
+    };
     const switchViewRef = useRef(switchView);
-    const toggleIntakeRef = useRef(toggleIntake);
-
-    const createDirectRef = useRef(() => setIntakeMode('manual'));
+    const openBookingFormRef = useRef(openBookingForm);
 
     useEffect(() => {
         switchViewRef.current = switchView;
-        toggleIntakeRef.current = toggleIntake;
-        createDirectRef.current = () => setIntakeMode('manual');
+        openBookingFormRef.current = openBookingForm;
     });
 
     useEffect(() => {
@@ -442,45 +525,32 @@ export function useDispatchDesk({
     }, [onConsumePendingViewSwitch, pendingViewSwitch]);
 
     useEffect(() => {
-        const handleToggleIntake = (event: Event) => {
+        const handleCreateDirect = (event: Event) => {
             event.preventDefault();
-            toggleIntakeRef.current();
+            openBookingFormRef.current();
         };
 
-        const handleCreateDirect = () => createDirectRef.current();
-
-        window.addEventListener(
-            'core2:toggle-dispatch-intake',
-            handleToggleIntake,
-        );
         window.addEventListener(
             'core2:dispatch-create-direct',
             handleCreateDirect,
         );
 
-        return () => {
-            window.removeEventListener(
-                'core2:toggle-dispatch-intake',
-                handleToggleIntake,
-            );
+        return () =>
             window.removeEventListener(
                 'core2:dispatch-create-direct',
                 handleCreateDirect,
             );
-        };
     }, []);
 
     const resetFilters = () =>
-        changeDesk(() => {
-            updateState({
-                query: '',
-                source: 'all',
-                attentionOnly: false,
-                delayedOnly: false,
-                stage: null,
-                outcome: 'all',
-                needsAssignmentOnly: false,
-            });
+        updateState({
+            query: '',
+            source: 'all',
+            attentionOnly: false,
+            delayedOnly: false,
+            stage: null,
+            outcome: 'all',
+            needsAssignmentOnly: false,
         });
 
     const today = localDateKey(new Date());
@@ -504,13 +574,16 @@ export function useDispatchDesk({
         outcome: state.outcome,
         needsAssignmentOnly: state.needsAssignmentOnly,
     };
-    const emptyCause: DeskEmptyCause = hasActiveFilters(state.view, filters)
-        ? 'filters'
-        : state.view === 'in-progress'
-          ? 'in-progress'
-          : state.view === 'history'
-            ? 'history'
-            : 'day';
+    const emptyCause: DeskEmptyCause =
+        allDates && !search.page
+            ? 'unchecked'
+            : hasActiveFilters(state.view, filters)
+              ? 'filters'
+              : state.view === 'in-progress'
+                ? 'in-progress'
+                : state.view === 'history'
+                  ? 'history'
+                  : 'day';
     const isMobileReviewOpen = panelOpen && mobileReview;
     const hideForReview = isMobileReviewOpen && 'hidden lg:block';
 
@@ -534,7 +607,12 @@ export function useDispatchDesk({
             <DispatchReviewPanel
                 key={selectedJob?.id ?? 'none'}
                 job={selectedJob}
-                selectionUnavailable={panelOpen && selectedJob === null}
+                selectionUnavailable={
+                    panelOpen && selectedJob === null && !search.pending
+                }
+                selectionLoading={
+                    panelOpen && selectedJob === null && search.pending
+                }
                 conflicts={selectedConflicts}
                 returnTo={returnTo}
                 recommendations={gptRecommendations}
@@ -590,8 +668,6 @@ export function useDispatchDesk({
         search,
         jobs,
         contextJobs,
-        directIntakeDirty,
-        setDirectIntakeDirty,
         mobileReview,
         setMobileReview,
         listPosition,
@@ -600,28 +676,26 @@ export function useDispatchDesk({
         listStorageKey,
         intakeRequestId,
         conflicts,
-        assignmentCount,
         attentionCount,
+        allDates,
         filteredJobs,
+        boardJobs,
+        matchingJobIds,
+        boardNote,
         stageCounts,
         viewJobs,
         upcomingJobs,
         selectedJob,
         panelOpen,
         selectedConflicts,
-        pendingDeskPatchRef,
-        discardDraftDialogOpen,
-        setDiscardDraftDialogOpen,
-        changeDesk,
         selectJob,
         focusSelectedRow,
         backToResults,
         closeReview,
         switchView,
-        toggleIntake,
-        switchViewRef,
-        toggleIntakeRef,
-        createDirectRef,
+        leaveCardForDisplay,
+        openBookingForm,
+        showWaitingRequests,
         resetFilters,
         today,
         isSchedule,

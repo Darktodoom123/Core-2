@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/formatters';
 import type { AuditCategory } from './audit-api';
 
 /** Plain-language names for the actions people look for most often. */
@@ -40,6 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
     'gpt.circuit_breaker_paused': 'AI advice paused',
     'gpt.circuit_breaker_resumed': 'AI advice resumed',
     'safety.sos_triggered': 'SOS raised',
+    'safety.sos_repeated': 'SOS pressed again',
     'safety.sos_acknowledged': 'SOS acknowledged',
     'safety.sos_escalated': 'SOS escalated',
     'safety.sos_resolved': 'SOS resolved',
@@ -169,6 +171,10 @@ export interface AuditChange {
     after: string;
 }
 
+/** A whole value that is a date-time with its offset, as the server stores it. */
+const ISO_DATE_TIME =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+
 function formatAuditValue(value: unknown): string {
     if (value === null || value === undefined || value === '') {
         return '—';
@@ -178,7 +184,11 @@ function formatAuditValue(value: unknown): string {
         return JSON.stringify(value);
     }
 
-    return String(value);
+    const text = String(value);
+
+    return ISO_DATE_TIME.test(text)
+        ? formatDateTime(text, '', 'Asia/Manila')
+        : text;
 }
 
 /** Fields whose value differs between the recorded before and after states. */
@@ -191,11 +201,16 @@ export function auditChanges(
         ...Object.keys(after ?? {}),
     ]);
 
+    // Compared as recorded: two times in the same minute are still a change.
     return [...fields]
+        .filter(
+            (field) =>
+                JSON.stringify(before?.[field] ?? '') !==
+                JSON.stringify(after?.[field] ?? ''),
+        )
         .map((field) => ({
             field: field.replace(/_/g, ' '),
             before: formatAuditValue(before?.[field]),
             after: formatAuditValue(after?.[field]),
-        }))
-        .filter((change) => change.before !== change.after);
+        }));
 }

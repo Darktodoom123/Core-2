@@ -52,8 +52,10 @@ page and warns when the selected period has additional pages. Changing a search
 filter resets the page. Search failures show **Retry** and identify the fallback
 as a limited workspace snapshot.
 
-“Needs attention” and “Needs assignment” counts cover the current permitted
-search, source, view, and schedule period. Attention filtering runs against the
+In the list, “Needs attention” covers every permitted open dispatch on any date:
+it is the same number as the page header, and choosing it lists exactly those
+dispatches. On the calendar it covers, and names, the period on show. “Needs
+assignment” covers the current search, source, view, and schedule period. Attention filtering runs against the
 complete server result set and covers any pending reassignment approvals,
 rejected assignments, unassigned preparation jobs, assignment overlaps,
 unavailable assigned assets, and visible dispatch advisories. It summarizes
@@ -155,7 +157,7 @@ or lift clearance; site measurements and operational procedure govern those
 decisions.
 The preparation Resources step and the assigned-resource summary expose an
 **Assign crew & equipment** entry point when the existing capability allows it.
-Non-project jobs also expose **Reschedule** on Dispatch Detail
+Non-project jobs also expose **Change date and time** on Dispatch Detail
 (`PATCH /operations/dispatch-jobs/{dispatchJob}/reschedule`,
 [FR-DSP-011](../srs/m1-dispatch.md)). The
 picker keeps People and Equipment in one staged review, with server-backed
@@ -179,8 +181,8 @@ On phones, selecting a job reveals its details with a Back to results action.
 Returning restores the originating row focus and list scroll position, including
 after a separate detail-page visit when session storage is available.
 
-Field operators retain the assigned-work interface. The previous office surface
-is available with `dispatch_workspace=classic` for compatibility.
+The desk is the only office Dispatch screen. An old `dispatch_workspace=classic`
+link opens it.
 
 ## Current limits
 

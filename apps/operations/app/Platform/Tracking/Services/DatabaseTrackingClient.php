@@ -146,6 +146,7 @@ class DatabaseTrackingClient implements TrackingClientInterface
 
         if (isset($filters['limit']) && (int) $filters['limit'] > 0) {
             $query->limit((int) $filters['limit']);
+            $query->offset((max(1, (int) ($filters['page'] ?? 1)) - 1) * (int) $filters['limit']);
         }
 
         /** @var Collection<int, LocationUpdate> $records */

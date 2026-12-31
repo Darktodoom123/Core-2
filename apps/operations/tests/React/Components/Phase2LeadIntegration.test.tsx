@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
+import { FleetSurface } from '@/components/workspace/fleet';
+import { FuelSurface } from '@/components/workspace/fuel';
+import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
     AssetViewModel,
     FuelRequestViewModel,
@@ -268,10 +270,10 @@ function createJobReport(
     };
 }
 
-describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', () => {
+describe('Phase 2 Lead Integration: Screen Coordination', () => {
     beforeEach(() => {
         mockPost = vi.fn();
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
     });
 
     it('cleanly renders FleetSurface when section="assets"', () => {
@@ -279,13 +281,10 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         const loc = createLocation(1, 'fresh');
 
         render(
-            <LiveWorkspaceSection
-                section="assets"
+            <FleetSurface
                 assets={[asset]}
                 assetsTotal={1}
-                fuelRequests={[]}
                 locations={[loc]}
-                approvals={[]}
                 capabilities={createCapabilities()}
             />,
         );
@@ -310,7 +309,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getAllByText(/Fresh location/i).length,
+            screen.getAllByText(/^Tracker position, /).length,
         ).toBeGreaterThanOrEqual(1);
     });
 
@@ -319,14 +318,12 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         const loc = createLocation(1, 'fresh');
 
         render(
-            <LiveWorkspaceSection
-                section="tracking"
+            <FleetSurface
                 assets={[asset]}
                 assetsTotal={1}
-                fuelRequests={[]}
                 locations={[loc]}
-                approvals={[]}
                 capabilities={createCapabilities()}
+                initialViewMode="map"
             />,
         );
 
@@ -353,12 +350,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         const fuelReq = createFuelRequest(1, 'forwarded');
 
         render(
-            <LiveWorkspaceSection
-                section="fuel"
-                assets={[]}
-                fuelRequests={[fuelReq]}
-                locations={[]}
-                approvals={[]}
+            <FuelSurface
+                requests={[fuelReq]}
                 capabilities={createCapabilities()}
             />,
         );
@@ -390,13 +383,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
     it('cleanly renders ReportsSurface when section="reports" with honest evidence labels', () => {
         const report = createJobReport(1);
         render(
-            <LiveWorkspaceSection
-                section="reports"
-                assets={[]}
-                fuelRequests={[]}
-                locations={[]}
-                approvals={[]}
-                jobReports={[report]}
+            <ReportsSurface
+                reports={[report]}
+                exports={[]}
                 capabilities={createCapabilities()}
             />,
         );
@@ -425,13 +414,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         const report = createJobReport(1);
 
         const { rerender } = render(
-            <LiveWorkspaceSection
-                section="assets"
+            <FleetSurface
                 assets={[asset]}
-                fuelRequests={[fuelReq]}
                 locations={[]}
-                approvals={[]}
-                jobReports={[report]}
                 capabilities={createCapabilities()}
             />,
         );
@@ -446,13 +431,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
         // Transition to Fuel
         rerender(
-            <LiveWorkspaceSection
-                section="fuel"
-                assets={[asset]}
-                fuelRequests={[fuelReq]}
-                locations={[]}
-                approvals={[]}
-                jobReports={[report]}
+            <FuelSurface
+                requests={[fuelReq]}
                 capabilities={createCapabilities()}
             />,
         );
@@ -466,13 +446,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
         // Transition to Reports
         rerender(
-            <LiveWorkspaceSection
-                section="reports"
-                assets={[asset]}
-                fuelRequests={[fuelReq]}
-                locations={[]}
-                approvals={[]}
-                jobReports={[report]}
+            <ReportsSurface
+                reports={[report]}
+                exports={[]}
                 capabilities={createCapabilities()}
             />,
         );

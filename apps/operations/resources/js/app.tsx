@@ -1,17 +1,15 @@
 import { createInertiaApp, router } from '@inertiajs/react';
 import { installInertiaAuthSync } from './lib/auth-sync';
 import { readRuntimeMeta } from './lib/runtime-meta';
+import { installSosVisits } from './lib/sos-visit';
 
 function resolveAppName(): string {
-    return (
-        readRuntimeMeta('app-name') ||
-        import.meta.env.VITE_APP_NAME?.trim() ||
-        'Core-2'
-    );
+    return readRuntimeMeta('app-name') || 'Core-2';
 }
 
 if (typeof window !== 'undefined') {
     installInertiaAuthSync();
+    installSosVisits();
 
     router.on('networkError', (event) => {
         if (event.detail.error instanceof Error) {

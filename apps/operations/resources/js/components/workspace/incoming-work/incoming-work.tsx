@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState } from '@/components/ui';
 import { useEscapeClose } from '@/hooks/use-escape-close';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -10,7 +11,7 @@ import type {
     WorkspaceCapabilities,
 } from '@/types/workspace';
 import { RentalOrderDetail, ServiceOrderDetail } from './incoming-work-detail';
-import { requestedDay } from './incoming-work-helpers';
+import { requestedDay, UNFINISHED_ORDER_KEY } from './incoming-work-helpers';
 import type { IncomingFilter, IncomingWorkItem } from './incoming-work-helpers';
 import { IncomingWorkTable } from './incoming-work-table';
 import type { IncomingRow } from './incoming-work-table';
@@ -19,7 +20,7 @@ import { useIncomingQueue } from './use-incoming-queue';
 /**
  * v3 M03 Incoming: Core 1 job orders and delivery rentals in a priority-grouped
  * table, with the selected order read-only in the docked panel. The Dispatch
- * tabs and the shell header ("New direct dispatch") sit above it.
+ * tabs and the shell header ("New dispatch") sit above it.
  */
 export function IncomingWork({
     serviceRequests,
@@ -27,7 +28,6 @@ export function IncomingWork({
     capabilities,
     initialRequestId,
     onIncomingTotalChange,
-    onCreateDirect,
 }: {
     clients: ClientViewModel[];
     assets?: AssetViewModel[];
@@ -36,7 +36,6 @@ export function IncomingWork({
     capabilities: WorkspaceCapabilities;
     initialRequestId?: number | null;
     onIncomingTotalChange?: (total: number) => void;
-    onCreateDirect?: () => void;
 }) {
     // Workspace props reload after every create, which refreshes the queue.
     const refreshKey = useMemo(
@@ -46,16 +45,22 @@ export function IncomingWork({
     const [filter, setFilter] = useState<IncomingFilter>('all');
     const [query, setQuery] = useState('');
     const [includeDispatched, setIncludeDispatched] = useState(false);
+    // An order left with changed times opens again on return.
+    const [unfinishedId, keepUnfinishedId] = useKeptDraft<number | null>(
+        UNFINISHED_ORDER_KEY,
+        null,
+    );
+    const [openFirstId] = useState(initialRequestId ?? unfinishedId);
     const queue = useIncomingQueue({
         refreshKey,
-        focusServiceRequestId: initialRequestId,
+        focusServiceRequestId: initialRequestId ?? openFirstId,
         type: filter,
         search: query,
         includeDispatched,
         onTotalChange: onIncomingTotalChange,
     });
     const [selectedKey, setSelectedKey] = useState<string | null>(
-        initialRequestId ? `service-${initialRequestId}` : null,
+        openFirstId ? `service-${openFirstId}` : null,
     );
     const detailRef = useRef<HTMLDivElement>(null);
     const lastTriggerRef = useRef<HTMLElement | null>(null);
@@ -108,11 +113,13 @@ export function IncomingWork({
             (document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null);
+        keepUnfinishedId(null);
         setSelectedKey(key);
     };
 
     const closeDetail = () => {
         setSelectedKey(null);
+        keepUnfinishedId(null);
         const target = lastTriggerRef.current;
         lastTriggerRef.current = null;
 
@@ -141,7 +148,8 @@ export function IncomingWork({
     return (
         <section
             id="incoming-work-panel"
-            className="min-w-0"
+            tabIndex={-1}
+            className="min-w-0 outline-hidden"
             aria-labelledby="incoming-work-heading"
         >
             <h2 id="incoming-work-heading" className="sr-only">
@@ -169,11 +177,6 @@ export function IncomingWork({
                         error={queue.error}
                         onRetry={queue.retry}
                         total={queue.result?.total ?? 0}
-                        onCreateDirect={
-                            capabilities.create_dispatch
-                                ? onCreateDirect
-                                : undefined
-                        }
                     />
                     {queue.result && queue.result.last_page > 1 && (
                         <nav
@@ -222,6 +225,7 @@ export function IncomingWork({
                                 rentalById={rentalById}
                                 capabilities={capabilities}
                                 onBack={closeDetail}
+                                onUnfinished={keepUnfinishedId}
                             />
                         ) : (
                             <aside
@@ -281,12 +285,14 @@ function SelectedDetail({
     rentalById,
     capabilities,
     onBack,
+    onUnfinished,
 }: {
     item: IncomingWorkItem;
     serviceById: Map<number, ServiceRequestViewModel>;
     rentalById: Map<number, RentalDispatchHandoffViewModel>;
     capabilities: WorkspaceCapabilities;
     onBack: () => void;
+    onUnfinished: (requestId: number | null) => void;
 }) {
     if (item.mode === 'service') {
         const request = serviceById.get(item.sourceId);
@@ -296,6 +302,7 @@ function SelectedDetail({
                 request={request}
                 canConvert={capabilities.convert_service_request}
                 onBack={onBack}
+                onUnfinished={onUnfinished}
             />
         ) : (
             <MissingOrder onBack={onBack} />

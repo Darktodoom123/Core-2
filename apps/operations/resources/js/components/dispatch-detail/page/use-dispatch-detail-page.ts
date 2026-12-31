@@ -1,4 +1,5 @@
 import type { DispatchDetailPageProps } from '@/types/workspace';
+import type { PersonnelPrefillViewModel } from '@/types/workspace-planning';
 import { useDispatchDetailPageActions } from './use-dispatch-detail-page-actions';
 import { useDispatchDetailPageState } from './use-dispatch-detail-page-state';
 
@@ -18,7 +19,11 @@ export function useDispatchDetailPage({
     navigation = [],
     badges,
     timeline = [],
-}: DispatchDetailPageProps) {
+    assignment_activity = [],
+    personnel_prefill,
+}: DispatchDetailPageProps & {
+    personnel_prefill?: PersonnelPrefillViewModel | null;
+}) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
 
@@ -38,6 +43,8 @@ export function useDispatchDetailPage({
         navigation,
         badges,
         timeline,
+        assignment_activity,
+        personnel_prefill,
     };
     const dispatchDetailPageState = useDispatchDetailPageState(props);
     const dispatchDetailPageActions = useDispatchDetailPageActions({

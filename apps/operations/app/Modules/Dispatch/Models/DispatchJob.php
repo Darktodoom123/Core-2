@@ -16,12 +16,14 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Tracking\Models\LocationUpdate;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -168,6 +170,31 @@ class DispatchJob extends Model
     public function personnelAssignments(): HasMany
     {
         return $this->hasMany(DispatchPersonnelAssignment::class);
+    }
+
+    /**
+     * People who declined and were not replaced, newest first. They are not crew.
+     *
+     * @return HasMany<DispatchPersonnelAssignment, $this>
+     */
+    public function unreplacedDeclines(): HasMany
+    {
+        return $this->personnelAssignments()->unreplacedDecline()->orderByDesc('responded_at')->orderByDesc('id');
+    }
+
+    /**
+     * Eager load for unreplacedDeclines: whoever may only see their own
+     * assignments never receives a colleague's decline or its reason.
+     *
+     * @return array<string, Closure(Relation<*, *, *>): mixed>
+     */
+    public static function declinesVisibleTo(User $user): array
+    {
+        $canViewAll = $user->can(PermissionName::AssignmentsViewAll->value);
+
+        return ['unreplacedDeclines' => static fn (Relation $declines) => $declines
+            ->when(! $canViewAll, static fn ($own) => $own->where('user_id', $user->id))
+            ->with('user:id,name')];
     }
 
     /** @return HasMany<DispatchAssetAssignment, $this> */

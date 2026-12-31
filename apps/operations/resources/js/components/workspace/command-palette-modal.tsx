@@ -11,6 +11,7 @@ import {
     History,
     Loader2,
     MapPin,
+    Plus,
     Search,
     ShieldAlert,
     Truck,
@@ -106,7 +107,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
     audit: History,
 };
 
-type PaletteGroup = 'Pages' | 'Dispatches' | 'Assets' | 'People';
+type PaletteGroup = 'Pages' | 'Actions' | 'Dispatches' | 'Assets' | 'People';
 
 interface PaletteOption {
     key: string;
@@ -127,6 +128,8 @@ export interface CommandPaletteModalProps {
     onOpenNotifications?: () => void;
     canOpenNotifications?: boolean;
     canViewTracking?: boolean;
+    /** Given only to someone who may create a dispatch. */
+    onNewDispatch?: () => void;
 }
 
 export function CommandPaletteModal({
@@ -138,6 +141,7 @@ export function CommandPaletteModal({
     onOpenNotifications,
     canOpenNotifications,
     canViewTracking = false,
+    onNewDispatch,
 }: CommandPaletteModalProps) {
     const inputId = useId();
     const listboxId = useId();
@@ -315,6 +319,24 @@ export function CommandPaletteModal({
             });
         }
 
+        if (
+            onNewDispatch &&
+            'new dispatch create booking book a job'.includes(needle)
+        ) {
+            list.push({
+                key: 'action-new-dispatch',
+                group: 'Actions',
+                label: 'New dispatch',
+                subtitle: 'Book a job',
+                badge: null,
+                icon: Plus,
+                onSelect: () => {
+                    onNewDispatch();
+                    onClose();
+                },
+            });
+        }
+
         for (const dispatch of activeResults.dispatches) {
             list.push({
                 key: `dispatch-${dispatch.id}`,
@@ -372,6 +394,7 @@ export function CommandPaletteModal({
         onClose,
         onNavigate,
         onNavigateUrl,
+        onNewDispatch,
         onOpenNotifications,
         query,
         trimmedQuery,
@@ -397,6 +420,7 @@ export function CommandPaletteModal({
     const groupedSections = useMemo(() => {
         const order: PaletteGroup[] = [
             'Pages',
+            'Actions',
             'Dispatches',
             'Assets',
             'People',

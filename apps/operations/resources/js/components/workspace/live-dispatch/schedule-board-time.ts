@@ -57,27 +57,17 @@ interface BoardTimeWindow {
     label: string;
 }
 
+/** "07:00"; the end of the day reads "24:00". */
 export function formatHourLabel(h: number): string {
-    const normalized = ((h % 24) + 24) % 24;
+    const normalized = h === 24 ? 24 : ((h % 24) + 24) % 24;
 
-    if (normalized === 0) {
-        return '12 AM';
-    }
-
-    if (normalized === 12) {
-        return '12 PM';
-    }
-
-    if (normalized > 12) {
-        return `${normalized - 12} PM`;
-    }
-
-    return `${normalized} AM`;
+    return `${String(normalized).padStart(2, '0')}:00`;
 }
 
 export function calculateBoardTimeWindow(
     jobs: DispatchJobViewModel[],
     selectedDate: string,
+    now: number = Date.now(),
 ): BoardTimeWindow {
     let earliestStart = DEFAULT_BOARD_START_HOUR;
     let latestEnd = DEFAULT_BOARD_END_HOUR;
@@ -145,6 +135,18 @@ export function calculateBoardTimeWindow(
         }
     }
 
+    // Widened because of a dispatch, which the board says; today's board also
+    // holds the current hour, which needs no explaining.
+    const isExpanded =
+        earliestStart < DEFAULT_BOARD_START_HOUR ||
+        latestEnd > DEFAULT_BOARD_END_HOUR;
+    const current = new Date(now);
+
+    if (selectedDate === localDateKey(current)) {
+        earliestStart = Math.min(earliestStart, current.getHours());
+        latestEnd = Math.max(latestEnd, current.getHours() + 1);
+    }
+
     const startHour = Math.max(
         0,
         Math.min(earliestStart, DEFAULT_BOARD_START_HOUR),
@@ -152,10 +154,6 @@ export function calculateBoardTimeWindow(
     const endHour = Math.min(24, Math.max(latestEnd, DEFAULT_BOARD_END_HOUR));
     const totalSlots = Math.max(1, endHour - startHour);
     const hours = Array.from({ length: totalSlots }, (_, i) => startHour + i);
-    const isExpanded =
-        startHour < DEFAULT_BOARD_START_HOUR ||
-        endHour > DEFAULT_BOARD_END_HOUR;
-
     const label = `${formatHourLabel(startHour)} – ${formatHourLabel(endHour)}`;
 
     return {

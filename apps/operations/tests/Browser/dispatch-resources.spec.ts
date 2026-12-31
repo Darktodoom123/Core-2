@@ -61,6 +61,11 @@ test('office users inspect people and assets and cannot review stale AI advice',
     // In v3, operators and fleet readiness live in Assign (M15) and Fleet (M05).
     await page.goto('/?view=assign');
     const operators = page.getByRole('region', { name: 'Operators' });
+    // Blocked people are listed and opened first; picking someone else shows them.
+    await expect(
+        operators.getByRole('heading', { name: 'Browser Crane Operator' }),
+    ).toBeVisible();
+    await operators.getByRole('button', { name: /Alex Reyes/ }).click();
     await expect(
         operators.getByRole('heading', { name: 'Alex Reyes' }),
     ).toBeVisible();

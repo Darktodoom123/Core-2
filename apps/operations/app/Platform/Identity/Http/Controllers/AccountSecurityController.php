@@ -10,6 +10,7 @@ use App\Platform\Identity\Models\EmailOneTimeCode;
 use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Services\DeviceTrustService;
 use App\Platform\Identity\Services\EmailOtpService;
+use App\Platform\Identity\Support\SignedInPhones;
 use App\Platform\Identity\Support\UserAgentParser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -233,6 +234,10 @@ final class AccountSecurityController extends Controller
             abort(400, 'Cannot revoke your current active session from this action.');
         }
 
+        if (SignedInPhones::isPhoneId($sessionId)) {
+            return $this->revokePhone($request, $user, $sessionId, $audit);
+        }
+
         // Enforce strict server-side ownership
         $session = DB::table('sessions')
             ->where('user_id', $user->id)
@@ -260,6 +265,34 @@ final class AccountSecurityController extends Controller
         return back()->with('status', 'Web session revoked successfully.');
     }
 
+    private function revokePhone(
+        Request $request,
+        User $user,
+        string $sessionId,
+        RecordAuditEvent $audit,
+    ): JsonResponse|RedirectResponse {
+        $token = SignedInPhones::find($user, $sessionId);
+
+        abort_unless($token !== null, 404, 'Session not found or access denied.');
+
+        $token->delete();
+        // A push address is not tied to one sign-in, so it goes with the last phone.
+        if ($user->tokens()->doesntExist()) {
+            SignedInPhones::stopPush($user);
+        }
+
+        $audit->handle($user, $user, 'user.session_revoked', null, [
+            'device' => $token->name,
+            'outcome' => 'success',
+        ]);
+
+        if ($request->wantsJson()) {
+            return response()->json(['message' => 'Phone signed out.']);
+        }
+
+        return back()->with('status', 'Phone signed out.');
+    }
+
     public function revokeOtherSessions(
         Request $request,
         RecordAuditEvent $audit,
@@ -279,10 +312,12 @@ final class AccountSecurityController extends Controller
         $newSessionId = $request->session()->getId();
         ValidateActiveSession::track($user, $request);
 
+        // This page is a browser session, so every phone is another session.
         $deletedCount = DB::table('sessions')
             ->where('user_id', $user->id)
             ->where('id', '!=', $newSessionId)
-            ->delete();
+            ->delete() + (int) $user->tokens()->delete();
+        SignedInPhones::stopPush($user);
 
         $deviceInfo = UserAgentParser::parse($request->userAgent());
         $audit->handle($user, $user, 'user.other_sessions_revoked', null, [
@@ -293,12 +328,12 @@ final class AccountSecurityController extends Controller
 
         if ($request->wantsJson()) {
             return response()->json([
-                'message' => 'All other web sessions have been signed out successfully.',
+                'message' => 'All other browsers and phones have been signed out.',
                 'revoked_count' => $deletedCount,
             ]);
         }
 
-        return back()->with('status', 'All other web sessions have been signed out successfully.');
+        return back()->with('status', 'All other browsers and phones have been signed out.');
     }
 
     public function revokeTrustedDevice(

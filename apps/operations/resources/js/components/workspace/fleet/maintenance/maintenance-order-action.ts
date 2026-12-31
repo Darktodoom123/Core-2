@@ -3,6 +3,8 @@ import type { AssetViewModel } from '@/types/workspace';
 export interface FleetMaintenanceSectionProps {
     asset: AssetViewModel;
     canMaintain: boolean;
+    /** Runs once a finished repair or a release is saved. */
+    onStepSaved?: () => void;
 }
 
 type OrderActionState =

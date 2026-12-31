@@ -180,7 +180,10 @@ test('loads the configured MapLibre surface with attribution and accessible cont
     await expectSynchronizedList(page);
 
     // The asset detail and filters belong to the list view.
-    await page.getByRole('button', { name: 'Show list' }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'List', exact: true })
+        .click();
     const quickActions = page.getByRole('toolbar', {
         name: 'Asset quick actions',
     });
@@ -190,22 +193,21 @@ test('loads the configured MapLibre surface with attribution and accessible cont
             .getByRole('region', { name: 'Asset detail content' })
             .getByRole('toolbar', { name: 'Asset quick actions' }),
     ).toHaveCount(0);
-    await expect(
-        page.getByRole('button', { name: /^Needs attention \(/i }),
-    ).toBeVisible();
-
-    const exceptions = page.getByRole('button', { name: 'Exceptions' });
-    await exceptions.click();
-    await expect(
-        page.getByRole('menu', { name: 'Fleet exception filters' }),
-    ).toBeVisible();
+    const filter = page.getByRole('button', { name: /^Filter assets/ });
+    await filter.click();
+    const filters = page.getByRole('group', { name: 'Fleet filters' });
+    const attention = filters.getByRole('button', {
+        name: /^Needs attention \(/,
+    });
+    await expect(attention).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(exceptions).toBeFocused();
-    await expect(
-        page.getByRole('region', { name: 'Exception triage toolbar' }),
-    ).toHaveCount(0);
+    await expect(filter).toBeFocused();
+    await expect(filters).toBeHidden();
 
-    await page.getByRole('button', { name: 'Show map' }).click();
+    await page
+        .getByRole('group', { name: 'Fleet view' })
+        .getByRole('button', { name: 'Map', exact: true })
+        .click();
     const list = page.getByRole('complementary', {
         name: 'Synchronized mapped location list',
     });
@@ -303,7 +305,10 @@ test('keeps controls usable at a 390px viewport with reduced motion', async ({
     await expect(
         page.getByRole('group', { name: 'Fleet map view' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: /^list$/i }).click();
+    await page
+        .getByRole('group', { name: 'Fleet map view' })
+        .getByRole('button', { name: /^units$/i })
+        .click();
     await expect(
         page.getByRole('complementary', {
             name: 'Synchronized mapped location list',

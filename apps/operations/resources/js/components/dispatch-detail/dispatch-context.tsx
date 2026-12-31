@@ -1,3 +1,4 @@
+import type { Page } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { CalendarDays, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import React, { useState } from 'react';
@@ -35,6 +36,50 @@ export function DispatchContext({
         job.site_longitude,
     );
 
+    // The version these pins were loaded from: a newer one arriving while the
+    // picker is open must not let this save overwrite somebody else's pins.
+    const [pinVersion, setPinVersion] = useState(job.version);
+    const [pinsAreStale, setPinsAreStale] = useState(false);
+    const [pinLoad, setPinLoad] = useState(0);
+
+    if (!isPickerOpen && !pinsAreStale && pinVersion !== job.version) {
+        setPinVersion(job.version);
+    }
+
+    const pinSaved = (page: Page) => {
+        setPinVersion(
+            (page.props as Partial<DispatchDetailPageProps>).job?.version ??
+                pinVersion,
+        );
+    };
+    const pinRefused = (response: { status: number }) => {
+        if (response.status !== 409) {
+            return;
+        }
+
+        setPinsAreStale(true);
+
+        return false;
+    };
+    const loadLatestPins = () =>
+        router.reload({
+            only: ['job', 'activation', 'capabilities'],
+            onSuccess: (page) => {
+                const latest = (page.props as Partial<DispatchDetailPageProps>)
+                    .job;
+
+                if (!latest) {
+                    return;
+                }
+
+                setPinVersion(latest.version);
+                setCurrentLat(latest.site_latitude);
+                setCurrentLon(latest.site_longitude);
+                setPinsAreStale(false);
+                setPinLoad((load) => load + 1);
+            },
+        });
+
     const isPinned =
         currentLat !== null &&
         currentLat !== undefined &&
@@ -51,18 +96,17 @@ export function DispatchContext({
             {
                 site_latitude: coords.latitude,
                 site_longitude: coords.longitude,
-                version: job.version,
+                version: pinVersion,
             },
             {
                 preserveScroll: true,
-                onSuccess: () => {
+                onSuccess: (page) => {
+                    pinSaved(page);
                     setCurrentLat(coords.latitude);
                     setCurrentLon(coords.longitude);
-                    setIsSaving(false);
                 },
-                onError: () => {
-                    setIsSaving(false);
-                },
+                onHttpException: pinRefused,
+                onFinish: () => setIsSaving(false),
             },
         );
     };
@@ -81,16 +125,15 @@ export function DispatchContext({
             {
                 site_latitude: coords.latitude,
                 site_longitude: coords.longitude,
-                version: job.version,
+                version: pinVersion,
             },
             {
                 preserveScroll: true,
-                onSuccess: () => {
-                    setIsSaving(false);
+                onSuccess: (page) => {
+                    pinSaved(page);
                 },
-                onError: () => {
-                    setIsSaving(false);
-                },
+                onHttpException: pinRefused,
+                onFinish: () => setIsSaving(false),
             },
         );
     };
@@ -110,11 +153,12 @@ export function DispatchContext({
             `/operations/dispatch-jobs/${job.id}/crane-slots`,
             {
                 planned_crane_slots: slots,
-                version: job.version,
+                version: pinVersion,
             },
             {
                 preserveScroll: true,
-                onSuccess: () => {
+                onSuccess: (page) => {
+                    pinSaved(page);
                     const firstWithCoords = slots.find(
                         (s) => s.site_latitude && s.site_longitude,
                     );
@@ -123,12 +167,9 @@ export function DispatchContext({
                         setCurrentLat(firstWithCoords.site_latitude);
                         setCurrentLon(firstWithCoords.site_longitude);
                     }
-
-                    setIsSaving(false);
                 },
-                onError: () => {
-                    setIsSaving(false);
-                },
+                onHttpException: pinRefused,
+                onFinish: () => setIsSaving(false),
             },
         );
     };
@@ -161,7 +202,28 @@ export function DispatchContext({
                     </div>
                 }
             >
+                {pinsAreStale && (
+                    <div
+                        role="alert"
+                        className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger-strong"
+                    >
+                        <p className="min-w-0 flex-1 basis-48 font-medium">
+                            Not saved: someone else changed this dispatch. Load
+                            the latest pins, then place yours again.
+                        </p>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="min-h-11"
+                            onClick={loadLatestPins}
+                        >
+                            Load the latest pins
+                        </Button>
+                    </div>
+                )}
                 <SiteLocationPicker
+                    key={pinLoad}
                     latitude={currentLat}
                     longitude={currentLon}
                     siteName={job.site}

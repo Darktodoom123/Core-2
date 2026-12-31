@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
+import { FleetSurface } from '@/components/workspace/fleet';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
     AssetViewModel,
@@ -210,7 +210,7 @@ function reports101And102() {
 describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', () => {
     beforeEach(() => {
         mockPageErrors = {};
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/operations?report=jobs&days=all');
     });
 
     describe('Invariant 1: AssetsSurface Selection and Filtering Invariant', () => {
@@ -222,12 +222,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={assets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -242,12 +239,10 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
 
             // Filter by "Transport" (excludes CRN-001 from the visible queue)
             fireEvent.click(
-                screen.getByRole('button', {
-                    name: 'Filter assets: All assets',
-                }),
+                screen.getByRole('button', { name: /^Filter assets/ }),
             );
             fireEvent.click(
-                screen.getByRole('menuitemradio', { name: 'Transport (2)' }),
+                screen.getByRole('button', { name: 'Transport (2)' }),
             );
 
             // The map/list selection remains authoritative and the mismatch is explicit.
@@ -284,12 +279,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={assets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -435,12 +427,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             const { rerender } = render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={initialAssets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -464,12 +453,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
             ];
 
             rerender(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={updatedAssets}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -504,12 +490,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
 
         it('renders graceful initial EmptyState when assets or reports collections are completely empty', () => {
             const { unmount } = render(
-                <LiveWorkspaceSection
-                    section="assets"
+                <FleetSurface
                     assets={[]}
-                    fuelRequests={[]}
                     locations={[]}
-                    approvals={[]}
                     capabilities={createCapabilities()}
                 />,
             );

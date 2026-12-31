@@ -145,19 +145,19 @@ describe('solid background and text pairs', () => {
                 return [
                     ...source.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g),
                 ].flatMap((match) => {
-                    const line = source
-                        .slice(0, match.index)
-                        .split('\n').length;
+                    const lineOf = () =>
+                        source.slice(0, match.index).split('\n').length;
                     const classes = (match[1] ?? match[2] ?? match[3]).split(
                         /\s+/,
                     );
 
                     return lowContrastPairs(classes).map(
-                        (problem) => `${file}:${line} ${problem}`,
+                        (problem) => `${file}:${lineOf()} ${problem}`,
                     );
                 });
             });
 
         expect(offenders).toEqual([]);
-    });
+        // Reads every source file: slow from a cold or busy disk.
+    }, 60_000);
 });

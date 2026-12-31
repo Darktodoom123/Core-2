@@ -8,8 +8,11 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Modules\HoursOfService\Queries\CalculateHosClocksQuery;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -382,3 +385,67 @@ it('counts open-ended assignments only up to now', function (): void {
     expect($response->json('data.scheduled_minutes'))->toBe(480)
         ->and($response->json('data.utilization_percent'))->toEqual(0.0);
 });
+
+/** An open shift with 60 operating and 30 driving minutes stored, and a duty running since $runningSince. */
+function openShiftWithRunningDuty(User $operator, OperationalAsset $asset, string $startedAt, string $runningSince, DutyStatus $duty = DutyStatus::OPERATING): OperatorShift
+{
+    $shift = OperatorShift::query()->create([
+        'user_id' => $operator->id, 'operational_asset_id' => $asset->id, 'status' => ShiftStatus::ACTIVE,
+        'started_at' => Carbon::parse($startedAt, 'UTC'), 'operating_minutes' => 60, 'driving_minutes' => 30,
+    ]);
+    OperatorDutyLog::query()->create([
+        'operator_shift_id' => $shift->id, 'user_id' => $operator->id, 'operational_asset_id' => $asset->id,
+        'duty_status' => $duty, 'started_at' => Carbon::parse($runningSince, 'UTC'),
+    ]);
+
+    return $shift;
+}
+
+it('counts the duty still running, as the duty panel does', function (): void {
+    ['manager' => $manager, 'operator' => $operator, 'asset' => $asset] = seedAssetWeek();
+    // Now is 02:00 UTC: 120 minutes of operating are still running.
+    $shift = openShiftWithRunningDuty($operator, $asset, '2026-09-22 22:00:00', '2026-09-23 00:00:00');
+    $panel = app(CalculateHosClocksQuery::class)->activeShiftSummary($shift);
+
+    $url = '/operations/reports/asset-weekly';
+    $report = $this->actingAs($manager)->getJson("{$url}?asset_id={$asset->id}&week=2026-09-21")->assertOk()->json('report');
+    $row = collect($report['shifts'])->firstWhere('id', $shift->id);
+
+    expect($panel['operating_minutes'])->toBe(180)
+        ->and($row['operating_minutes'])->toBe($panel['operating_minutes'])
+        ->and($row['driving_minutes'])->toBe($panel['driving_minutes'])
+        ->and($report['summary']['operating_minutes'])->toBe(300 + 180)
+        ->and($report['summary']['utilized_minutes'])->toBe(300 + 180 + 30)
+        ->and($report['personnel'][0]['week_operating_minutes'])->toBe(300 + 180)
+        ->and($this->getJson("/operations/assets/{$asset->id}/snapshot")->assertOk()->json('data.utilization.utilized_minutes'))->toBe(510);
+
+    $values = assetWeeklyCsvValues($this->get("{$url}/{$asset->id}/download?format=csv&week=2026-09-21")->assertOk()->getContent());
+    expect($values['Recorded Operating Hours'])->toBe('8')
+        ->and($values['In-Use Hours (Operating + Driving)'])->toBe('8.5');
+});
+
+it('counts a running standby as standby, never as use', function (): void {
+    ['manager' => $manager, 'operator' => $operator, 'asset' => $asset] = seedAssetWeek();
+    $shift = openShiftWithRunningDuty($operator, $asset, '2026-09-22 22:00:00', '2026-09-23 00:00:00', DutyStatus::STANDBY);
+
+    $report = $this->actingAs($manager)->getJson("/operations/reports/asset-weekly?asset_id={$asset->id}&week=2026-09-21")->assertOk()->json('report');
+
+    expect(collect($report['shifts'])->firstWhere('id', $shift->id)['standby_minutes'])->toBe(120)
+        ->and($report['summary']['utilized_minutes'])->toBe(300 + 90);
+});
+
+it('counts a running duty only inside the week shown', function (string $week, int $running): void {
+    ['manager' => $manager, 'operator' => $operator] = seedAssetWeek();
+    $asset = OperationalAsset::query()->create(['code' => 'CRN-SPAN', 'name' => 'Spanning crane', 'kind' => 'crane', 'status' => AssetStatus::Working]);
+    // Week starts Monday 2026-09-20 16:00 UTC; this duty started 2 hours earlier.
+    openShiftWithRunningDuty($operator, $asset, '2026-09-20 13:00:00', '2026-09-20 14:00:00');
+    Carbon::setTestNow(Carbon::parse('2026-09-20 17:00:00', 'UTC'));
+
+    $summary = $this->actingAs($manager)->getJson("/operations/reports/asset-weekly?asset_id={$asset->id}&week={$week}")->assertOk()->json('report.summary');
+
+    expect($summary['operating_minutes'])->toBe(60 + $running)
+        ->and($summary['utilized_minutes'])->toBe(90 + $running);
+})->with([
+    'the week it started' => ['2026-09-14', 120],
+    'the week it runs into' => ['2026-09-21', 60],
+]);

@@ -8,6 +8,7 @@ import type {
     DispatchJobViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    CrewStandingViewModel,
     HandledTodayItemViewModel,
     LocationUpdateViewModel,
     ScopeRefreshState,
@@ -24,12 +25,17 @@ export interface OperationsOverviewDashboardProps {
     serviceRequests?: ServiceRequestViewModel[];
     assets: AssetViewModel[];
     fuelRequests: FuelRequestViewModel[];
+    /** Every unreviewed flagged refuel, not only those among `fuelRequests`. */
+    flaggedRefuels?: number;
     locations: LocationUpdateViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     approvals: ApprovalViewModel[];
     users?: WorkspaceUserViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
+    /** Every unit that can't go out, not only the loaded ones. */
+    heldUnitTotal?: number;
     capabilities: WorkspaceCapabilities;
     availableSections: WorkspaceSection[];
     /** Full count of visible assets; `assets` may be a bounded sample. */
@@ -87,11 +93,14 @@ export function OperationsOverviewDashboard(
             assets={props.assets}
             assetsTotal={props.assetsTotal}
             fuelRequests={props.fuelRequests}
+            flaggedRefuels={props.flaggedRefuels}
             locations={props.locations}
             activeSosIncidents={props.activeSosIncidents}
             approvals={props.approvals}
             gptRecommendations={props.gptRecommendations}
             handledToday={props.handledToday}
+            crewStanding={props.crewStanding}
+            heldUnitTotal={props.heldUnitTotal}
             capabilities={props.capabilities}
             availableSections={props.availableSections}
             workspaceRefresh={props.workspaceRefresh}

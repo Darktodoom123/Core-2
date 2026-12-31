@@ -60,7 +60,7 @@ export function FuelRequestFacts({ state }: { state: FuelRequestDetailState }) {
                     className="rounded-md border border-danger/40 bg-danger-soft/30 p-3"
                 >
                     <p className="font-semibold text-danger-strong">
-                        Declined by the office
+                        Rejected by the office
                     </p>
                     <p className="mt-1 text-ink">
                         {request.decision_reason

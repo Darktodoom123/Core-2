@@ -3,28 +3,57 @@ import { useId } from 'react';
 import { Drawer } from '@/components/ui/drawer';
 import type { WorkspaceSection } from '@/types/workspace';
 
-/** "On this page" text per section (v3 board H01 defines Today's). */
-const PAGE_HELP: Partial<Record<WorkspaceSection | 'account', string>> = {
+/** "On this page" text per section. A new section cannot ship without one. */
+const PAGE_HELP: Record<WorkspaceSection | 'account', string> = {
     overview:
-        'The card at the top is the next decision that needs you. Do its gold action, or Skip to see the next one. Everything else waiting is listed under Also waiting.',
+        'What needs you is at the top, most urgent first. Use the button on an item to act on it. On a manager’s Today, Skip shows the next decision and Also waiting lists the rest.',
     dispatch:
-        'Each row is one dispatch. Select a row to see its crew, equipment and blockers in the panel. A dispatch can be activated only when every blocker is cleared.',
-    assign: 'Pick an eligible operator and asset for each slot. Locked rows say why they cannot be assigned. Hours are shown for planning; operating and driving stop automatically at the 10 h DOLE-OSHC shift limit.',
-    assets: 'All, Vehicles and Cranes & equipment list the same fleet. Select an asset to see its permits, inspections and work orders.',
-    fuel: 'Review each fuel request, then approve or reject it with a reason. Verified requests move to the fuel log.',
+        'Each row is one dispatch. Select a row to see its crew, equipment and blockers. A dispatch can be activated only when every blocker is cleared.',
+    assign: 'Operators shows who can work on the chosen day and why someone is blocked. Coverage plans holds project shifts, and Fleet availability shows free units. Operating and driving stop automatically at the 10 h DOLE-OSHC shift limit.',
+    assets: 'All, Vehicles and Cranes & equipment show the same fleet as a list, a map or history. Select a unit to see where it is, its permits, inspections and work orders. A locked unit shows the steps back to service.',
+    tracking:
+        'The map shows the last position reported by crews and units. Positions are hidden while live tracking is offline, and are deleted after 30 days.',
+    approvals:
+        'Dispatch changes waiting for a decision. Read what changes, give a reason, then approve or reject. You can withdraw a request you made while it is still pending.',
+    fuel: 'A request goes Submitted, Forwarded, Approved, Released, then Logged. Approve & release does the review in one step when your role allows all of it; otherwise someone else presses Release fuel. Rejecting needs a reason. Flagged refuels wait under Review flagged refuels.',
     reports:
-        'Each tab is one report for the selected week. Export… creates a file you can download from Exports.',
+        'Pick a period once: this or last week, this or last month, or your own dates. Overview sums up every report for it. Export report creates a file that waits under Generated files.',
     sos: 'The active incident is at the top. Acknowledge it first, then follow the steps in What to do now.',
     archive:
-        'Archived dispatches are completed or cancelled records moved out of the active desk. Select a row to inspect details or restore it with a reason.',
-    users: 'Accounts, credentials and SOS contacts are managed here. Changes are recorded in the audit trail.',
+        'Dispatches taken off the active list. Open one to see why it was archived, or to restore it with a reason.',
+    users: 'Add a person with Create account on the Accounts tab. Personnel credentials lists licences and certificates, problems first. SOS contacts sets who is called. Changes are recorded in the audit trail.',
     'gpt-recommendations':
-        'Review AI advice telemetry, pending suggestions and 90-day history, or pause AI advice. Suggestions are never applied automatically.',
-    audit: 'Inspect recorded system activity, compare before and after changes, filter by request ID or queue audit exports.',
+        'Pause AI advice stops new requests until someone resumes it. Suggestions waiting for a decision come first; usage, cost and past decisions open below. Nothing is applied until an Operations Manager accepts it.',
+    audit: 'Newest first. To see who changed a dispatch, search its reference, then narrow by person or date. A request ID can be searched too. Details shows what was there before and after.',
     notifications:
-        'Filter safety, dispatch, fuel and system alerts by category. Active SOS emergencies remain pinned in the red bar at the top.',
-    account: 'Your profile, password, two-step sign-in and trusted devices.',
+        'Filter safety, dispatch, fuel and system notices by category. Open goes to the record a notice is about. An active SOS stays in the red bar at the top.',
+    account:
+        'Profile holds your details, Security your password and two-step sign-in, and Sign-in Activity the browsers and phones signed in to your account.',
 };
+
+/** One job's own page, which shares the Dispatch section with the list. */
+const JOB_HELP =
+    'The top of the page says what to do next. Assign crew & equipment picks who and what work the job. Readiness lists what is still missing or blocked, and Activate dispatch checks it all again before the crew is notified. Timeline & audit lists what was recorded, oldest first. To cancel, open More dispatch actions (⋯) and choose Cancel dispatch….';
+
+/** What happens to a dispatch, from draft to the field. */
+const DISPATCH_STEPS: ReadonlyArray<[string, string]> = [
+    [
+        'Save a draft',
+        'A draft can be saved incomplete. Nothing reaches the field yet.',
+    ],
+    [
+        'Assign crew and equipment',
+        'Licences, permits and double bookings are checked as you pick.',
+    ],
+    [
+        'Activate',
+        'Everything is checked again, then the crew is notified on their phones.',
+    ],
+    [
+        'Crew accepts',
+        'If someone declines, the job is marked Crew declined so you can replace them.',
+    ],
+];
 
 const FALLBACK_PAGE_HELP =
     'Use the sidebar or Ctrl K to open an authorized workspace screen. Ask a System Administrator if you need access to this page.';
@@ -41,6 +70,7 @@ interface HelpDrawerProps {
     onClose: () => void;
     pageTitle: string;
     section: WorkspaceSection | 'account' | null;
+    page?: 'job';
     returnFocusTo?: HTMLElement | null;
 }
 
@@ -49,10 +79,14 @@ export function HelpDrawer({
     onClose,
     pageTitle,
     section,
+    page,
     returnFocusTo,
 }: HelpDrawerProps) {
     const headingId = useId();
-    const pageHelp = (section && PAGE_HELP[section]) ?? FALLBACK_PAGE_HELP;
+    const pageHelp =
+        page === 'job'
+            ? JOB_HELP
+            : ((section && PAGE_HELP[section]) ?? FALLBACK_PAGE_HELP);
 
     return (
         <Drawer
@@ -86,13 +120,33 @@ export function HelpDrawer({
 
             <div className="flex-1 overflow-y-auto px-6 pt-5 pb-6">
                 {pageHelp && (
-                    <section className="mb-[53px]">
+                    <section className="mb-7">
                         <h3 className="text-xs font-bold text-ink-soft">
                             On this page
                         </h3>
                         <p className="mt-[9px] text-sm leading-[17px] text-ink">
                             {pageHelp}
                         </p>
+                    </section>
+                )}
+
+                {section === 'dispatch' && (
+                    <section className="mb-7">
+                        <h3 className="text-xs font-bold text-ink-soft">
+                            How dispatches progress
+                        </h3>
+                        <ol className="mt-[9px] list-decimal space-y-2.5 pl-5 text-sm leading-5 text-ink">
+                            {DISPATCH_STEPS.map(([title, detail]) => (
+                                <li key={title}>
+                                    <span className="font-semibold">
+                                        {title}
+                                    </span>
+                                    <span className="block text-ink-soft">
+                                        {detail}
+                                    </span>
+                                </li>
+                            ))}
+                        </ol>
                     </section>
                 )}
 

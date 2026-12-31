@@ -4,6 +4,7 @@ use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
@@ -22,6 +23,7 @@ use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchPlanApproval;
+use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Queries\DispatchReadinessResourceEvaluator;
 use App\Modules\Dispatch\Services\DispatchLeadCommandService;
@@ -593,3 +595,106 @@ it('enforces operator_certification for V2 lead, operator, foreman, and field_fo
     expect($check['eligible'])->toBeTrue()
         ->and($check['credential']['kind'])->toBe('operator_certification');
 })->with(['operator', 'lead', 'foreman', 'field_foreman']);
+
+/**
+ * A V2 job whose crew and crane live only in its execution plan.
+ *
+ * @return array<string, mixed>
+ */
+function createV2CraneTypeFixture(): array
+{
+    $fixture = createWebAdapterFixture('WEB-CRANE-TYPE');
+    $fixture['worker']->personnelCredentials()->create([
+        'kind' => 'operator_certification', 'credential_number' => 'WEB-OP', 'credential_type' => 'Tower crane', 'status' => 'active',
+        'issued_at' => now()->subYear(), 'expires_at' => now()->addYear(),
+    ]);
+    $fixture['plan']->update(['snapshot' => ['mandatory_assignments' => [['slot' => 'crane_operator', 'assignment_type' => 'crane_operator']]]]);
+    $fixture['offer']->update(['assignment_type' => 'crane_operator']);
+    $crane = OperationalAsset::query()->create(['code' => 'WEB-MC', 'name' => 'Mobile crane', 'kind' => 'mobile_crane', 'status' => AssetStatus::Available]);
+    clearDispatchAsset($crane);
+    DispatchPlanRequirementSlot::query()->create([
+        'attempt_id' => $fixture['attempt']->id, 'plan_version_id' => $fixture['plan']->id, 'workspace_key' => 'operations', 'kind' => 'asset',
+        'slot_key' => 'asset_'.$crane->id, 'assignment_type' => 'mobile_crane', 'is_mandatory' => true, 'operational_asset_id' => $crane->id, 'created_by' => $fixture['dispatcher']->id,
+    ]);
+
+    return $fixture;
+}
+
+it('asks for the crane type tick when it activates through V2, and undoes everything without it', function (): void {
+    $fixture = createV2CraneTypeFixture();
+    $url = "/operations/dispatch-jobs/{$fixture['job']->id}/activate";
+    $key = "crane_type_confirmations.{$fixture['worker']->id}.mobile_cranes";
+
+    $this->actingAs($fixture['dispatcher'])->post($url, ['version' => 1])->assertSessionHasErrors($key);
+    expect($fixture['attempt']->fresh()->status)->toBe(DispatchAttemptStatus::Draft)
+        ->and($fixture['attempt']->fresh()->version)->toBe(1)
+        ->and($fixture['job']->fresh()->status)->toBe(DispatchStatus::Draft);
+
+    $this->post($url, ['version' => 1, 'crane_type_confirmations' => [['user_id' => $fixture['worker']->id, 'crane_type' => 'mobile_cranes']]])->assertSessionHasNoErrors();
+    expect($fixture['job']->fresh()->status)->toBe(DispatchStatus::Dispatched)
+        ->and(AuditEvent::query()->where('action', 'dispatch.crane_type_confirmed')->sole()->after)->toMatchArray(['path' => 'activate', 'asset_codes' => ['WEB-MC'], 'version' => 2]);
+});
+
+it('dispatches through the v2 API without asking and records that nobody confirmed', function (): void {
+    $fixture = createV2CraneTypeFixture();
+
+    $response = $this->withToken($fixture['dispatcher']->createToken('api', ['api-token'])->plainTextToken)
+        ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/dispatch", ['version' => 1])->assertOk();
+
+    expect($response->getContent())->not->toContain('crane_type')
+        ->and(AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->sole()->after)
+        ->toMatchArray(['user_id' => $fixture['worker']->id, 'path' => 'api_v2_dispatch', 'job_crane_types' => ['mobile_cranes']]);
+});
+
+it('records a mismatch of every crane operating type when the v2 API sends the job', function (string $type): void {
+    $fixture = createV2CraneTypeFixture();
+    $fixture['plan']->update(['snapshot' => ['mandatory_assignments' => [['slot' => $type, 'assignment_type' => $type]]]]);
+    $fixture['offer']->update(['assignment_type' => $type]);
+
+    $this->withToken($fixture['dispatcher']->createToken('api', ['api-token'])->plainTextToken)
+        ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/dispatch", ['version' => 1])->assertOk();
+
+    expect(AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->sole()->after)
+        ->toMatchArray(['user_id' => $fixture['worker']->id, 'path' => 'api_v2_dispatch']);
+})->with(['operator', 'lead', 'foreman', 'field_foreman']);
+
+it('records an unconfirmed mismatch when an offer is accepted on a sent job, once and never before it is sent', function (string $certificate, bool $isSent, int $events): void {
+    $fixture = createV2CraneTypeFixture();
+    $fixture['worker']->personnelCredentials()->where('kind', 'operator_certification')->update(['credential_type' => 'Mobile crane']);
+    if ($isSent) {
+        $this->withToken($fixture['dispatcher']->createToken('api', ['api-token'])->plainTextToken)
+            ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/dispatch", ['version' => 1])->assertOk();
+        app('auth')->forgetGuards();
+    }
+    $late = User::factory()->create(['name' => 'Late Lina']);
+    $late->syncRoles([RoleName::CraneOperator->value]);
+    $late->personnelCredentials()->create(['kind' => 'operator_certification', 'credential_number' => 'LATE-OP', 'credential_type' => $certificate, 'status' => 'active', 'expires_at' => now()->addYear()]);
+    $offer = DispatchAssignmentOffer::query()->create([
+        'attempt_id' => $fixture['attempt']->id, 'plan_version_id' => $fixture['plan']->id, 'workspace_key' => 'operations', 'user_id' => $late->id,
+        'assignment_type' => 'foreman', 'is_mandatory' => false, 'status' => DispatchAssignmentOfferStatus::Offered, 'offered_at' => now(), 'created_by' => $fixture['dispatcher']->id,
+    ]);
+
+    $response = $this->withToken($late->createToken('late', ['api-token'])->plainTextToken)
+        ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/offers/{$offer->id}/accept", ['version' => $fixture['attempt']->fresh()->version])->assertOk();
+
+    $audit = AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->get();
+    expect($response->getContent())->not->toContain('crane_type')->and($audit)->toHaveCount($events);
+    if ($events === 1) {
+        expect((int) $audit[0]->subject_id)->toBe($fixture['job']->id)
+            ->and($audit[0]->after)->toMatchArray(['user_id' => $late->id, 'path' => 'offer_accept', 'job_crane_types' => ['mobile_cranes'], 'asset_codes' => ['WEB-MC']]);
+    }
+})->with([['Tower crane', true, 1], ['Mobile crane', true, 0], ['TESDA', true, 0], ['Tower crane', false, 0]]);
+
+it('does not repeat on acceptance what was recorded when the job was sent', function (): void {
+    $fixture = createV2CraneTypeFixture();
+    $offer = $fixture['offer'];
+    $offer->update(['status' => DispatchAssignmentOfferStatus::Offered, 'accepted_at' => null]);
+    $fixture['attempt']->update(['status' => DispatchAttemptStatus::Dispatched]);
+    $fixture['job']->update(['status' => DispatchStatus::Dispatched]);
+    app(CraneTypeConfirmations::class)->recordUnconfirmed($fixture['dispatcher'], $fixture['job'], app(CraneTypeConfirmations::class)->current($fixture['job'], $fixture['attempt']), 'api_v2_dispatch');
+
+    $this->withToken($fixture['worker']->createToken('w', ['api-token'])->plainTextToken)
+        ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/offers/{$offer->id}/accept", ['version' => 1])->assertOk();
+
+    expect(AuditEvent::query()->where('action', 'dispatch.crane_type_unconfirmed')->sole()->after['path'])->toBe('api_v2_dispatch');
+});

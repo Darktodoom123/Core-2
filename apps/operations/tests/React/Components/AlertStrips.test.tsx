@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
 import {
     SOS_ESCALATED_COPY,
     describeSosEscalation,
@@ -150,7 +149,7 @@ describe('SOS strip', () => {
     it('describes what, who, where, age and state of the most urgent incident', () => {
         expect(describeSosStrip([incident()], now)).toEqual({
             what: 'SOS: Site accident',
-            detail: 'Browser Crane Operator · Pier 4 yard',
+            detail: 'Browser Crane Operator · Job site: Pier 4 yard',
             status: '8 min, escalated, not acknowledged',
             more: 0,
         });
@@ -194,45 +193,6 @@ describe('SOS strip', () => {
                 now,
             ).status,
         ).toBe('8 min, not acknowledged');
-    });
-});
-
-describe('SOS header badge', () => {
-    it('shows a compact red SOS badge that opens the incident queue', () => {
-        const onOpen = vi.fn();
-        render(<SosHeaderBadge incidents={[incident()]} onOpen={onOpen} />);
-        const badge = screen.getByRole('button', {
-            name: /SOS: Site accident · Browser Crane Operator · Pier 4 yard · .*escalated, not acknowledged\. Open SOS incident$/,
-        });
-
-        expect(badge).toHaveTextContent('SOS');
-        expect(badge).toHaveTextContent('R6-BROWSER-003');
-        expect(badge).toHaveClass('bg-danger-solid');
-
-        fireEvent.click(badge);
-
-        expect(onOpen).toHaveBeenCalledTimes(1);
-    });
-
-    it('counts several incidents and offers to open them all', () => {
-        render(
-            <SosHeaderBadge
-                incidents={[incident(), incident({ id: 'sos-2' })]}
-                onOpen={() => undefined}
-            />,
-        );
-
-        const badge = screen.getByRole('button', {
-            name: /\+1 more\. Open SOS incidents \(2\)$/,
-        });
-        expect(badge).toHaveTextContent('SOS');
-        expect(badge).toHaveTextContent('+1');
-    });
-
-    it('renders no badge while nothing is unresolved', () => {
-        render(<SosHeaderBadge incidents={[]} onOpen={() => undefined} />);
-
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 });
 
@@ -329,6 +289,9 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         expect(strip).toHaveClass('bg-sos-final', 'ring-white');
         // v3 strip line capitalises the countdown: "… · Escalates in 0:15".
         expect(strip).toHaveTextContent('Escalates in 0:15');
+        expect(
+            screen.getByRole('button', { name: /^SOS:/ }),
+        ).toHaveAccessibleName(/not acknowledged · escalates in 0:15/);
     });
 
     it('opens SOS on Alt+S shortcut and supports compact header pill mode', () => {
@@ -410,6 +373,89 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         expect(document.documentElement.dataset.hasSos).toBeUndefined();
     });
 
+    it('keeps the person, job and unit readable on a phone and reserves the height the strip takes', () => {
+        const observed: Element[] = [];
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(private callback: () => void) {}
+                observe(element: Element) {
+                    observed.push(element);
+                    this.callback();
+                }
+                disconnect() {}
+            },
+        );
+        const height = vi
+            .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+            .mockReturnValue(56);
+        const acknowledged = incident({
+            status: { value: 'acknowledged', label: 'Acknowledged' },
+            acknowledged_at: at(13, 46),
+            asset: { id: 5, code: 'CRN-205', name: 'Liebherr' },
+        });
+
+        const { unmount } = render(
+            <SosTopStrip
+                incidents={[acknowledged]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+
+        const context = screen.getByText(
+            /Browser Crane Operator · R6-BROWSER-003 · CRN-205/,
+        );
+        expect(context).toHaveClass('basis-full', 'break-words');
+        expect(context).not.toHaveClass('h-4', 'overflow-hidden', 'truncate');
+        const strip = document.getElementById('sos-alert-strip')!;
+        expect(strip).toHaveClass('min-h-11');
+        expect(strip).not.toHaveClass('h-11');
+        expect(observed).toContain(strip);
+        expect(
+            document.documentElement.style.getPropertyValue(
+                '--sos-strip-offset',
+            ),
+        ).toBe('56px');
+
+        unmount();
+        expect(
+            document.documentElement.style.getPropertyValue(
+                '--sos-strip-offset',
+            ),
+        ).toBe('');
+        height.mockRestore();
+        vi.unstubAllGlobals();
+    });
+
+    it('keeps the reason and job site on a phone, after the person and unit, on two wrapping lines', () => {
+        render(
+            <SosTopStrip
+                incidents={[
+                    incident({ asset: { id: 5, code: 'CRN-205', name: 'L' } }),
+                ]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+
+        const reason = screen.getByText('Site accident', {
+            exact: false,
+            selector: '#sos-alert-strip span span',
+        });
+        const site = screen.getByText('Job site: Pier 4 yard', {
+            exact: false,
+            selector: '#sos-alert-strip span span',
+        });
+        const context = reason.parentElement!;
+        expect(context).toHaveClass('basis-full', 'max-[840px]:line-clamp-2');
+        expect(context.textContent).toBe(
+            'Browser Crane Operator · R6-BROWSER-003 · CRN-205 · Site accident · Job site: Pier 4 yard',
+        );
+        expect(reason).not.toHaveClass('hidden');
+        expect(site).not.toHaveClass('hidden');
+    });
+
     it('pins the countdown cue outside truncation and targets the lead incident for final-30s announcements', async () => {
         const newer = incident({
             id: 'sos-newer',
@@ -436,7 +482,9 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
             />,
         );
 
-        const urgentCue = container.querySelector('[data-sos-urgent-cue="true"]');
+        const urgentCue = container.querySelector(
+            '[data-sos-urgent-cue="true"]',
+        );
         expect(urgentCue).not.toBeNull();
         expect(urgentCue).toHaveTextContent('Escalates in 0:15');
         expect(urgentCue?.className).toContain('shrink-0');

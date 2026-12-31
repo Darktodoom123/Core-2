@@ -20,7 +20,7 @@ enum FuelRequestStatus: string
             self::Forwarded => 'Forwarded',
             self::Approved => 'Approved',
             self::Rejected => 'Rejected',
-            self::Verified => 'Verified',
+            self::Verified => 'Released',
             self::Logged => 'Logged',
             self::Withdrawn => 'Withdrawn',
             self::Cancelled => 'Cancelled',

@@ -8,10 +8,9 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Reporting\Actions\GenerateDailyOperationsSummary;
 use App\Platform\Reporting\Actions\GenerateWeeklyFuelConsumptionSummary;
+use App\Platform\Reporting\Http\Requests\WeeklyFuelSummaryRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
-use Illuminate\Validation\ValidationException;
 
 class OperationsSummaryController extends Controller
 {
@@ -46,50 +45,17 @@ class OperationsSummaryController extends Controller
         return response()->json(['data' => $summary]);
     }
 
-    public function weeklyFuelSummary(Request $request, GenerateWeeklyFuelConsumptionSummary $action): JsonResponse
+    public function weeklyFuelSummary(WeeklyFuelSummaryRequest $request, GenerateWeeklyFuelConsumptionSummary $action): JsonResponse
     {
         $user = $request->user();
+        $validated = $request->validated();
 
-        if (
-            ! $user->can(PermissionName::FuelReport->value)
-            && ! $user->can(PermissionName::FuelViewAll->value)
-            && ! $user->can(PermissionName::ReportsViewAll->value)
-        ) {
-            abort(403, 'Unauthorized to view weekly fuel consumption summary.');
-        }
-
-        $dateParam = $request->query('date');
-        $date = null;
-        if (is_string($dateParam) && trim($dateParam) !== '') {
-            try {
-                $date = Carbon::parse(trim($dateParam));
-            } catch (\Throwable) {
-                throw ValidationException::withMessages([
-                    'date' => 'Provide a valid date.',
-                ]);
-            }
-        } elseif ($dateParam !== null && $dateParam !== '') {
-            throw ValidationException::withMessages([
-                'date' => 'Provide a valid date.',
-            ]);
-        }
-
-        $rawFuelSource = $request->query('fuel_source');
-        $fuelSource = null;
-        if (is_string($rawFuelSource) && trim($rawFuelSource) !== '') {
-            $fuelSource = FuelSource::tryFrom(trim($rawFuelSource));
-            if ($fuelSource === null) {
-                throw ValidationException::withMessages([
-                    'fuel_source' => 'Choose a valid fuel source.',
-                ]);
-            }
-        } elseif ($rawFuelSource !== null && $rawFuelSource !== '') {
-            throw ValidationException::withMessages([
-                'fuel_source' => 'Choose a valid fuel source.',
-            ]);
-        }
-
-        $summary = $action->execute($user, $date, $fuelSource);
+        $summary = $action->forPeriod(
+            $user,
+            $request->period(),
+            isset($validated['fuel_source']) ? FuelSource::from($validated['fuel_source']) : null,
+            (int) ($validated['logs_page'] ?? 1),
+        );
 
         AuditEvent::query()->create([
             'actor_id' => $user->id,

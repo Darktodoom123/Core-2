@@ -748,3 +748,52 @@ it('redirects project plan store to assign coverage, guards admin return_url, an
         'version' => $shift->job->version,
     ])->assertSessionHasErrors('scheduled_start');
 });
+
+it('asks for the crane type tick when a shift crew is saved, planned or running', function (DispatchStatus $status) {
+    $shift = planningPreparedShift($this);
+    $shift->job->update(['status' => $status]);
+    $plan = $shift->phase->plan;
+    $tower = User::factory()->create(['name' => 'Ramon Tower']);
+    $tower->assignRole(RoleName::CraneOperator->value);
+    $tower->personnelCredentials()->create(['kind' => 'operator_certification', 'credential_number' => 'OP-TOWER', 'credential_type' => 'Tower crane', 'status' => 'active', 'expires_at' => now()->addYear()]);
+    $url = "/operations/project-plans/{$plan->id}/shifts/{$shift->id}";
+    $payload = ['version' => $plan->version, 'shift_version' => $shift->version, 'personnel' => [['user_id' => $tower->id, 'assignment_type' => 'crane_operator']], 'reason' => 'Relief'];
+
+    $row = collect($this->getJson("{$url}/candidates?role=crane_operator")->assertOk()->json('data'))->firstWhere('id', $tower->id);
+    expect($row['eligible'])->toBeTrue()
+        ->and($row['crane_certificate'])->toBe(['status' => 'mismatch', 'types' => ['tower_cranes'], 'names' => ['Tower crane']])
+        ->and($row['warnings'][0]['code'])->toBe('crane_type_mismatch');
+
+    $this->post("{$url}/roster", $payload)->assertSessionHasErrors("crane_type_confirmations.{$tower->id}.mobile_cranes");
+    expect($shift->job->personnelAssignments()->whereNull('active_until')->where('user_id', $tower->id)->exists())->toBeFalse();
+    $this->post("{$url}/roster", [...$payload, 'crane_type_confirmations' => [['user_id' => $tower->id, 'crane_type' => 'mobile_cranes']]])->assertSessionHasNoErrors();
+
+    $events = AuditEvent::query()->where('action', 'dispatch.crane_type_confirmed');
+    expect($events->sole()->after)->toMatchArray(['user_id' => $tower->id, 'path' => 'project_roster', 'asset_codes' => ['PLAN-CR-1']]);
+
+    $this->post("{$url}/roster", [...$payload, 'version' => $plan->refresh()->version, 'shift_version' => $shift->refresh()->version])->assertSessionHasNoErrors();
+    expect($events->count())->toBe(1);
+
+    $projected = app(ProjectPlanningQuery::class)->make($this->manager)['projects'][0]['phases'][0];
+    expect($projected['allocations'][0]['crane_type'])->toBe('mobile_cranes')
+        ->and($projected['shifts'][0]['crane_types'])->toBe(['mobile_cranes'])
+        ->and($projected['shifts'][0]['assets'][0]['crane_type'])->toBe('mobile_cranes')
+        ->and($projected['shifts'][0]['personnel'][0]['crane_certificate']['status'])->toBe('mismatch');
+})->with([DispatchStatus::Scheduled, DispatchStatus::Working]);
+
+it('asks for the crane type tick when a running shift swaps to another kind of crane', function () {
+    $shift = planningPreparedShift($this);
+    $shift->job->update(['status' => DispatchStatus::Working]);
+    $plan = $shift->phase->plan;
+    $worker = $shift->job->personnelAssignments()->whereNull('active_until')->sole()->user;
+    $worker->personnelCredentials()->update(['credential_type' => 'Mobile crane']);
+    $tower = OperationalAsset::query()->create(['code' => 'PLAN-TC', 'name' => 'Tower crane', 'kind' => 'crane', 'subtype' => 'Tower', 'status' => AssetStatus::Available]);
+    clearDispatchAsset($tower);
+    $url = "/operations/project-plans/{$plan->id}/shifts/{$shift->id}/swap-asset";
+    $payload = ['version' => $plan->version, 'shift_version' => $shift->version, 'old_asset_id' => $this->asset->id, 'new_asset_id' => $tower->id, 'reason' => 'Leak'];
+
+    $this->post($url, $payload)->assertSessionHasErrors("crane_type_confirmations.{$worker->id}.tower_cranes");
+    expect($shift->job->assetAssignments()->whereNull('active_until')->sole()->operational_asset_id)->toBe($this->asset->id);
+    $this->post($url, [...$payload, 'crane_type_confirmations' => [['user_id' => $worker->id, 'crane_type' => 'tower_cranes']]])->assertSessionHasNoErrors();
+    expect(AuditEvent::query()->where('action', 'dispatch.crane_type_confirmed')->sole()->after['path'])->toBe('project_swap_asset');
+});

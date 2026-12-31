@@ -1,8 +1,9 @@
-import { AlertTriangle, Clock3, ShieldCheck } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { contradictsReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import { FleetStatusForm } from '@/components/workspace/fleet/fleet-status-form';
+import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
 import { formatDateTime, humanize } from '@/lib/formatters';
-import { cn } from '@/lib/utils';
 import type { FleetDetailPaneState } from './use-fleet-detail-pane';
 
 export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
@@ -12,7 +13,9 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
         activeTab,
         setShowStatusModal,
         statusSuccessMessage,
+        readiness,
     } = state;
+    const displayStatus = resolveAssetDisplayStatus(asset);
 
     return (
         <div
@@ -32,136 +35,44 @@ export function FleetStatusPanel({ state }: { state: FleetDetailPaneState }) {
                             id={`asset-readiness-heading-${asset.id}`}
                             className="text-base font-semibold text-ink"
                         >
-                            Dispatch readiness
+                            Status
                         </h3>
                         <p className="mt-1 text-sm text-ink-soft">
-                            Can this asset be assigned right now?
+                            What is recorded for this unit, and who changed it
+                            last.
                         </p>
-                    </div>
-                    <div
-                        className={cn(
-                            'flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5',
-                            asset.is_dispatchable
-                                ? 'border-line bg-surface-subtle text-ink'
-                                : 'border-warning/30 bg-warning-soft text-warning-strong',
-                        )}
-                        role="status"
-                    >
-                        {asset.is_dispatchable ? (
-                            <ShieldCheck
-                                className="h-4 w-4 shrink-0 text-success-strong"
-                                aria-hidden="true"
-                            />
-                        ) : (
-                            <AlertTriangle
-                                className="h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                        )}
-                        <div>
-                            <span className="block text-sm font-semibold">
-                                {asset.is_dispatchable
-                                    ? 'Dispatchable'
-                                    : 'Dispatch blocked'}
-                            </span>
-                            <span className="block text-xs text-current/75">
-                                {asset.is_dispatchable
-                                    ? 'Ready for assignment'
-                                    : 'Resolve blockers first'}
-                            </span>
-                        </div>
                     </div>
                 </div>
 
-                <dl className="grid overflow-hidden rounded-xl border border-line text-sm @lg:grid-cols-2 @lg:divide-x @lg:divide-line">
+                <dl className="overflow-hidden rounded-xl border border-line text-sm">
                     <div className="p-4">
                         <dt className="text-xs font-semibold text-ink-soft">
                             Operational status
                         </dt>
                         <dd className="mt-2">
-                            <CanonicalStatusBadge
-                                status={asset.status}
-                                variant="soft"
-                                size="md"
-                                presentation="pill"
-                            />
-                        </dd>
-                        <p className="mt-1 text-xs text-ink-soft">
-                            Recorded asset state
-                        </p>
-                    </div>
-                    <div className="border-t border-line p-4 @lg:border-t-0">
-                        <dt className="text-xs font-semibold text-ink-soft">
-                            Dispatchability
-                        </dt>
-                        <dd
-                            className={cn(
-                                'mt-2 text-base font-semibold',
-                                asset.is_dispatchable
-                                    ? 'text-success-strong'
-                                    : 'text-warning-strong',
+                            {contradictsReadiness(
+                                readiness,
+                                displayStatus.value,
+                            ) ? (
+                                <span className="font-semibold text-ink">
+                                    Held for the reasons above
+                                </span>
+                            ) : (
+                                <CanonicalStatusBadge
+                                    status={displayStatus}
+                                    variant="soft"
+                                    size="md"
+                                    presentation="pill"
+                                />
                             )}
-                        >
-                            {asset.is_dispatchable
-                                ? 'Dispatchable'
-                                : 'Not dispatchable'}
                         </dd>
                         <p className="mt-1 text-xs text-ink-soft">
-                            Based on current status and blockers
+                            {displayStatus === asset.status
+                                ? 'Recorded asset state'
+                                : `Booked on ${asset.dispatch_occupancy?.job.reference}. Recorded as ${asset.status.label}.`}
                         </p>
                     </div>
                 </dl>
-
-                {!asset.is_dispatchable && (
-                    <div
-                        role="status"
-                        className="rounded-xl border border-warning/30 bg-warning-soft/60 p-4 text-sm text-warning-strong"
-                    >
-                        <div className="flex items-start gap-2">
-                            <AlertTriangle
-                                className="mt-0.5 h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                            <div className="min-w-0">
-                                <p className="font-semibold text-ink">
-                                    Resolve before assignment
-                                </p>
-                                <p className="mt-0.5 text-xs leading-5">
-                                    The following conditions currently prevent
-                                    dispatch.
-                                </p>
-                                {asset.dispatchability?.blockers?.length ? (
-                                    <ul className="mt-3 space-y-2 border-t border-warning/20 pt-3 text-xs leading-5">
-                                        {asset.dispatchability.blockers.map(
-                                            (blocker) => (
-                                                <li
-                                                    key={blocker.code}
-                                                    className="flex items-start gap-2"
-                                                >
-                                                    <span
-                                                        className="mt-2 h-1 w-1 shrink-0 rounded-full bg-current"
-                                                        aria-hidden="true"
-                                                    />
-                                                    <span>
-                                                        <span className="font-semibold text-ink">
-                                                            {blocker.label}:
-                                                        </span>{' '}
-                                                        {blocker.detail}
-                                                    </span>
-                                                </li>
-                                            ),
-                                        )}
-                                    </ul>
-                                ) : (
-                                    <p className="mt-3 text-xs leading-5">
-                                        The current data does not include a
-                                        specific dispatchability reason.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                )}
 
                 <div className="rounded-xl border border-line p-4">
                     <div className="flex items-center gap-2">

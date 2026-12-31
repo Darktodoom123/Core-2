@@ -1,5 +1,8 @@
 <?php
 
+use App\Modules\Dispatch\Enums\DispatchPriority;
+use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Safety\Enums\SosIncidentCategory;
@@ -437,4 +440,64 @@ it('stops showing a unit to an operator who reported from it but is no longer as
 
     expect($assetData->fetchLocations($operator))->toBeEmpty()
         ->and($assetData->fetchLocations($manager)->pluck('operationalAssetId')->all())->toBe([$crane->id]);
+});
+
+it('names the operator of the job a unit is on now, not of a later one', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-BUSY',
+        'name' => 'Busy Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Working,
+        'location' => 'Site A',
+    ]);
+
+    // The later job is saved last, so it must not win just by being newer.
+    foreach ([['DSP-NOW', DispatchStatus::Working, 0, 'Arturo Now'], ['DSP-LATER', DispatchStatus::Scheduled, 2, 'Victor Later']] as [$reference, $status, $days, $name]) {
+        $operator = User::factory()->create(['name' => $name]);
+        $job = DispatchJob::query()->create([
+            'reference' => $reference,
+            'client' => 'Client',
+            'title' => $reference,
+            'site' => 'Site A',
+            'scheduled_start' => now()->addDays($days)->subHour(),
+            'scheduled_end' => now()->addDays($days)->addHours(4),
+            'priority' => DispatchPriority::Routine,
+            'status' => $status,
+            'created_by' => $manager->id,
+        ]);
+        $job->personnelAssignments()->create(['user_id' => $operator->id, 'assignment_type' => 'crane_operator', 'assigned_by' => $manager->id]);
+        $job->assetAssignments()->create(['operational_asset_id' => $crane->id, 'assignment_type' => 'crane', 'assigned_by' => $manager->id]);
+    }
+
+    $location = app(WorkspaceAssetData::class)->fetchLocations($manager)->sole();
+
+    expect($location->user['name'])->toBe('Arturo Now')
+        ->and($location->job['reference'])->toBe('DSP-NOW')
+        ->and($location->asset['commitment_label'])->toBe('On job');
+});
+
+it('tells the map which units cannot be dispatched', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    foreach (['CRN-CLEAR', 'CRN-UNCLEARED'] as $code) {
+        $crane = OperationalAsset::query()->create([
+            'code' => $code,
+            'name' => $code,
+            'kind' => 'crane',
+            'status' => AssetStatus::Available,
+            'location' => 'Yard',
+        ]);
+
+        if ($code === 'CRN-CLEAR') {
+            clearDispatchAsset($crane);
+        }
+    }
+
+    $blocked = app(WorkspaceAssetData::class)->fetchLocations($manager)
+        ->mapWithKeys(fn ($location): array => [$location->asset['code'] => $location->asset['cannot_be_dispatched']]);
+
+    expect($blocked->all())->toEqual(['CRN-CLEAR' => false, 'CRN-UNCLEARED' => true]);
 });

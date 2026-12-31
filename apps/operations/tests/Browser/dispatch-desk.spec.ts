@@ -7,7 +7,7 @@ import { browserFixtures, signIn } from './browser-fixtures';
 const reviewDirectory = resolve('.impeccable/review');
 mkdirSync(reviewDirectory, { recursive: true });
 
-test('dispatcher opens the office desk by default and classic remains explicit', async ({
+test('dispatcher opens the office desk, also from an old classic link', async ({
     page,
 }) => {
     const fixtures = browserFixtures();
@@ -22,8 +22,11 @@ test('dispatcher opens the office desk by default and classic remains explicit',
 
     await page.goto('/?view=dispatch&dispatch_workspace=classic');
     await expect(
+        page.getByRole('heading', { name: 'Dispatch desk', exact: true }),
+    ).toBeVisible();
+    await expect(
         page.getByRole('navigation', { name: 'Dispatch work views' }),
-    ).toHaveCount(0);
+    ).toBeVisible();
 });
 
 test('office dispatch desk preserves schedule context and separates operational views', async ({

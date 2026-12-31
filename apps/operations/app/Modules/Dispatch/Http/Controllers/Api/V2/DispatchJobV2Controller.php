@@ -4,6 +4,7 @@ namespace App\Modules\Dispatch\Http\Controllers\Api\V2;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
@@ -124,7 +125,8 @@ class DispatchJobV2Controller extends Controller
         DispatchV2ActionRequest $request,
         DispatchJob $dispatchJob,
         DispatchV2Commands $commands,
-        IdempotentCommandService $idempotency
+        IdempotentCommandService $idempotency,
+        CraneTypeConfirmations $craneTypes,
     ): Response {
         /** @var User $actor */
         $actor = $request->user();
@@ -138,7 +140,7 @@ class DispatchJobV2Controller extends Controller
         $actionName = 'dispatch_v2.dispatch';
         $expectedVersion = (int) $request->validated('version');
 
-        $execute = function () use ($actor, $attempt, $dispatchJob, $commands, $expectedVersion, $commandId, $request): JsonResponse {
+        $execute = function () use ($actor, $attempt, $dispatchJob, $commands, $expectedVersion, $commandId, $request, $craneTypes): JsonResponse {
             $mutation = DispatchV2Mutation::forVersion(
                 expectedVersion: $expectedVersion,
                 idempotencyKey: $commandId,
@@ -146,12 +148,13 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob, $craneTypes): void {
                     $updatedAttempt = $commands->dispatch($actor, $attempt, $mutation);
                     $dispatchJob->transitionTo(DispatchStatus::Dispatched, [
                         'activated_by' => $actor->id,
                         'version' => $updatedAttempt->version,
                     ]);
+                    $craneTypes->recordUnconfirmed($actor, $dispatchJob, $craneTypes->current($dispatchJob, $updatedAttempt), 'api_v2_dispatch');
                 });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);

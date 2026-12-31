@@ -2,6 +2,9 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal } from '@/components/ui/modal';
+import { discardDrafts } from '@/hooks/use-kept-draft';
+import { craneErrors, isCraneError } from '@/lib/crane-type';
+import type { CraneError } from '@/lib/crane-type';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -47,23 +50,44 @@ export function updateContext(values: Record<string, string | null>) {
     );
     window.history.replaceState(window.history.state, '', url);
 }
+/** Every message a tick does not already show. */
+function otherErrors(messages: object): string[] {
+    return Object.entries(messages)
+        .filter(([key]) => !isCraneError(key))
+        .map(([, message]) => String(message));
+}
+
 export function usePlanningMutation() {
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<string[]>([]);
+    /** Shown at their ticks, not in the error list. */
+    const [craneRefusal, setCraneRefusal] = useState<CraneError[]>([]);
     const send = (
         url: string,
         data: Record<string, unknown>,
         done?: () => void,
+        refused?: (messages: Record<string, string>) => void,
     ) => {
         if (busy) {
             return;
         }
 
+        // The request may finish after the user has left for an SOS. Coming back
+        // to a filled form would invite saving the same record twice.
+        const keepDrafts = discardDrafts('planning:');
         setBusy(true);
         setErrors([]);
+        setCraneRefusal([]);
         router.post(url, data as Parameters<typeof router.post>[1], {
             preserveScroll: true,
-            onError: (messages) => setErrors(Object.values(messages)),
+            onError: (messages) => {
+                keepDrafts();
+                setErrors(otherErrors(messages));
+                setCraneRefusal(craneErrors(messages));
+                refused?.(messages);
+            },
+            onHttpException: keepDrafts,
+            onNetworkError: keepDrafts,
             onSuccess: done,
             onFinish: () => setBusy(false),
         });
@@ -91,7 +115,7 @@ export function usePlanningMutation() {
 
     const clearErrors = () => setErrors([]);
 
-    return { send, destroy, busy, errors, clearErrors };
+    return { send, destroy, busy, errors, clearErrors, craneRefusal };
 }
 export async function planningGet<T>(
     url: string,
@@ -184,7 +208,7 @@ export function Dialog({
             cardClassName={size === 'xl' ? 'max-w-5xl' : undefined}
             closeButtonLabel="Close dialog"
         >
-            <Errors errors={Object.values(errors ?? {}) as string[]} />
+            <Errors errors={otherErrors(errors ?? {})} />
             {children}
         </Modal>
     );

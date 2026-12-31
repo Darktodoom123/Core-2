@@ -5,6 +5,7 @@ namespace App\Modules\Assignment\Queries;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectAllocation;
@@ -18,6 +19,7 @@ use App\Shared\Assets\Models\Inspection;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
+use App\Shared\Support\LikePattern;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -28,6 +30,7 @@ final class AssetCandidateQuery
         private readonly AssetInspectionReadiness $inspectionReadiness,
         private readonly AssetPreventiveMaintenance $preventiveMaintenance,
         private readonly AssetPermitCompliance $permits,
+        private readonly AssetCurrentUse $currentUse,
     ) {}
 
     /** @return CandidatePage<array<string, mixed>> */
@@ -41,7 +44,7 @@ final class AssetCandidateQuery
             return $this->eligiblePage($job, $filters);
         }
 
-        $results = $this->query($filters)->paginate(
+        $results = $this->query($filters->type(), $filters->search())->paginate(
             perPage: $filters->perPage(),
             columns: ['operational_assets.id', 'operational_assets.code', 'operational_assets.name', 'operational_assets.kind', 'operational_assets.subtype', 'operational_assets.rated_capacity', 'operational_assets.capacity_unit', 'operational_assets.status'],
             pageName: 'asset_page',
@@ -76,7 +79,7 @@ final class AssetCandidateQuery
     {
         $eligible = [];
         $requireActivationClearance = $this->isPostActivation($job);
-        $this->query($filters)->reorder('operational_assets.id')->chunkById(100, function ($assets) use ($job, $requireActivationClearance, &$eligible): void {
+        $this->query($filters->type(), $filters->search())->reorder('operational_assets.id')->chunkById(100, function ($assets) use ($job, $requireActivationClearance, &$eligible): void {
             $ids = array_values($assets->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all());
             $evidence = $this->evidence($ids, $job, assets: $assets, requireActivationClearance: $requireActivationClearance);
 
@@ -94,13 +97,52 @@ final class AssetCandidateQuery
     }
 
     /**
+     * How many units the picker lists for each requested type, and how many of
+     * them it would offer in this window. The dispatch's own units count as free for it.
+     * Of the free ones, `not_ready` cannot be sent yet: the picker lists them with
+     * something to clear before activation.
+     *
+     * @return array<string, array{free: int, not_ready: int, total: int}>
+     */
+    public function availability(DispatchJob $job): array
+    {
+        $counts = array_fill_keys(ListDispatchCandidatesRequest::assetTypes(), ['free' => 0, 'not_ready' => 0, 'total' => 0]);
+        $this->query()->reorder('operational_assets.id')->chunkById(100, function ($assets) use ($job, &$counts): void {
+            $ids = array_values($assets->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all());
+            $evidence = $this->evidence($ids, $job, assets: $assets, requireActivationClearance: $this->isPostActivation($job), ignoreOwnBookings: true);
+
+            foreach ($assets as $asset) {
+                $candidate = $this->assess($asset, $job, $evidence);
+                $free = (int) $candidate['eligible'];
+                $notReady = $candidate['eligible'] && $candidate['activation_constraints'] !== [] ? 1 : 0;
+                foreach (array_keys($counts) as $type) {
+                    if (in_array($asset->kind, self::kindsFor($type), true)) {
+                        $counts[$type]['total']++;
+                        $counts[$type]['free'] += $free;
+                        $counts[$type]['not_ready'] += $notReady;
+                    }
+                }
+            }
+        }, 'operational_assets.id', 'id');
+
+        return $counts;
+    }
+
+    /** @return list<string> the kinds that can fill a requested type */
+    private static function kindsFor(string $type): array
+    {
+        return $type === 'crane' ? ['crane', 'mobile_crane'] : [$type];
+    }
+
+    /**
      * Batch the same evidence used by canonical dispatch assignment checks.
      *
      * @param  list<int>  $assetIds
      * @param  iterable<OperationalAsset>|null  $assets  already loaded with their kind, to skip a lookup
-     * @return array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>
+     * @param  bool  $ignoreOwnBookings  leave this dispatch's own units out of the overlap check without asking for activation clearance
+     * @return array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>, held_reason: string|null}>
      */
-    public function evidence(array $assetIds, DispatchJob $job, bool $excludeCurrentJob = false, ?iterable $assets = null, bool $requireActivationClearance = false): array
+    public function evidence(array $assetIds, DispatchJob $job, bool $excludeCurrentJob = false, ?iterable $assets = null, bool $requireActivationClearance = false, bool $ignoreOwnBookings = false): array
     {
         if ($assetIds === []) {
             return [];
@@ -129,7 +171,7 @@ final class AssetCandidateQuery
             ->where(function (Builder $query): void {
                 $query->whereNull('active_until')->orWhere('active_until', '>', now());
             })
-            ->when($excludeCurrentJob, fn (Builder $query): Builder => $query->where('dispatch_job_id', '<>', $job->id))
+            ->when($excludeCurrentJob || $ignoreOwnBookings, fn (Builder $query): Builder => $query->where('dispatch_job_id', '<>', $job->id))
             ->whereHas('job', function (Builder $query) use ($job): void {
                 $query->whereNotIn('status', [
                     DispatchStatus::Completed->value,
@@ -211,10 +253,9 @@ final class AssetCandidateQuery
             ->groupBy('operational_asset_id');
 
         $maintenanceDue = $this->preventiveMaintenance->dueBeforeForAssets($assetIds, $job->scheduled_end);
-        $permitIssues = $this->permits->blockingIssuesForAssets(
-            $assets ?? OperationalAsset::query()->whereKey($assetIds)->get(['id', 'kind']),
-            $job->scheduled_end,
-        );
+        $assets = collect($assets ?? OperationalAsset::query()->whereKey($assetIds)->get(['id', 'code', 'kind', 'status']));
+        $permitIssues = $this->permits->blockingIssuesForAssets($assets, $job->scheduled_end);
+        $heldReasons = $this->currentUse->reasons($assets, $job);
 
         return collect($assetIds)->mapWithKeys(fn (int $assetId): array => [$assetId => [
             'maintenance' => $maintenance->get($assetId, collect())->count(),
@@ -230,27 +271,22 @@ final class AssetCandidateQuery
             'activation' => $excludeCurrentJob,
             'require_activation_clearance' => $excludeCurrentJob || $requireActivationClearance,
             'permit_issues' => $permitIssues[$assetId] ?? [],
+            'held_reason' => $heldReasons[$assetId] ?? null,
         ]])->all();
     }
 
     /** @return Builder<OperationalAsset> */
-    private function query(ListDispatchCandidatesRequest $filters): Builder
+    private function query(?string $type = null, ?string $search = null): Builder
     {
         return OperationalAsset::query()
             ->select(['operational_assets.id', 'operational_assets.code', 'operational_assets.name', 'operational_assets.kind', 'operational_assets.subtype', 'operational_assets.rated_capacity', 'operational_assets.capacity_unit', 'operational_assets.status'])
             ->whereIn('operational_assets.kind', ListDispatchCandidatesRequest::assetTypes())
-            ->when($filters->type() !== null, function (Builder $query) use ($filters): void {
-                if ($filters->type() === 'crane') {
-                    $query->whereIn('operational_assets.kind', ['crane', 'mobile_crane']);
-                } else {
-                    $query->where('operational_assets.kind', $filters->type());
-                }
-            })
-            ->when($filters->search() !== null, function (Builder $query) use ($filters): void {
-                $search = $filters->search();
+            ->when($type !== null, fn (Builder $query): Builder => $query->whereIn('operational_assets.kind', self::kindsFor((string) $type)))
+            ->when($search !== null, function (Builder $query) use ($search): void {
                 $query->where(function (Builder $searchQuery) use ($search): void {
-                    $searchQuery->where('operational_assets.code', 'like', "%{$search}%")
-                        ->orWhere('operational_assets.name', 'like', "%{$search}%");
+                    $pattern = LikePattern::contains($search);
+                    $searchQuery->whereRaw("LOWER(operational_assets.code) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(operational_assets.name) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->orderBy('operational_assets.code')
@@ -258,7 +294,7 @@ final class AssetCandidateQuery
     }
 
     /**
-     * @param  array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations?: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance?: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>}>  $evidence
+     * @param  array<int, array{maintenance: int, inspections: Collection<int, Inspection>, dvir: DvirInspection|null, defective_dvir: DvirInspection|null, dispatch: Collection<int, DispatchAssetAssignment>, rentals: Collection<int, object>, project_allocations?: Collection<int, ProjectAllocation>, preventive_maintenance_due_at: CarbonImmutable|null, activation: bool, require_activation_clearance?: bool, permit_issues: list<array{category: string, label: string, state: string, document_id: int|null, expires_at: string|null, days_left: int|null}>, held_reason: string|null}>  $evidence
      * @return array{id: int, code: string, name: string, subtype: string|null, capacity: string|null, assignment_type: string, assignment_label: string, eligible: bool, reasons: list<string>, activation_constraints: list<string>, readiness: array{value: string, label: string}, blocking_maintenance_count: int, schedule_conflicts: list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>, already_assigned: bool}
      */
     public function assess(OperationalAsset $asset, DispatchJob $job, array $evidence): array
@@ -275,13 +311,14 @@ final class AssetCandidateQuery
             'activation' => false,
             'require_activation_clearance' => false,
             'permit_issues' => [],
+            'held_reason' => null,
         ];
         $reasons = [];
         $conflicts = [];
         $requiresClearance = $facts['activation'] || ($facts['require_activation_clearance'] ?? false);
 
         if (! $asset->status->dispatchable()) {
-            $reasons[] = "Readiness is {$asset->status->label()}.";
+            $reasons[] = $facts['held_reason'] ?? 'Out of service.';
         }
         if ($facts['maintenance'] > 0) {
             $reasons[] = $facts['maintenance'] === 1
@@ -324,7 +361,9 @@ final class AssetCandidateQuery
             $reasons[] = match ($permit['state']) {
                 'missing' => "{$permit['label']} is missing.",
                 'revoked' => "{$permit['label']} was revoked.",
-                default => "{$permit['label']} expires {$permit['expires_at']}, before this work ends.",
+                default => ($permit['days_left'] ?? 0) < 0
+                    ? "{$permit['label']} expired {$permit['expires_at']}."
+                    : "{$permit['label']} expires {$permit['expires_at']}, before this work ends.",
             };
         }
 
@@ -344,6 +383,7 @@ final class AssetCandidateQuery
             'code' => $asset->code,
             'name' => $asset->name,
             'subtype' => $asset->subtype,
+            'crane_type' => CraneTypeCheck::ofAsset($asset->kind, $asset->subtype),
             'capacity' => $asset->rated_capacity !== null
                 ? trim(((float) $asset->rated_capacity).' '.$asset->capacity_unit)
                 : null,

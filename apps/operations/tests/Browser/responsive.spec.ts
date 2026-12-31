@@ -4,40 +4,12 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
     browserFixtures,
+    mockWorkspaceRealtime,
     resolveBrowserFixturePath,
     signIn,
 } from './browser-fixtures';
 
 const browserFixturePath = resolveBrowserFixturePath();
-
-async function mockWorkspaceRealtime(page: Page) {
-    await page.routeWebSocket(/\/app\//, (socket) => {
-        socket.onMessage((message) => {
-            if (typeof message !== 'string') {
-                return;
-            }
-
-            try {
-                const event = JSON.parse(message) as { event?: string };
-
-                if (event.event === 'pusher:ping') {
-                    socket.send(JSON.stringify({ event: 'pusher:pong' }));
-                }
-            } catch {
-                // Layout assertions do not depend on realtime payloads.
-            }
-        });
-        socket.send(
-            JSON.stringify({
-                event: 'pusher:connection_established',
-                data: JSON.stringify({
-                    socket_id: '1.1',
-                    activity_timeout: 120,
-                }),
-            }),
-        );
-    });
-}
 
 const viewports = [
     { width: 320, height: 640 },
@@ -56,44 +28,43 @@ const surfaces: Surface[] = [
     { id: 'dispatch-list', url: '/?view=dispatch' },
     {
         id: 'operational-attention',
-        url: '/?view=dispatch&dispatch_workspace=classic',
+        url: '/?view=dispatch&dispatch_attention=1',
         prepare: async (page) => {
             await page
-                .getByRole('button', { name: /Operational attention/ })
+                .getByRole('region', { name: 'Dispatch list' })
+                .locator('button[id^="dispatch-row-"]')
+                .first()
                 .click();
+            await expect(
+                page.getByRole('region', { name: 'Dispatch details' }),
+            ).toBeVisible();
         },
     },
     {
         id: 'day-schedule',
-        url: '/?view=dispatch&dispatch_workspace=classic',
+        url: '/?view=dispatch&dispatch_mode=calendar&dispatch_period=day',
         prepare: async (page) => {
-            await page
-                .getByRole('button', { name: 'Schedule board', exact: true })
-                .click();
+            await expect(
+                page.getByRole('region', { name: /^Daily schedule for / }),
+            ).toBeVisible();
         },
     },
     {
         id: 'week-schedule',
-        url: '/?view=dispatch&dispatch_workspace=classic',
+        url: '/?view=dispatch&dispatch_mode=calendar&dispatch_period=week',
         prepare: async (page) => {
-            await page
-                .getByRole('button', { name: 'Schedule board', exact: true })
-                .click();
-            await page
-                .getByRole('button', { name: 'week', exact: true })
-                .click();
+            await expect(
+                page.getByRole('region', { name: 'Week board' }),
+            ).toBeVisible();
         },
     },
     {
         id: 'month-schedule',
-        url: '/?view=dispatch&dispatch_workspace=classic',
+        url: '/?view=dispatch&dispatch_mode=calendar&dispatch_period=month',
         prepare: async (page) => {
-            await page
-                .getByRole('button', { name: 'Schedule board', exact: true })
-                .click();
-            await page
-                .getByRole('button', { name: 'month', exact: true })
-                .click();
+            await expect(
+                page.getByRole('region', { name: 'Month calendar' }),
+            ).toBeVisible();
         },
     },
     { id: 'assets-tracking', url: '/?view=assets&asset_view=map' },
@@ -264,31 +235,29 @@ test.describe('responsive operations workspace contract', () => {
         ).toBe(232);
     });
 
-    test('keeps operational attention tabs roving and status text available', async ({
+    test('keeps the attention filter keyboard operable with its status text', async ({
         page,
     }) => {
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto('/?view=dispatch&dispatch_workspace=classic', {
-            waitUntil: 'domcontentloaded',
-        });
-        const operationalAttention = page.getByRole('button', {
-            name: /Operational attention/,
-        });
-        await expect(operationalAttention).toBeVisible();
-        await operationalAttention.click();
+        await page.goto('/?view=dispatch', { waitUntil: 'domcontentloaded' });
+        const filter = page.getByRole('button', { name: /^Needs attention/ });
+        await expect(filter).toBeVisible();
 
-        const all = page.getByRole('tab', { name: /All attention/ });
-        const overlaps = page.getByRole('tab', { name: /Overlaps/ });
-        const advisories = page.getByRole('tab', { name: /Advisories/ });
-
-        await all.focus();
-        await page.keyboard.press('ArrowRight');
-        await expect(overlaps).toBeFocused();
-        await page.keyboard.press('End');
-        await expect(advisories).toBeFocused();
+        await filter.focus();
+        await page.keyboard.press('Space');
+        await expect(filter).toHaveAttribute('aria-pressed', 'true');
+        await expect(filter).toBeFocused();
         await expect(
-            page.getByLabel('Operational attention status'),
-        ).toContainText('operational attention');
+            page
+                .getByRole('region', { name: 'Dispatch list' })
+                .getByText('Needs attention · all dates'),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('status').filter({ hasText: 'across all dates' }),
+        ).toBeVisible();
+
+        await page.keyboard.press('Enter');
+        await expect(filter).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('passes representative mobile and desktop Axe checks with reduced motion', async ({
@@ -318,15 +287,17 @@ test.describe('responsive operations workspace contract', () => {
         expect(mobileResults.violations).toEqual([]);
 
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.goto('/?view=dispatch&dispatch_workspace=classic', {
+        await page.goto('/?view=dispatch&dispatch_attention=1', {
             waitUntil: 'domcontentloaded',
         });
         await page
-            .getByRole('button', { name: /Operational attention/ })
+            .getByRole('region', { name: 'Dispatch list' })
+            .locator('button[id^="dispatch-row-"]')
+            .first()
             .click();
         await expect(
-            page.getByLabel('Operational attention status'),
-        ).toBeAttached();
+            page.getByRole('region', { name: 'Dispatch details' }),
+        ).toBeVisible();
         const desktopResults = await new AxeBuilder({ page })
             .disableRules(['color-contrast'])
             .analyze();

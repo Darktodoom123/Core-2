@@ -11,6 +11,7 @@ use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -166,8 +167,11 @@ it('shows the assigned asset subtype and recorded jib length from the equipment 
 });
 
 it('surfaces active-shift HoS summaries, expiring credentials, and advisory warnings while preserving BR-ASG-001 eligibility', function () {
+    $this->travelTo(Carbon::parse('2026-12-28 14:00', 'Asia/Manila'));
     $dispatcher = assignmentWorkspaceUser(RoleName::OperationsManager, 'Dispatcher');
     $job = assignmentWorkspaceJob($dispatcher, 'CON-5401');
+    // Today's hours are evidence only about a job that is today.
+    $job->update(['scheduled_start' => now()->addHours(4), 'scheduled_end' => now()->addHours(7)]);
 
     $cappedOperator = assignmentWorkspaceUser(RoleName::CraneOperator, 'At-Cap Operator');
     $cappedOperator->personnelProfile()->create(['availability_status' => 'available']);
@@ -216,18 +220,38 @@ it('surfaces active-shift HoS summaries, expiring credentials, and advisory warn
             ->component('dispatch-detail')
             ->loadDeferredProps('dispatch-candidates', fn (Assert $deferred) => $deferred
                 ->has('personnel_candidates.data', 2)
-                ->where('personnel_candidates.data.0.name', 'At-Cap Operator')
-                ->where('personnel_candidates.data.0.eligible', true)
-                ->where('personnel_candidates.data.0.credential.expires_soon', true)
-                ->where('personnel_candidates.data.0.hos_summary.dole_limit_reached', true)
-                ->where('personnel_candidates.data.0.hos_summary.hours_elapsed', 10)
-                ->where('personnel_candidates.data.0.warnings.0.code', 'hos_cap_reached_10h')
-                ->where('personnel_candidates.data.0.warnings.1.code', 'credential_expiring_soon')
-                ->where('personnel_candidates.data.1.name', 'Nine-Hour Operator')
+                ->where('personnel_candidates.data.1.name', 'At-Cap Operator')
                 ->where('personnel_candidates.data.1.eligible', true)
-                ->where('personnel_candidates.data.1.credential.expires_soon', false)
-                ->where('personnel_candidates.data.1.hos_summary.dole_warning', true)
-                ->where('personnel_candidates.data.1.hos_summary.dole_limit_reached', false)
-                ->where('personnel_candidates.data.1.warnings.0.code', 'hos_warning_9h'))
+                ->where('personnel_candidates.data.1.credential.expires_soon', true)
+                ->where('personnel_candidates.data.1.hos_summary.dole_limit_reached', true)
+                ->where('personnel_candidates.data.1.hos_summary.hours_elapsed', 10)
+                ->where('personnel_candidates.data.1.warnings.0.code', 'hos_cap_reached_10h')
+                ->where('personnel_candidates.data.1.warnings.1.code', 'credential_expiring_soon')
+                ->where('personnel_candidates.data.0.name', 'Nine-Hour Operator')
+                ->where('personnel_candidates.data.0.eligible', true)
+                ->where('personnel_candidates.data.0.credential.expires_soon', false)
+                ->where('personnel_candidates.data.0.hos_summary.dole_warning', true)
+                ->where('personnel_candidates.data.0.hos_summary.dole_limit_reached', false)
+                ->where('personnel_candidates.data.0.warnings.0.code', 'hos_would_pass_10h')
+                ->where('personnel_candidates.data.0.warnings.0.severity', 'danger'))
         );
+
+    $anotherDay = assignmentWorkspaceJob($dispatcher, 'CON-5402');
+    $this->get("/operations/dispatch-jobs/{$anotherDay->id}")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps('dispatch-candidates', fn (Assert $deferred) => $deferred
+                ->where('personnel_candidates.data.0.hos_summary.hours_elapsed', 10)
+                ->where('personnel_candidates.data.0.hos_applies_to_job', false)
+                ->has('personnel_candidates.data.0.warnings', 1)
+                ->where('personnel_candidates.data.0.warnings.0.code', 'credential_expiring_soon')
+                ->has('personnel_candidates.data.1.warnings', 0)));
+
+    // Hours only warn: saving accepts the person the picker cautioned about.
+    // The cap itself is enforced when they switch to operating or driving.
+    $this->post("/operations/dispatch-jobs/{$job->id}/assignments", [
+        'personnel' => [['user_id' => $warnedOperator->id, 'assignment_type' => 'crane_operator']],
+        'version' => $job->fresh()->version,
+    ])->assertSessionHasNoErrors();
+    expect($job->personnelAssignments()->pluck('user_id')->all())->toBe([$warnedOperator->id]);
 });

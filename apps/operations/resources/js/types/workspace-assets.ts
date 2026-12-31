@@ -1,5 +1,5 @@
 import type { DispatchExecutionDelayViewModel } from './workspace-dispatch';
-import type { StatusViewModel } from './workspace-shell';
+import type { PaginationMeta, StatusViewModel } from './workspace-shell';
 
 export type AssetStatusValue =
     | 'available'
@@ -24,15 +24,29 @@ export type InspectionTypeValue =
 
 export type InspectionResultValue = 'passed' | 'failed' | 'conditional';
 
+/** One checklist answer from the phone API. */
+export interface InspectionChecklistItem {
+    id?: string | number | null;
+    label?: string | null;
+    status?: string | null;
+}
+
 export interface InspectionViewModel {
     id: number;
     type: InspectionTypeValue;
     result: InspectionResultValue;
-    checklist: Record<string, boolean>;
+    /** Ticks by item from the web form, or a list of answers from the phone. */
+    checklist: Record<string, boolean> | InspectionChecklistItem[];
     findings: string | null;
     completed_at: string | null;
     /** Who recorded the inspection, when known. */
     technician_name?: string | null;
+}
+
+/** An open blocking order whose repair a post-repair inspection must confirm. */
+export interface RepairedOrderViewModel {
+    id: number;
+    defect: string;
 }
 
 export interface MaintenanceWorkOrderViewModel {
@@ -44,6 +58,8 @@ export interface MaintenanceWorkOrderViewModel {
     scheduled_at: string | null;
     next_due_at: string | null;
     completed_at?: string | null;
+    /** When the server first heard of the repair; the finish time comes from the client. */
+    repair_recorded_at?: string | null;
     work_performed: string[];
     parts: string[];
     released_at: string | null;
@@ -223,6 +239,8 @@ export interface AssetDispatchabilityBlockerViewModel {
     code: 'status' | 'maintenance' | 'inspection' | string;
     label: string;
     detail: string;
+    /** Short wording for the one-line readiness answer. */
+    reason?: string;
 }
 
 export interface AssetDispatchabilityViewModel {
@@ -306,11 +324,101 @@ export interface AssetViewModel {
     open_unit_link?: AssetOpenUnitLinkViewModel | null;
     hos?: EquipmentHosViewModel | null;
     latest_dvir?: DvirInspectionSummaryViewModel | null;
+    /** When the newest defective DVIR was completed, even if it is not loaded. */
+    latest_defective_dvir_at?: string | null;
     dvir_inspections?: DvirInspectionViewModel[];
     lockout?: AssetLockoutViewModel | null;
     inspections: InspectionViewModel[];
     maintenance_work_orders: MaintenanceWorkOrderViewModel[];
+    /** All of them, not only those in the loaded list. */
+    repaired_blocking_orders?: RepairedOrderViewModel[];
     documents?: AssetDocumentViewModel[];
+    /** The open preventive-maintenance date that counts, from the server. */
+    next_pm_due_at?: string | null;
+    next_pm_state?: AssetMaintenanceDueState;
+}
+
+export type AssetMaintenanceDueState =
+    'ok' | 'due_soon' | 'overdue' | 'not_recorded';
+
+export type AssetSnapshotPart = 'next_job' | 'fuel' | 'utilization';
+
+/** `GET /operations/assets/{id}/snapshot`: one unit's next job and this week's use. */
+export interface AssetSnapshotViewModel {
+    week: { start: string; end: string; label: string };
+    next_job: {
+        id: number;
+        reference: string;
+        title: string;
+        site: string | null;
+        status: StatusViewModel<string>;
+        scheduled_start: string | null;
+        scheduled_end: string | null;
+    } | null;
+    fuel: {
+        litres: number;
+        logs_count: number;
+        requested_litres: number;
+        burn_rate: number | null;
+        baseline_burn_rate: number | null;
+        burn_rate_unit: string | null;
+        variance_percent: number | null;
+        anomalies_count: number;
+    } | null;
+    utilization: {
+        utilized_minutes: number;
+        scheduled_minutes: number;
+        utilization_percent: number | null;
+        utilization_capped: boolean;
+        /** The figure before the 100% cap. */
+        actual_percent?: number | null;
+        measured_until: string;
+    } | null;
+    /** Parts this user may not see; those are null, not empty. */
+    restricted: AssetSnapshotPart[];
+}
+
+export interface DefectCauseViewModel {
+    category: string;
+    label: string;
+    defects_count: number;
+    critical_count: number;
+    assets_count: number;
+}
+
+/** `GET /operations/dvir-defect-causes`: field inspection defects by cause. */
+export interface DefectCausesViewModel {
+    data: DefectCauseViewModel[];
+    meta: {
+        days: number;
+        from: string;
+        defects_count: number;
+        inspections_count: number;
+    };
+}
+
+export interface TowerCraneShiftLogViewModel {
+    id: number;
+    shift_date: string;
+    shift_type: string;
+    pre_climb_passed: boolean;
+    pre_climb_harness_inspected: boolean;
+    pre_climb_ladder_cleared: boolean;
+    anemometer_verified: boolean;
+    operating_hours: number | string | null;
+    lift_count: number | null;
+    free_slew_engaged: boolean;
+    notes: string | null;
+    operator: { id: number; name: string } | null;
+    dispatch_job: { id: number; reference: string } | null;
+}
+
+export interface TowerCraneShiftLogPage {
+    data: TowerCraneShiftLogViewModel[];
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
 }
 
 export type AssetPermitState = 'valid' | 'expired' | 'revoked' | 'missing';
@@ -404,12 +512,17 @@ export interface LocationUpdateViewModel {
         location?: string | null;
         status?: string | null;
         status_label?: string | null;
+        cannot_be_dispatched?: boolean;
+        /** What an open unit is committed to, in the words the fleet list uses. */
+        commitment_label?: string | null;
     } | null;
     job: {
         id: number;
         reference: string;
         title: string;
         site?: string | null;
+        /** The unit is at the site: the work there has begun (FR-FLT-006). Not sent with a position. */
+        at_site?: boolean;
         latest_delay?: DispatchExecutionDelayViewModel | null;
     } | null;
     latitude: number | null;
@@ -429,4 +542,22 @@ export interface LocationUpdateViewModel {
     recorded_location?: string | null;
     has_gps_report?: boolean;
     reported_via_phone?: boolean;
+}
+
+/** Whole-list counts from the server, never one page of it. */
+export interface AssetCounts {
+    listed: number;
+    total: number;
+    needs_attention: number;
+    register_total: number;
+    register_needs_attention: number;
+    scopes: Record<'all' | 'fleet' | 'equipment', number>;
+    by_category: Record<string, number>;
+    exceptions: Record<string, number>;
+}
+
+export interface AssetPaginationMeta extends PaginationMeta {
+    counts?: AssetCounts | null;
+    /** True when the loaded list is a filtered or later page of the register. */
+    filtered?: boolean;
 }

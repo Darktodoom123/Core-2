@@ -1,20 +1,20 @@
-import type { CancelToken } from '@inertiajs/core';
-import { router } from '@inertiajs/react';
-import { AlertTriangle, Ban, Clock, Search } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useEffect } from 'react';
 import { clockTime } from '@/lib/formatters';
-import { cn } from '@/lib/utils';
 import type {
     CandidatePageViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-import {
-    CandidateGroup,
-    CandidateStateChip,
-    EmptyCategories,
-    RowTag,
-} from './candidate-list';
-import { ConflictDetails, credentialSummary } from './dispatch-detail-helpers';
+import { CandidateGroup, EmptyCategories } from './candidate-list';
+import { CandidateSearchFailed } from './candidate-search-failed';
+import { CREW_ROLES } from './crew-need';
+import type { CrewRole } from './crew-need';
+import { focusEquipmentSearch } from './focus-targets';
+import { KeyboardSkipLink } from './keyboard-skip-link';
+import { PersonnelCandidateRow } from './personnel-candidate-row';
+import type { ReviewCandidates } from './use-assignment-draft';
+import { CANDIDATE_SEARCH_MAX } from './use-candidate-search';
+import { useListSearch } from './use-list-search';
 
 export function PersonnelCandidates({
     candidates,
@@ -23,6 +23,11 @@ export function PersonnelCandidates({
     canAssign,
     onToggle,
     page,
+    onFreshList,
+    roleOrder = CREW_ROLES,
+    initialRole = null,
+    pinned = null,
+    draftKey,
 }: {
     candidates: PersonnelCandidateViewModel[];
     onCandidatesSeen: (candidates: PersonnelCandidateViewModel[]) => void;
@@ -30,87 +35,42 @@ export function PersonnelCandidates({
     canAssign: boolean;
     onToggle: (candidate: PersonnelCandidateViewModel) => void;
     page?: CandidatePageViewModel<PersonnelCandidateViewModel>;
+    /** Set after choices came back: asks for a fresh list once and hands it over. */
+    onFreshList?: ReviewCandidates<PersonnelCandidateViewModel>;
+    /** The role the job still needs comes first. */
+    roleOrder?: readonly CrewRole[];
+    /** The one role the job still needs; the list opens filtered to it. */
+    initialRole?: CrewRole | null;
+    /** The person "Assign to a job" sent: shown first, whatever the filters. */
+    pinned?: PersonnelCandidateViewModel | null;
+    /** Keeps the filters while the list is loaded anew. */
+    draftKey?: string;
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [showEligibleOnly, setShowEligibleOnly] = useState(false);
-    const [typeFilter, setTypeFilter] = useState<
-        'all' | PersonnelCandidateViewModel['assignment_type']
-    >('all');
-    const [currentPage, setCurrentPage] = useState(1);
-    const initialLoad = useRef(true);
-    const candidateVisit = useRef<{
-        id: number;
-        cancel: CancelToken['cancel'];
-    } | null>(null);
-    const candidateVisitSequence = useRef(0);
+    const { filters, change, loading, failed, search } = useListSearch({
+        resource: 'personnel',
+        draftKey,
+        initialType: initialRole ?? 'all',
+        candidates,
+        page,
+        onFreshList,
+    });
+    const {
+        type: typeFilter,
+        search: searchQuery,
+        page: currentPage,
+        eligibleOnly: showEligibleOnly,
+    } = filters;
 
-    const cancelCandidateVisit = React.useCallback(() => {
-        candidateVisit.current?.cancel();
-        candidateVisit.current = null;
-    }, []);
-
-    const groups: Array<{
-        type: PersonnelCandidateViewModel['assignment_type'];
-        label: string;
-    }> = [
-        { type: 'driver', label: 'Drivers' },
-        { type: 'crane_operator', label: 'Crane operators' },
-    ];
+    const groups = roleOrder.map((type) => ({
+        type,
+        label: type === 'driver' ? 'Drivers' : 'Crane operators',
+    }));
 
     useEffect(() => {
         onCandidatesSeen(candidates);
     }, [candidates, onCandidatesSeen]);
 
     const eligibleCount = candidates.filter((c) => c.eligible).length;
-
-    useEffect(() => {
-        if (initialLoad.current) {
-            initialLoad.current = false;
-
-            return;
-        }
-
-        const timeout = window.setTimeout(() => {
-            cancelCandidateVisit();
-            const visitId = ++candidateVisitSequence.current;
-
-            router.reload({
-                only: ['personnel_candidates'],
-                data: {
-                    resource: 'personnel',
-                    type: typeFilter === 'all' ? undefined : typeFilter,
-                    search: searchQuery.trim() || undefined,
-                    page: currentPage,
-                    per_page: 25,
-                    eligible_only: showEligibleOnly,
-                },
-                preserveUrl: true,
-                preserveErrors: true,
-                onCancelToken: (cancelToken) => {
-                    candidateVisit.current = {
-                        id: visitId,
-                        cancel: cancelToken.cancel,
-                    };
-                },
-                onFinish: () => {
-                    if (candidateVisit.current?.id === visitId) {
-                        candidateVisit.current = null;
-                    }
-                },
-            });
-        }, 275);
-
-        return () => {
-            window.clearTimeout(timeout);
-            cancelCandidateVisit();
-        };
-    }, [
-        cancelCandidateVisit,
-        currentPage,
-        searchQuery,
-        showEligibleOnly,
-        typeFilter,
-    ]);
 
     const visibleGroups = groups.filter(
         (group) =>
@@ -139,6 +99,38 @@ export function PersonnelCandidates({
             )
         );
     };
+    const chosen =
+        pinned &&
+        (candidates.find(
+            // One person can be listed in another role than the one to be saved.
+            ({ id, assignment_type }) =>
+                id === pinned.id && assignment_type === pinned.assignment_type,
+        ) ??
+            pinned);
+    const listed = candidates.filter(({ id }) => id !== chosen?.id);
+    const renderRow = (candidate: PersonnelCandidateViewModel) => {
+        const selected = selectedIds.includes(candidate.id);
+
+        return (
+            <PersonnelCandidateRow
+                key={candidate.id}
+                candidate={candidate}
+                selected={selected}
+                canAssign={canAssign}
+                onToggle={onToggle}
+                afterControl={
+                    selected && (
+                        <KeyboardSkipLink
+                            text="Go to equipment"
+                            after={candidate.name}
+                            targetId="equipment-candidates"
+                            onFollow={focusEquipmentSearch}
+                        />
+                    )
+                }
+            />
+        );
+    };
     const emptyGroups = visibleGroups.filter(
         (group) =>
             !candidates.some(
@@ -160,12 +152,10 @@ export function PersonnelCandidates({
                     />
                     <input
                         type="text"
-                        placeholder="Search by name or role"
+                        maxLength={CANDIDATE_SEARCH_MAX}
+                        placeholder="Search by name"
                         value={searchQuery}
-                        onChange={(e) => {
-                            setCurrentPage(1);
-                            setSearchQuery(e.target.value);
-                        }}
+                        onChange={(e) => change({ search: e.target.value })}
                         className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search personnel candidates"
                     />
@@ -176,10 +166,7 @@ export function PersonnelCandidates({
                 <select
                     id="personnel-type-filter"
                     value={typeFilter}
-                    onChange={(event) => {
-                        setCurrentPage(1);
-                        setTypeFilter(event.target.value as typeof typeFilter);
-                    }}
+                    onChange={(event) => change({ type: event.target.value })}
                     className="min-h-9 rounded-lg border border-border-control bg-surface px-2.5 text-sm text-ink focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     <option value="all">All roles</option>
@@ -190,7 +177,9 @@ export function PersonnelCandidates({
                     <input
                         type="checkbox"
                         checked={showEligibleOnly}
-                        onChange={(e) => setShowEligibleOnly(e.target.checked)}
+                        onChange={(e) =>
+                            change({ eligibleOnly: e.target.checked })
+                        }
                         className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
@@ -206,24 +195,45 @@ export function PersonnelCandidates({
                     <button
                         type="button"
                         className="font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        onClick={() => {
-                            setCurrentPage(1);
-                            setTypeFilter('driver');
-                        }}
+                        onClick={() => change({ type: 'driver' })}
                     >
                         Check licensed drivers
                     </button>{' '}
                     to evaluate driver licences for this schedule.
                 </p>
             )}
+            {failed && (
+                <CandidateSearchFailed
+                    onRetry={search}
+                    retrying={loading}
+                    className="border-b border-line px-4 py-2"
+                />
+            )}
             <div className="divide-y divide-line">
+                {chosen && (
+                    <fieldset className="min-w-0 border-0 p-0">
+                        <legend className="sr-only">Person you chose</legend>
+                        <p
+                            aria-hidden="true"
+                            className="border-b border-line bg-surface-subtle/60 px-4 py-2 text-[0.8125rem] font-semibold text-ink"
+                        >
+                            Person you chose
+                        </p>
+                        <ul>{renderRow(chosen)}</ul>
+                    </fieldset>
+                )}
                 {visibleGroups
                     .filter((group) => !emptyGroups.includes(group))
                     .map((group) => {
-                        const groupCandidates = candidates.filter(
+                        const groupCandidates = listed.filter(
                             (candidate) =>
                                 candidate.assignment_type === group.type,
                         );
+
+                        // Its only person is already shown above.
+                        if (groupCandidates.length === 0) {
+                            return null;
+                        }
 
                         return (
                             <CandidateGroup
@@ -232,22 +242,15 @@ export function PersonnelCandidates({
                                 total={groupCandidates.length}
                                 candidates={groupCandidates.filter(matches)}
                                 emptyText={`No matching ${group.label.toLowerCase()} on this page. Try another filter.`}
-                                renderRow={(candidate) => (
-                                    <PersonnelCandidate
-                                        key={candidate.id}
-                                        candidate={candidate}
-                                        selected={selectedIds.includes(
-                                            candidate.id,
-                                        )}
-                                        canAssign={canAssign}
-                                        onToggle={onToggle}
-                                    />
-                                )}
+                                renderRow={renderRow}
                             />
                         );
                     })}
             </div>
-            <EmptyCategories labels={emptyGroups.map((group) => group.label)} />
+            <EmptyCategories
+                labels={emptyGroups.map((group) => group.label)}
+                filtered={searchQuery.trim() !== '' || showEligibleOnly}
+            />
             {page?.error && (
                 <p
                     className="mx-4 my-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
@@ -256,13 +259,12 @@ export function PersonnelCandidates({
                     {page.error}
                 </p>
             )}
-            {page && (
+            {page && !failed && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-ink-soft">
                     <p aria-live="polite">
-                        Showing {page.pagination.from ?? 0}–
-                        {page.pagination.to ?? 0} of {page.pagination.total}{' '}
-                        personnel · checked{' '}
-                        {clockTime(new Date(page.evaluated_at))}
+                        {loading
+                            ? 'Searching…'
+                            : `Showing ${page.pagination.from ?? 0}–${page.pagination.to ?? 0} of ${page.pagination.total} personnel · checked ${clockTime(new Date(page.evaluated_at))}`}
                     </p>
                     {page.pagination.last_page > 1 && (
                         <div className="flex gap-2">
@@ -271,9 +273,7 @@ export function PersonnelCandidates({
                                 className="min-h-9 rounded-md border border-line px-3 font-medium disabled:opacity-50"
                                 disabled={currentPage <= 1}
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.max(1, current - 1),
-                                    )
+                                    change({ page: currentPage - 1 })
                                 }
                             >
                                 Previous
@@ -285,12 +285,7 @@ export function PersonnelCandidates({
                                     currentPage >= page.pagination.last_page
                                 }
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.min(
-                                            page.pagination.last_page,
-                                            current + 1,
-                                        ),
-                                    )
+                                    change({ page: currentPage + 1 })
                                 }
                             >
                                 Next
@@ -300,225 +295,5 @@ export function PersonnelCandidates({
                 </div>
             )}
         </div>
-    );
-}
-
-export function PersonnelCandidate({
-    candidate,
-    selected,
-    canAssign,
-    onToggle,
-}: {
-    candidate: PersonnelCandidateViewModel;
-    selected: boolean;
-    canAssign: boolean;
-    onToggle: (candidate: PersonnelCandidateViewModel) => void;
-}) {
-    const detailsId = `personnel-${candidate.id}-details`;
-    const inputId = `personnel-${candidate.id}-select`;
-    const hos = candidate.hos_summary ?? null;
-    const warnings = candidate.warnings ?? [];
-    const credentialExpiresSoon =
-        candidate.credential.status === 'valid' &&
-        Boolean(candidate.credential.expires_soon);
-    const hasHosCaution = Boolean(
-        hos && (hos.dole_limit_reached || hos.dole_warning),
-    );
-    const hasCaution =
-        candidate.eligible &&
-        (warnings.length > 0 || hasHosCaution || credentialExpiresSoon);
-    const rowState = candidate.eligible
-        ? hasCaution
-            ? 'warning'
-            : 'eligible'
-        : 'blocked';
-
-    return (
-        <li
-            data-candidate-state={rowState}
-            className={cn(
-                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
-                selected
-                    ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
-                    : 'hover:bg-surface-subtle/60',
-            )}
-        >
-            {canAssign && (
-                <span className="flex min-h-6 shrink-0 items-center">
-                    <input
-                        id={inputId}
-                        type="checkbox"
-                        checked={selected}
-                        disabled={!candidate.eligible}
-                        onChange={() => onToggle(candidate)}
-                        aria-describedby={detailsId}
-                        className="h-5 w-5 cursor-pointer accent-[var(--color-ink)] disabled:cursor-not-allowed"
-                    />
-                </span>
-            )}
-            <div className="min-w-0 flex-1">
-                <p className="text-sm leading-6">
-                    {canAssign ? (
-                        <label
-                            htmlFor={inputId}
-                            className={cn(
-                                'cursor-pointer font-semibold',
-                                candidate.eligible
-                                    ? 'text-ink'
-                                    : 'text-ink-soft',
-                            )}
-                        >
-                            {candidate.name}
-                            <span className="sr-only">
-                                {' '}
-                                as {candidate.assignment_label}
-                            </span>
-                        </label>
-                    ) : (
-                        <span className="font-semibold text-ink">
-                            {candidate.name}
-                        </span>
-                    )}{' '}
-                    <span className="text-xs text-ink-soft">
-                        {candidate.assignment_label}
-                    </span>
-                </p>
-                <div
-                    id={detailsId}
-                    className="mt-1 space-y-1 text-xs leading-5 text-ink-soft"
-                >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                            className={cn(
-                                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                                credentialExpiresSoon
-                                    ? 'border-warning/35 bg-warning-soft text-warning-strong'
-                                    : candidate.credential.status === 'valid'
-                                      ? 'border-line bg-surface-subtle text-ink'
-                                      : candidate.credential.status ===
-                                              'not_yet_valid' ||
-                                          candidate.credential.status ===
-                                              'inactive'
-                                        ? 'border-warning/35 bg-warning-soft text-warning-strong'
-                                        : candidate.credential.status ===
-                                                'expired' ||
-                                            candidate.credential.status ===
-                                                'missing'
-                                          ? 'border-danger/30 bg-danger-soft text-danger-strong'
-                                          : 'border-line bg-surface-subtle text-ink-soft',
-                            )}
-                        >
-                            {credentialExpiresSoon ? (
-                                <Clock
-                                    className="h-3 w-3 shrink-0"
-                                    aria-hidden="true"
-                                />
-                            ) : (
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'h-1.5 w-1.5 shrink-0 rounded-full',
-                                        candidate.credential.status === 'valid'
-                                            ? 'bg-success'
-                                            : candidate.credential.status ===
-                                                    'not_yet_valid' ||
-                                                candidate.credential.status ===
-                                                    'inactive'
-                                              ? 'bg-warning'
-                                              : candidate.credential.status ===
-                                                      'expired' ||
-                                                  candidate.credential
-                                                      .status === 'missing'
-                                                ? 'bg-danger'
-                                                : 'bg-ink-soft/60',
-                                    )}
-                                />
-                            )}
-                            {credentialSummary(candidate)}
-                            {credentialExpiresSoon && ' · Expiring soon'}
-                        </span>
-                        <span
-                            className={cn(
-                                'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                                candidate.availability.value === 'available'
-                                    ? 'border-line bg-surface-subtle text-ink'
-                                    : 'border-warning/35 bg-warning-soft text-warning-strong',
-                            )}
-                        >
-                            Availability: {candidate.availability.label}
-                        </span>
-                        {hos && (
-                            <span
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums',
-                                    hos.dole_limit_reached
-                                        ? 'border-danger/30 bg-danger-soft text-danger-strong'
-                                        : hos.dole_warning
-                                          ? 'border-warning/35 bg-warning-soft text-warning-strong'
-                                          : 'border-line bg-surface-subtle text-ink',
-                                )}
-                            >
-                                {hos.dole_limit_reached ? (
-                                    <Ban
-                                        className="h-3 w-3 shrink-0"
-                                        aria-hidden="true"
-                                    />
-                                ) : (
-                                    <Clock
-                                        className="h-3 w-3 shrink-0"
-                                        aria-hidden="true"
-                                    />
-                                )}
-                                {hos.hours_elapsed.toFixed(1)} /{' '}
-                                {hos.limit_cap_hours} h today
-                                {hos.dole_limit_reached
-                                    ? ' · 10 h cap'
-                                    : hos.dole_warning
-                                      ? ' · 9 h warning'
-                                      : ''}
-                            </span>
-                        )}
-                    </div>
-                    {hasCaution && warnings.length > 0 && (
-                        <ul className="space-y-0.5 text-[11px] leading-4">
-                            {warnings.map((warning) => (
-                                <li
-                                    key={warning.code}
-                                    className={cn(
-                                        'inline-flex items-center gap-1 font-medium',
-                                        warning.severity === 'danger'
-                                            ? 'text-danger-strong'
-                                            : 'text-warning-strong',
-                                    )}
-                                >
-                                    <AlertTriangle
-                                        className="h-3 w-3 shrink-0"
-                                        aria-hidden="true"
-                                    />
-                                    <span>{warning.message}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {!candidate.eligible && (
-                        <ConflictDetails
-                            reasons={candidate.reasons}
-                            conflicts={candidate.schedule_conflicts}
-                        />
-                    )}
-                </div>
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
-                <CandidateStateChip
-                    eligible={candidate.eligible}
-                    warning={hasCaution}
-                    warningNote={hasCaution ? 'Caution' : undefined}
-                />
-                {selected && <RowTag state="selected" />}
-                {candidate.already_assigned && !selected && (
-                    <RowTag state="saved" />
-                )}
-            </div>
-        </li>
     );
 }

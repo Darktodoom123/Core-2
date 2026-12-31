@@ -9,6 +9,7 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportType;
 use Generator;
+use Illuminate\Database\Eloquent\Builder;
 
 final class FuelLogsExportDataset extends AbstractReportExportDataset
 {
@@ -20,6 +21,11 @@ final class FuelLogsExportDataset extends AbstractReportExportDataset
     public function authorize(User $actor): bool
     {
         return $actor->can(PermissionName::FuelViewAll->value);
+    }
+
+    public function dateBasisLabel(): string
+    {
+        return 'Time the fuel was logged (Manila)';
     }
 
     public function headers(): array
@@ -42,29 +48,22 @@ final class FuelLogsExportDataset extends AbstractReportExportDataset
             'Receipt No.',
             'Receipt State',
             'Is Anomaly',
-            'Recorded At',
+            'Logged At',
             'Recorded via Proxy',
             'Proxy Note',
+            'Pumped At',
         ];
+    }
+
+    public function count(User $actor, array $filters): int
+    {
+        return $this->query($actor, $filters)->count();
     }
 
     public function rows(User $actor, array $filters): Generator
     {
-        $fuelSource = is_string($filters['fuel_source'] ?? null)
-            ? FuelSource::tryFrom($filters['fuel_source'])
-            : null;
-
-        $visibleRequests = FuelRequest::visibleTo($actor)
-            ->when($fuelSource !== null, fn ($q) => $q->where('fuel_source', $fuelSource->value))
-            ->select('id');
-
-        $query = FuelLog::query()
-            ->with(['request.asset', 'request.job', 'recorder'])
-            ->whereIn('fuel_request_id', $visibleRequests);
-        $query = $this->applyDateFilters($query, $filters, 'recorded_at');
-
         /** @var FuelLog $log */
-        foreach ($query->orderBy('id')->lazyById(500) as $log) {
+        foreach ($this->query($actor, $filters)->with(['request.asset', 'request.job', 'recorder'])->orderBy('id')->lazyById(500) as $log) {
             yield [
                 $log->id,
                 $log->request->reference,
@@ -83,10 +82,26 @@ final class FuelLogsExportDataset extends AbstractReportExportDataset
                 $log->receipt_number ?? '',
                 $log->receiptState()->label(),
                 $log->is_anomaly ? 'YES' : 'NO',
-                $log->recorded_at?->toIso8601String(),
+                self::manila($log->recorded_at),
                 $log->is_proxy_recorded ? 'Yes' : 'No',
                 $log->proxy_reason ?? '',
+                self::manila($log->pumpedAt()) ?? '',
             ];
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<FuelLog>
+     */
+    private function query(User $actor, array $filters): Builder
+    {
+        $fuelSource = FuelSource::tryFrom(self::text($filters, 'fuel_source', ''));
+
+        $query = FuelLog::query()->whereIn('fuel_request_id', FuelRequest::visibleTo($actor)
+            ->when($fuelSource !== null, fn ($q) => $q->where('fuel_source', $fuelSource->value))
+            ->select('id'));
+
+        return $this->applyDateFilters($query, $filters, 'recorded_at');
     }
 }

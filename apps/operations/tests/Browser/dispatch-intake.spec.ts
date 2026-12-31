@@ -61,12 +61,6 @@ async function directDispatchView(page: Page): Promise<Locator> {
 async function openDirectDispatch(page: Page): Promise<Locator> {
     await goToDispatch(page);
 
-    const newDispatch = page.locator('#new-dispatch-trigger');
-    await newDispatch.click();
-
-    await expect(
-        page.getByRole('heading', { name: 'Incoming work', exact: true }),
-    ).toBeVisible();
     await page.locator('#new-dispatch-trigger').click();
 
     return directDispatchView(page);
@@ -155,12 +149,10 @@ test.describe('New dispatch direct-intake contract', () => {
         expect(errors.page, 'uncaught page errors').toEqual([]);
     });
 
-    test('replaces intake with the dedicated direct subview and exposes manual provenance and workflow guide', async ({
+    test('replaces intake with the dedicated direct subview and exposes manual provenance and availability', async ({
         page,
     }) => {
-        await goToDispatch(page);
-
-        await page.locator('#new-dispatch-trigger').click();
+        await page.goto('/?view=dispatch&dispatch_view=incoming');
 
         const queueHeading = page.getByRole('heading', {
             name: 'Incoming work',
@@ -236,13 +228,12 @@ test.describe('New dispatch direct-intake contract', () => {
             .count();
         expect(checkedRequirements).toBeGreaterThan(0);
 
-        const workflowAside = direct.getByRole('complementary', {
-            name: 'How dispatches progress',
-        });
-        await expect(workflowAside).toBeVisible();
-        await expect(workflowAside).toContainText('1. Save Draft');
-        await expect(workflowAside).toContainText('2. Assign crew & equipment');
-        await expect(workflowAside).toContainText('3. Activate to field');
+        await expect(
+            direct.getByRole('region', { name: 'Availability' }),
+        ).toContainText('Choose a start and end time to see what is free.');
+        await expect(direct.getByText('How dispatches progress')).toHaveCount(
+            0,
+        );
 
         await expect(
             direct.getByText(
@@ -254,15 +245,18 @@ test.describe('New dispatch direct-intake contract', () => {
             direct.getByRole('button', { name: 'Cancel', exact: true }),
         ).toHaveCount(1);
         await expect(page.locator('#direct-dispatch-cancel')).toHaveCount(0);
+
+        // One gold "New dispatch" per screen, and none on the form itself.
+        await expect(page.locator('#new-dispatch-trigger')).toHaveCount(0);
     });
 
     test('focuses entry, preserves client text, and restores trigger focus on exit', async ({
         page,
     }) => {
         const direct = await openDirectDispatch(page);
-        await expect(direct.locator('#direct-dispatch-title')).toBeFocused();
-
+        // With a mouse the cursor waits in the first field.
         const clientControl = direct.locator('#direct-dispatch-client');
+        await expect(clientControl).toBeFocused();
         await expect(clientControl).toBeVisible();
         await clientControl.fill('Draft client that triggers discard guard');
         await expect(clientControl).toHaveValue(
@@ -275,6 +269,36 @@ test.describe('New dispatch direct-intake contract', () => {
         await expect(
             page.getByRole('heading', { name: 'Incoming work', exact: true }),
         ).toBeVisible();
+    });
+
+    test('keeps a half-filled booking when the manager leaves by the sidebar', async ({
+        page,
+    }) => {
+        const direct = await openDirectDispatch(page);
+        await direct.locator('#direct-dispatch-client').fill('Alveo Land');
+        await fillDirtyDraft(direct);
+        await page
+            .getByRole('navigation')
+            .getByRole('button', { name: /^Today/ })
+            .click();
+        await expect(direct).toBeHidden();
+
+        await page.getByRole('button', { name: /^New dispatch\b/i }).click();
+        const returned = await directDispatchView(page);
+        await expect(
+            returned.getByText('Your unfinished booking is still here.'),
+        ).toBeVisible();
+        await expect(returned.locator('#direct-dispatch-client')).toHaveValue(
+            'Alveo Land',
+        );
+        await expect(returned.locator('#direct-dispatch-scope')).toHaveValue(
+            'Draft to discard',
+        );
+
+        await returned.getByRole('button', { name: 'Start over' }).click();
+        await expect(returned.locator('#direct-dispatch-scope')).toHaveValue(
+            '',
+        );
     });
 
     test('protects dirty drafts across Cancel, Back to Incoming, Escape, and browser unload', async ({
@@ -478,10 +502,9 @@ test.describe('New dispatch direct-intake contract', () => {
 
         await page.setViewportSize({ width: 1280, height: 844 });
         const desktopDirect = await openDirectDispatch(page);
-        const workflowAside = desktopDirect.getByRole('complementary', {
-            name: 'How dispatches progress',
-        });
-        await expect(workflowAside).toBeVisible();
+        await expect(
+            desktopDirect.getByRole('region', { name: 'Availability' }),
+        ).toBeVisible();
         const saveDraft = desktopDirect.getByRole('button', {
             name: 'Save draft',
             exact: true,

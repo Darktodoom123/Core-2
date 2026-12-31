@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
     classifyFleetAsset,
+    describeFleetKinds,
     filterFleetLocationsByCategory,
+    filterFleetLocationsByScope,
+    getFleetAssetCategoryLabel,
 } from '@/components/workspace/fleet/fleet-asset-classification';
 
 describe('fleet asset categories', () => {
@@ -64,5 +67,60 @@ describe('fleet asset categories', () => {
         expect(
             filterFleetLocationsByCategory(locations, null).map(({ id }) => id),
         ).toEqual([1, 2]);
+    });
+});
+
+describe('filterFleetLocationsByScope', () => {
+    it('keeps the map to the units of the open register tab', () => {
+        const locations = ['truck', 'vehicle', 'crane', 'equipment'].map(
+            (kind, id) => ({ id, asset: { kind } }),
+        );
+        const kinds = (scope: 'all' | 'fleet' | 'equipment') =>
+            filterFleetLocationsByScope(locations, scope).map(
+                ({ asset }) => asset.kind,
+            );
+
+        expect(kinds('all')).toHaveLength(4);
+        expect(kinds('fleet')).toEqual(['truck', 'vehicle']);
+        expect(kinds('equipment')).toEqual(['crane', 'equipment']);
+    });
+});
+
+describe('getFleetAssetCategoryLabel', () => {
+    it('uses the label the server sent for the unit', () => {
+        expect(
+            getFleetAssetCategoryLabel({
+                kind: 'crane',
+                category: 'mobile_cranes',
+                category_label: 'Mobile crane',
+            }),
+        ).toBe('Mobile crane');
+    });
+
+    it.each([
+        ['tower_cranes', 'Tower crane'],
+        ['mobile_cranes', 'Mobile crane'],
+        ['heavy_equipment', 'Heavy equipment'],
+        ['transport', 'Transport'],
+        ['other', 'Other asset'],
+    ])('names one %s unit when the label is missing', (category, label) => {
+        expect(getFleetAssetCategoryLabel({ kind: 'x', category })).toBe(label);
+    });
+});
+
+describe('describeFleetKinds', () => {
+    it('explains a scope total as the kinds that make it up', () => {
+        expect(
+            describeFleetKinds({
+                mobile_cranes: 4,
+                tower_cranes: 1,
+                heavy_equipment: 3,
+                transport: 0,
+            }),
+        ).toBe('4 mobile cranes · 1 tower crane · 3 heavy equipment');
+    });
+
+    it('says nothing when the counts are missing', () => {
+        expect(describeFleetKinds({})).toBeNull();
     });
 });

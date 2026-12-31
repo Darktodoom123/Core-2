@@ -1,6 +1,7 @@
 export function formatDateTime(
     value: string | null,
     emptyLabel = 'Not scheduled',
+    timeZone?: string,
 ): string {
     if (value === null) {
         return emptyLabel;
@@ -9,6 +10,7 @@ export function formatDateTime(
     return new Intl.DateTimeFormat(undefined, {
         dateStyle: 'medium',
         timeStyle: 'short',
+        timeZone,
     }).format(new Date(value));
 }
 

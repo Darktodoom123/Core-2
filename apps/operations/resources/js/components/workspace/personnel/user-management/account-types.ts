@@ -62,7 +62,8 @@ export type CreateAccountForm = {
     username: string;
     email: string;
     phone: string;
-    role: AccountRole;
+    /** Empty until one is chosen. */
+    role: AccountRole | '';
 };
 
 export interface SignInActivityState {

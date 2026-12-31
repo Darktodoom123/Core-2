@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import { lifecyclePanelReducer } from './lifecycle-controls-types';
 import type { LifecycleControlsPanelProps } from './lifecycle-controls-types';
 
@@ -9,6 +10,9 @@ export function useLifecycleControls({
     capabilities,
     reopenRequestKey = 0,
     onReopenRequestHandled,
+    cancelRequestKey = 0,
+    onCancelRequestHandled,
+    hideCancelCard = false,
 }: LifecycleControlsPanelProps) {
     const [activeAction, dispatchAction] = useReducer(
         lifecyclePanelReducer,
@@ -20,8 +24,15 @@ export function useLifecycleControls({
     const [abortProcessing, setAbortProcessing] = useState(false);
     const [abortError, setAbortError] = useState<string | null>(null);
     const [cancelReferenceInput, setCancelReferenceInput] = useState('');
-    const [cancelChip, setCancelChip] = useState<string | null>(null);
-    const [cancelNote, setCancelNote] = useState('');
+    // Typed reasons survive an SOS taking the screen; the typed reference never does.
+    const [cancelChip, setCancelChip] = useKeptDraft<string | null>(
+        `dispatch-cancel:${job.id}/chip`,
+        null,
+    );
+    const [cancelNote, setCancelNote] = useKeptDraft(
+        `dispatch-cancel:${job.id}/note`,
+        '',
+    );
     const [clientCancelReasonError, setClientCancelReasonError] = useState<
         string | null
     >(null);
@@ -118,6 +129,15 @@ export function useLifecycleControls({
         // This panel remounts on every job version; a request left set would open the form again.
         onReopenRequestHandled?.();
     }, [canReopen, onReopenRequestHandled, reopenRequestKey]);
+
+    useEffect(() => {
+        if (cancelRequestKey <= 0 || !canCancel) {
+            return;
+        }
+
+        dispatchAction({ type: 'OPEN', mode: 'cancel' });
+        onCancelRequestHandled?.();
+    }, [canCancel, cancelRequestKey, onCancelRequestHandled]);
 
     // Each form replaces the button that opened it, so focus has to follow the swap.
     const previousActionRef = useRef(activeAction);
@@ -282,6 +302,7 @@ export function useLifecycleControls({
         isInField,
         archiveBlocked,
         canCancel,
+        hideCancelCard,
         canReopen,
         canArchive,
         canRestore,

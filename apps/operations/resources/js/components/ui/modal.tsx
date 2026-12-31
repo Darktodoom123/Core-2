@@ -9,8 +9,10 @@ import {
 } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useAsideForSos } from '@/hooks/use-aside-for-sos';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { useOverlayLayer } from '@/hooks/use-overlay-stack';
+import { useScrollLock } from '@/hooks/use-scroll-lock';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 
@@ -133,16 +135,19 @@ export function Modal({
 
     // Focus moves in on open, Tab stays inside, and focus returns to the trigger
     // (or `main`, never <body>) on close.
-    const isTopLayer = useOverlayLayer(open);
+    const isAside = useAsideForSos(open);
+    const isActive = open && !isAside;
+    const isTopLayer = useOverlayLayer(isActive);
+    useScrollLock(isActive);
 
-    useFocusTrap(dialogRef, open, {
+    useFocusTrap(dialogRef, isActive, {
         returnFocusTo,
         skipInitialSelector: '[data-skip-sos]',
         isActive: isTopLayer,
     });
 
     useEffect(() => {
-        if (!open) {
+        if (!isActive) {
             return;
         }
 
@@ -159,14 +164,8 @@ export function Modal({
 
         window.addEventListener('keydown', handleKeyDown);
 
-        const originalOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-
-        return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = originalOverflow;
-        };
-    }, [isTopLayer, open]);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isActive, isTopLayer]);
 
     const handleSkipToSos = (event: MouseEvent<HTMLAnchorElement>) => {
         event.preventDefault();
@@ -193,7 +192,8 @@ export function Modal({
         <AnimatePresence>
             {open && (
                 <div
-                    data-modal-dialog="true"
+                    data-modal-dialog={isAside ? undefined : 'true'}
+                    hidden={isAside}
                     className={cn(
                         'fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex justify-center px-4 pb-4 sm:px-6 sm:pb-6',
                         placement === 'top'

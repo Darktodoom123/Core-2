@@ -3,15 +3,28 @@ import type {
     ManagerQueueItem,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import {
+    TODAY_URL,
     dispatchDetailHref,
     formatClockTime,
+    hasDispatchBlockingWork,
     jobInterval,
     timestampOf,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import {
+    declinedNames,
+    declinedReasons,
     deriveDispatchDeskConflicts,
-    jobNeedsAssignment,
+    hasCause,
+    assignUrl,
+    hasUnitProblem,
+    isMissing,
+    isUnderWay,
+    missingTag,
+    needsLine,
+    replaceCrewUrl,
+    reportsMissingCrew,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { formatDay } from '@/lib/formatters';
 import { isAdviceExpiredOrStale } from '@/lib/gpt-advice';
 import type {
     AssetViewModel,
@@ -31,6 +44,8 @@ export type DoNowTone = 'danger' | 'warning' | 'neutral';
 
 export type DoNowIcon =
     | 'sos'
+    | 'declined'
+    | 'delayed'
     | 'blocked'
     | 'readiness'
     | 'conflict'
@@ -69,21 +84,36 @@ export interface DoNowItem {
     /** Accessible name for the action, naming its subject. */
     actionLabel?: string;
     action: DoNowAction | null;
-    /** The dispatch the item is about, for the v3 "Next decision" hero. */
+    /** The dispatch the item is about: each dispatch gets one row. */
+    jobId?: number;
+    /** How the item reads when it is folded into another row of its dispatch. */
+    also?: string;
+    /** What else was folded into this row. */
+    folded?: string;
+    /** The dispatch of a row that still lacks something, for the hero. */
     job?: DispatchJobViewModel;
+    /** What that dispatch still lacks, as its own page words it. */
+    needs?: string;
     /** A real workflow state shown as a pill (v3 M01 "Pending review"). */
     status?: { label: string; tone: DoNowStatusTone };
 }
 
-/** Ranks in the order the v3 Today board (M01) lists them. */
+/** The kinds in the order Today lists them; see `orderRows` for what jumps it. */
 export const RANK = {
     sos: 0,
-    readiness: 1,
-    conflict: 2,
-    hours: 3,
-    decision: 4,
-    permit: 5,
-    anomaly: 6,
+    declined: 1,
+    delayed: 2,
+    readiness: 3,
+    conflict: 4,
+    /** At the cap now: ahead of jobs that only need crew another day. */
+    hoursAtCap: 4.4,
+    send: 4.5,
+    readinessLater: 4.6,
+    sendLater: 4.7,
+    hours: 5,
+    decision: 6,
+    permit: 7,
+    anomaly: 8,
 } as const;
 
 /** Permits within this many days of expiry are listed on Today. */
@@ -109,7 +139,7 @@ export function ago(
     }
 
     if (minutes < 60) {
-        return `${minutes} m ago`;
+        return `${minutes} min ago`;
     }
 
     const hours = Math.floor(minutes / 60);
@@ -137,7 +167,7 @@ export function dayHint(date: Date, now: number): string {
         return 'Tomorrow ';
     }
 
-    return `${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date)} `;
+    return `${formatDay(date)} `;
 }
 
 export function joinFacts(parts: Array<string | null | undefined>): string {
@@ -200,6 +230,7 @@ export function fromQueueItem(
                 rank: RANK.decision,
                 item: {
                     key: item.key,
+                    jobId: id,
                     tone: 'warning',
                     icon: 'approval',
                     title: item.title,
@@ -295,135 +326,243 @@ export function assetScope(asset: AssetViewModel): string {
         : 'equipment';
 }
 
-/** v3 M01 hero title: what is missing, in plain words. */
-function missingTitle(job: DispatchJobViewModel): string {
-    const crew = job.personnel_assignments.length === 0;
-    const equipment = job.asset_assignments.length === 0;
+export function startLabel(
+    job: DispatchJobViewModel,
+    now: number,
+): string | null {
+    const interval = jobInterval(job);
 
-    if (crew && equipment) {
-        return `No crew or equipment on ${job.reference}`;
-    }
-
-    if (crew) {
-        return `No certified operator on ${job.reference}`;
-    }
-
-    return equipment
-        ? `No equipment on ${job.reference}`
-        : `${job.reference} needs assignments`;
-}
-
-/** "a TESDA-certified operator and a crane with a valid load test": people first. */
-export function requirementsSentence(requirements: string[]): string | null {
-    if (requirements.length === 0) {
+    if (!interval) {
         return null;
     }
 
-    const isPerson = (text: string) =>
-        /operator|driver|rigger|crew/i.test(text);
-    const ordered = [
-        ...requirements.filter(isPerson),
-        ...requirements.filter((text) => !isPerson(text)),
-    ].map((text) => {
-        const lower = /^[A-Z]{2,}/.test(text)
-            ? text
-            : text.charAt(0).toLowerCase() + text.slice(1);
+    const passed = isUnderWay(job) ? 'started' : 'should have started';
 
-        return /^(a|an|the)\s/i.test(lower) ? lower : `a ${lower}`;
+    return `${interval.start.getTime() <= now ? passed : 'starts'} ${dayHint(interval.start, now).toLowerCase()}${formatClockTime(interval.start)}`;
+}
+
+/** Crew who declined: one item per job, whoever and however many declined. */
+export function declinedItems(
+    jobs: DispatchJobViewModel[],
+    now: number,
+): DoNowItem[] {
+    return jobs.flatMap((job) => {
+        const names = declinedNames(job);
+
+        if (names === null) {
+            return [];
+        }
+
+        const start = startLabel(job, now);
+
+        return [
+            {
+                key: `declined-${job.id}`,
+                jobId: job.id,
+                also: `${names} declined`,
+                tone: 'danger',
+                icon: 'declined',
+                title: `${names} declined · ${[job.reference, start].filter(Boolean).join(' ')}`,
+                facts: joinFacts([declinedReasons(job), job.title, job.site]),
+                when: null,
+                actionLabel: `Replace crew on ${job.reference}`,
+                action: {
+                    kind: 'link',
+                    label: 'Replace crew',
+                    href: replaceCrewUrl(job, TODAY_URL),
+                },
+            } satisfies DoNowItem,
+        ];
     });
-
-    return ordered.length === 1
-        ? ordered[0]
-        : `${ordered.slice(0, -1).join(', ')} and ${ordered[ordered.length - 1]}`;
 }
 
-function startLabel(job: DispatchJobViewModel, now: number): string | null {
-    const interval = jobInterval(job);
-
-    return interval
-        ? `${interval.start.getTime() <= now ? 'started' : 'starts'} ${dayHint(interval.start, now).toLowerCase()}${formatClockTime(interval.start)}`
-        : null;
+function needsText(job: DispatchJobViewModel): string {
+    return [
+        reportsMissingCrew(job) ? needsLine(job, 'personnel') : null,
+        isMissing(job, 'assets') ? needsLine(job, 'assets') : null,
+    ]
+        .filter(Boolean)
+        .join('; ');
 }
 
-/** Today's dispatches still being prepared that have nobody or nothing on them. */
+/** Dispatches still being prepared that lack crew or equipment. */
 export function readinessItems(
     jobs: DispatchJobViewModel[],
     now: number,
 ): DoNowItem[] {
-    return jobs.filter(jobNeedsAssignment).map((job) => ({
-        key: `readiness-${job.id}`,
+    return jobs.flatMap((job) => {
+        const tag = missingTag(job);
+
+        return tag === null
+            ? []
+            : [
+                  {
+                      key: `readiness-${job.id}`,
+                      jobId: job.id,
+                      also: tag,
+                      tone: 'warning',
+                      icon: 'readiness',
+                      title: `${job.reference} ${tag.charAt(0).toLowerCase()}${tag.slice(1)}`,
+                      facts: joinFacts([job.title, job.site, job.client]),
+                      when: startLabel(job, now),
+                      actionLabel: `Assign crew & equipment for ${job.reference}`,
+                      action: {
+                          kind: 'link',
+                          label: 'Assign crew & equipment',
+                          href: assignUrl(job, TODAY_URL),
+                      },
+                      job,
+                      needs: needsText(job),
+                  } satisfies DoNowItem,
+              ];
+    });
+}
+
+const DESK_ITEMS = {
+    overlap: {
+        rank: RANK.conflict,
+        icon: 'conflict',
+        tone: 'danger',
+        label: 'Resolve',
+        actionLabel: 'Resolve the overlap on',
+    },
+    maintenance: {
+        rank: RANK.readiness,
+        icon: 'blocked',
+        tone: 'danger',
+        label: 'Open dispatch',
+        actionLabel: 'Open dispatch',
+    },
+    approval: {
+        rank: RANK.decision,
+        icon: 'approval',
         tone: 'warning',
-        icon: 'readiness',
-        title: missingTitle(job),
-        facts: joinFacts([job.title, job.site, job.client]),
-        when: startLabel(job, now),
-        actionLabel: `Assign crew & equipment for ${job.reference}`,
-        action: {
-            kind: 'link',
-            label: 'Assign crew & equipment',
-            href: dispatchDetailHref(job.id),
-        },
-        job,
-    }));
+        label: 'Review approval',
+        actionLabel: 'Review approval for',
+    },
+    advisory: {
+        rank: RANK.decision,
+        icon: 'ai',
+        tone: 'neutral',
+        label: 'Review',
+        actionLabel: 'Review the AI suggestion for',
+    },
+} as const;
+
+/** Units with an item of their own on Today, each with the dispatches it is on. */
+export function blockedUnitJobs(
+    jobs: DispatchJobViewModel[],
+    assets: AssetViewModel[],
+): Map<number, string[]> {
+    return new Map(
+        assets
+            .filter(hasDispatchBlockingWork)
+            .map((asset) => [
+                asset.id,
+                jobs
+                    .filter(
+                        (job) =>
+                            hasCause(job, 'unit_problem') &&
+                            job.asset_assignments.some(
+                                (unit) =>
+                                    unit.operational_asset_id === asset.id,
+                            ),
+                    )
+                    .map((job) => job.reference),
+            ]),
+    );
 }
 
 /**
- * What the dispatch desk flags on today's dispatches: crew or equipment
- * booked twice at the same time (a schedule conflict), and crew who rejected
- * their assignment (a readiness blocker).
+ * The attention causes that no other item states: a double booking, a unit that
+ * cannot go out, and an approval or AI suggestion missing from the page's lists.
  */
 export function deskItems(
     jobs: DispatchJobViewModel[],
     assets: AssetViewModel[],
+    now: number,
+    listed: {
+        unitIds: ReadonlySet<number>;
+        approvalJobIds: ReadonlySet<number>;
+        adviceJobIds: ReadonlySet<number>;
+    },
 ): Array<{ rank: number; item: DoNowItem }> {
     const seen = new Set<string>();
+    const jobById = new Map(jobs.map((job) => [job.id, job]));
+    const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+    /** Every unit on the job that cannot go out already has its own item. */
+    const statedElsewhere = (job: DispatchJobViewModel) => {
+        const unitIds = job.asset_assignments.map(
+            (unit) => unit.operational_asset_id,
+        );
+        const others = unitIds
+            .filter((id) => !listed.unitIds.has(id))
+            .map((id) => assetById.get(id));
 
-    return deriveDispatchDeskConflicts({
-        jobs,
-        assets,
-        approvals: [],
-        gptRecommendations: [],
-    })
-        .filter(
-            (conflict) =>
-                conflict.type === 'overlap' || conflict.type === 'response',
-        )
-        .filter((conflict) => {
-            // Each overlap is reported once per dispatch; show it once.
-            if (seen.has(conflict.description)) {
-                return false;
+        return (
+            others.length < unitIds.length &&
+            !others.some(
+                (asset) => asset !== undefined && hasUnitProblem(asset),
+            )
+        );
+    };
+    const isListed = (
+        type: keyof typeof DESK_ITEMS,
+        job: DispatchJobViewModel,
+    ) =>
+        (type === 'maintenance' && statedElsewhere(job)) ||
+        (type === 'approval' && listed.approvalJobIds.has(job.id)) ||
+        (type === 'advisory' && listed.adviceJobIds.has(job.id));
+
+    return deriveDispatchDeskConflicts({ jobs, assets, approvals: [] }).flatMap(
+        (conflict) => {
+            const job =
+                conflict.jobId === undefined
+                    ? undefined
+                    : jobById.get(conflict.jobId);
+            const type = conflict.type as keyof typeof DESK_ITEMS;
+            const wording = DESK_ITEMS[type];
+
+            if (!job || !wording || isListed(type, job)) {
+                return [];
             }
 
-            seen.add(conflict.description);
+            // Each overlap is reported once per dispatch; show it once.
+            const isOverlap = type === 'overlap';
+            const identity = isOverlap
+                ? `${conflict.title}|${conflict.description}`
+                : conflict.id;
 
-            return true;
-        })
-        .map((conflict) => {
-            const overlap = conflict.type === 'overlap';
+            if (seen.has(identity)) {
+                return [];
+            }
 
-            return {
-                rank: overlap ? RANK.conflict : RANK.readiness,
-                item: {
-                    key: conflict.id,
-                    tone: 'danger',
-                    icon: overlap ? 'conflict' : 'readiness',
-                    title: conflict.title,
-                    facts: conflict.description,
-                    when: null,
-                    actionLabel: overlap
-                        ? `Resolve the overlap on ${conflict.jobReference}`
-                        : `Reassign on ${conflict.jobReference}`,
-                    action:
-                        conflict.jobId !== undefined
-                            ? {
-                                  kind: 'link',
-                                  label: overlap ? 'Resolve' : 'Reassign',
-                                  href: dispatchDetailHref(conflict.jobId),
-                              }
-                            : null,
-                } satisfies DoNowItem,
-            };
-        });
+            seen.add(identity);
+
+            return [
+                {
+                    rank: wording.rank,
+                    item: {
+                        key: conflict.id,
+                        jobId: job.id,
+                        tone: wording.tone,
+                        icon: wording.icon,
+                        title: conflict.title,
+                        facts: isOverlap
+                            ? conflict.description
+                            : joinFacts([job.reference, job.title, job.site]),
+                        when: startLabel(job, now),
+                        actionLabel: `${wording.actionLabel} ${job.reference}`,
+                        action: {
+                            kind: 'link',
+                            label: wording.label,
+                            href: dispatchDetailHref(job.id),
+                        },
+                    } satisfies DoNowItem,
+                },
+            ];
+        },
+    );
 }
 
 /** AI suggestions waiting for a person to accept or reject them. */
@@ -461,6 +600,7 @@ export function aiItems(
         })
         .map((recommendation) => ({
             key: `ai-${recommendation.id}`,
+            jobId: recommendation.subject_id,
             tone: 'neutral',
             icon: 'ai',
             title: 'AI suggestion waiting for review',
@@ -496,6 +636,11 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 hos.fatigue_status === 'critical' ||
                 hos.fatigue_status === 'violation';
             const operator = asset.active_operator?.name ?? 'Operator';
+            // The cap counts operating plus driving, not the whole shift.
+            const countedHours =
+                hos.limit_counter_minutes != null
+                    ? hos.limit_counter_minutes / 60
+                    : hos.hours_elapsed;
 
             return {
                 key: `hours-${asset.id}`,
@@ -507,8 +652,9 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                     : 'Operator past 9 h DOLE-OSHC warning',
                 facts: joinFacts([
                     operator,
-                    `${hos.hours_elapsed.toFixed(1)} h of 10 h`,
-                    asset.code,
+                    `${countedHours.toFixed(1)} h of 10 h`,
+                    // The shift, not the crew: it stays open after a replacement.
+                    `shift open on ${asset.code}`,
                 ]),
                 when: null,
                 actionLabel: `View hours for ${operator} (${asset.code})`,
@@ -519,60 +665,6 @@ export function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 },
             } satisfies DoNowItem;
         });
-}
-
-/**
- * v3 M01 hero line: "Next free crane: CRN-102 from 14:00 · DEF-CRN-8005 all day".
- * Available cranes with no booking today are free all day; booked ones are free
- * from the end of their last booking today. At most two are named.
- */
-export function nextFreeCranes(
-    assets: AssetViewModel[],
-    todayJobs: DispatchJobViewModel[],
-): string | null {
-    const cranes = assets.filter(
-        (asset) =>
-            asset.kind === 'crane' &&
-            asset.status.value === 'available' &&
-            (asset.blocking_work_orders_count ?? 0) === 0 &&
-            !asset.permit_compliance?.blocks_dispatch,
-    );
-
-    if (cranes.length === 0) {
-        return null;
-    }
-
-    const freeFrom = cranes.map((crane) => {
-        const ends = todayJobs
-            .filter((job) =>
-                job.asset_assignments.some(
-                    (assignment) =>
-                        assignment.operational_asset_id === crane.id,
-                ),
-            )
-            .map((job) => jobInterval(job)?.end.getTime() ?? null)
-            .filter((end): end is number => end !== null);
-
-        return {
-            code: crane.code,
-            from: ends.length > 0 ? Math.max(...ends) : null,
-        };
-    });
-
-    const named = freeFrom
-        .sort(
-            (left, right) =>
-                (left.from === null ? 1 : 0) - (right.from === null ? 1 : 0) ||
-                (left.from ?? 0) - (right.from ?? 0),
-        )
-        .slice(0, 2)
-        .map((crane) =>
-            crane.from === null
-                ? `${crane.code} all day`
-                : `${crane.code} from ${formatClockTime(new Date(crane.from))}`,
-        );
-
-    return `Next free crane: ${named.join(' · ')}`;
 }
 
 /** Valid permits that expire within PERMIT_WARNING_DAYS (v3 M01 "Load test permit expires in 18 days"). */
@@ -624,6 +716,8 @@ export function permitItems(
 export interface ManagerDoNowInput extends ManagerQueueInput {
     /** Today's dispatches; null while they are still loading. */
     todayJobs: DispatchJobViewModel[] | null;
+    /** Tomorrow's dispatches; null while they are still loading. */
+    tomorrowJobs?: DispatchJobViewModel[] | null;
     gptRecommendations: GptRecommendationViewModel[];
     canDecideAi: boolean;
     availableSections: WorkspaceSection[];

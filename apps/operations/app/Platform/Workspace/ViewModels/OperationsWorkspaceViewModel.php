@@ -25,6 +25,8 @@ use App\Platform\Notifications\Models\Notification;
 use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportBuilder;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Reporting\Reports\DispatchOutcomeReport;
+use App\Platform\Reporting\Reports\OperatorSummaryReport;
 use App\Platform\Reporting\ViewModels\ReportingWorkspaceViewModel;
 use App\Platform\Safety\Models\SosEmergencyContact;
 use App\Platform\Safety\ViewModels\SafetyWorkspaceViewModel;
@@ -143,6 +145,15 @@ final class OperationsWorkspaceViewModel
     public static function dispatchResourceUsers(Collection $users): array
     {
         return IdentityWorkspaceViewModel::dispatchResourceUsers($users);
+    }
+
+    /**
+     * @param  Collection<int, User>  $users
+     * @return array{total: int, held: list<array{id: int, name: string, state: string, reason: string|null}>}|null
+     */
+    public static function crewStanding(Collection $users): ?array
+    {
+        return IdentityWorkspaceViewModel::crewStanding($users);
     }
 
     /**
@@ -347,6 +358,8 @@ final class OperationsWorkspaceViewModel
             'view_fuel_summary' => $user->can(PermissionName::FuelReport->value)
                 || $user->can(PermissionName::FuelViewAll->value)
                 || $user->can(PermissionName::ReportsViewAll->value),
+            'view_dispatch_report' => DispatchOutcomeReport::canView($user),
+            'view_operator_report' => OperatorSummaryReport::canView($user),
             'export_reports' => $user->can(PermissionName::ReportsExport->value),
             'manage_notifications' => true,
             'view_archive' => $user->can(PermissionName::ArchiveManage->value),

@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     formatClockTime,
@@ -11,14 +12,16 @@ import { useNow } from '@/components/dashboards/manager/use-now';
 import { useTodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
-import { deriveDispatchDeskConflicts } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+import { hasCause } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
+import { formatDay } from '@/lib/formatters';
 import type {
     ApprovalViewModel,
     AssetViewModel,
     EquipmentHosViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    CrewStandingViewModel,
     HandledTodayItemViewModel,
     LocationUpdateViewModel,
     OperatorCurrentShiftResponseViewModel,
@@ -30,6 +33,7 @@ import type {
 import type { DoNowNavigate } from './do-now-list';
 import { ReadinessPanel } from './readiness-panel';
 import { TodayAgenda } from './today-agenda';
+import { TodayChecking } from './today-checking';
 import { AlsoWaiting, HandledToday, TodayHero } from './today-decisions';
 import type { DoNowItem } from './today-model';
 import {
@@ -51,11 +55,14 @@ export interface ManagerTodayProps {
     assets: AssetViewModel[];
     assetsTotal?: number;
     fuelRequests: FuelRequestViewModel[];
+    flaggedRefuels?: number;
     locations: LocationUpdateViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     approvals: ApprovalViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
+    heldUnitTotal?: number;
     capabilities: WorkspaceCapabilities;
     availableSections: WorkspaceSection[];
     workspaceRefresh?: ScopeRefreshState;
@@ -63,19 +70,11 @@ export interface ManagerTodayProps {
     onNeedCountChange?: (count: number) => void;
 }
 
-const HERO_WHEN = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-});
-
 /** "Wed 11 Nov, 14:00" */
 function heroWhen(job: DoNowItem['job']): string | null {
     const start = job ? jobInterval(job)?.start : null;
 
-    return start
-        ? `${HERO_WHEN.format(start)}, ${formatClockTime(start)}`
-        : null;
+    return start ? `${formatDay(start)}, ${formatClockTime(start)}` : null;
 }
 
 /**
@@ -87,11 +86,14 @@ export function ManagerToday({
     assets,
     assetsTotal,
     fuelRequests,
+    flaggedRefuels,
     locations,
     activeSosIncidents = EMPTY_INCIDENTS,
     approvals,
     gptRecommendations = EMPTY_RECOMMENDATIONS,
     handledToday = EMPTY_HANDLED_TODAY,
+    crewStanding = null,
+    heldUnitTotal,
     capabilities,
     availableSections,
     workspaceRefresh,
@@ -124,6 +126,7 @@ export function ManagerToday({
         refreshKey: workspaceRefresh?.refreshed_at,
     });
     const todayJobs = today.status === 'ready' ? today.jobs : null;
+    const tomorrowJobs = tomorrow.status === 'ready' ? tomorrow.jobs : null;
     const [skipped, setSkipped] = useState(0);
 
     const doNow = useMemo(
@@ -134,8 +137,10 @@ export function ManagerToday({
                     assets,
                     approvals,
                     fuelRequests,
+                    flaggedRefuels,
                     capabilities,
                     todayJobs,
+                    tomorrowJobs,
                     gptRecommendations,
                     canDecideAi: Boolean(
                         capabilities.decide_gpt_recommendation,
@@ -150,10 +155,12 @@ export function ManagerToday({
             assets,
             availableSections,
             capabilities,
+            flaggedRefuels,
             fuelRequests,
             gptRecommendations,
             now,
             todayJobs,
+            tomorrowJobs,
         ],
     );
     const fleet = useMemo(
@@ -168,12 +175,28 @@ export function ManagerToday({
         [todayJobs, now],
     );
 
-    const loadingNote =
-        today.status === 'loading'
-            ? "Checking today's dispatches for missing crew and overlaps…"
-            : today.status === 'error'
-              ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
-              : null;
+    const isChecking =
+        today.status === 'loading' || tomorrow.status === 'loading';
+    // Only the first check holds the list back: a later one never empties it.
+    const [hasChecked, setHasChecked] = useState(!isChecking);
+
+    if (!isChecking && !hasChecked) {
+        setHasChecked(true);
+    }
+
+    const isFirstCheck = isChecking && !hasChecked;
+    const hasFailedCheck =
+        today.status === 'error' ||
+        tomorrow.status === 'error' ||
+        // The list is still shown, but the last check of it failed.
+        Boolean(today.error || tomorrow.error);
+    const scheduleNote = isChecking
+        ? 'Checking dispatches for declined or missing crew, late jobs, delays and overlaps…'
+        : hasFailedCheck
+          ? 'Some dispatches could not be checked, so declined or missing crew, late jobs, delays and overlaps may be absent.'
+          : today.status === 'ready'
+            ? 'Dispatches are checked for today and tomorrow. Dispatch lists every date.'
+            : null;
 
     const partialScopeNotes = useMemo(() => {
         const notes: string[] = [];
@@ -181,6 +204,18 @@ export function ManagerToday({
         if (fleet.partial) {
             notes.push(
                 `the first ${fleet.loaded} of ${fleet.total} fleet assets`,
+            );
+        }
+
+        if (today.truncated) {
+            notes.push(
+                `the first ${today.jobs.length} of ${today.total} dispatches today`,
+            );
+        }
+
+        if (tomorrow.truncated) {
+            notes.push(
+                `the first ${tomorrow.jobs.length} of ${tomorrow.total} dispatches tomorrow`,
             );
         }
 
@@ -199,6 +234,12 @@ export function ManagerToday({
         fleet.partial,
         fleet.total,
         fuelRequests.length,
+        today.jobs.length,
+        today.total,
+        today.truncated,
+        tomorrow.jobs.length,
+        tomorrow.total,
+        tomorrow.truncated,
     ]);
 
     const snapshotScopeNote =
@@ -226,101 +267,118 @@ export function ManagerToday({
     const overlapJobIds = useMemo(
         () =>
             new Set(
-                todayJobs
-                    ? deriveDispatchDeskConflicts({
-                          jobs: todayJobs,
-                          assets,
-                          approvals: [],
-                          gptRecommendations: [],
-                      })
-                          .filter((conflict) => conflict.type === 'overlap')
-                          .map((conflict) => conflict.jobId)
-                          .filter((id): id is number => id !== undefined)
-                    : [],
+                (todayJobs ?? [])
+                    .filter((job) => hasCause(job, 'schedule_overlap'))
+                    .map((job) => job.id),
             ),
-        [assets, todayJobs],
+        [todayJobs],
     );
     const freeCranes = useMemo(
-        () => (hero?.job ? nextFreeCranes(assets, todayJobs ?? []) : null),
+        () =>
+            hero?.job
+                ? nextFreeCranes(assets, todayJobs ?? [], hero.job)
+                : null,
         [assets, hero, todayJobs],
     );
 
     useEffect(() => {
-        onNeedCountChange?.(decisions.length);
-    }, [decisions.length, onNeedCountChange]);
+        // No number until today's jobs are checked: it would jump a moment later.
+        onNeedCountChange?.(isChecking ? 0 : decisions.length);
+    }, [decisions.length, isChecking, onNeedCountChange]);
 
     return (
         <>
             <div className="grid gap-5 px-4 pb-6 md:pt-1 md:pr-6 md:pl-8 xl:grid-cols-[minmax(0,1fr)_388px]">
                 <div className="min-w-0 space-y-5">
-                    {hero ? (
-                        <TodayHero
-                            item={hero}
-                            position={heroIndex + 1}
-                            total={decisions.length}
-                            whenLabel={heroWhen(hero.job)}
-                            nextFreeCrane={freeCranes}
-                            onSkip={
-                                decisions.length > 1
-                                    ? () => setSkipped((value) => value + 1)
-                                    : null
-                            }
-                            onNavigate={onNavigate}
-                            onOpenHos={setHosAssetId}
-                        />
+                    {isFirstCheck ? (
+                        <TodayChecking known={decisions} />
                     ) : (
-                        <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
-                            <h2 className="text-xl font-bold text-ink">
-                                Nothing needs you right now
-                            </h2>
-                            <p className="mt-1.5 text-sm text-ink-soft">
-                                New blockers, conflicts and requests will appear
-                                here as they arrive.
-                            </p>
-                            {snapshotScopeNote && (
-                                <p
-                                    className="mt-3 text-xs text-muted"
-                                    role="note"
-                                >
-                                    {snapshotScopeNote}
-                                </p>
+                        <>
+                            {hero ? (
+                                <TodayHero
+                                    item={hero}
+                                    position={heroIndex + 1}
+                                    total={isChecking ? null : decisions.length}
+                                    whenLabel={heroWhen(hero.job)}
+                                    nextFreeCrane={freeCranes}
+                                    onSkip={
+                                        decisions.length > 1
+                                            ? () =>
+                                                  setSkipped(
+                                                      (value) => value + 1,
+                                                  )
+                                            : null
+                                    }
+                                    onNavigate={onNavigate}
+                                    onOpenHos={setHosAssetId}
+                                />
+                            ) : (
+                                <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
+                                    <h2 className="text-xl font-bold text-ink">
+                                        {isChecking
+                                            ? 'Checking what needs you…'
+                                            : hasFailedCheck
+                                              ? 'Some dispatches could not be checked'
+                                              : 'Nothing needs you right now'}
+                                    </h2>
+                                    <p className="mt-1.5 text-sm text-ink-soft">
+                                        {hasFailedCheck && !isChecking
+                                            ? 'Nothing else needs you. Open Dispatch to check today and tomorrow.'
+                                            : 'New blockers, conflicts and requests will appear here as they arrive.'}
+                                    </p>
+                                    {snapshotScopeNote && (
+                                        <p
+                                            className="mt-3 text-xs text-ink-soft"
+                                            role="note"
+                                        >
+                                            {snapshotScopeNote}
+                                        </p>
+                                    )}
+                                </section>
                             )}
-                        </section>
+                            <AlsoWaiting
+                                items={alsoWaiting}
+                                isChecking={isChecking}
+                                onNavigate={onNavigate}
+                                onOpenHos={setHosAssetId}
+                            />
+                        </>
                     )}
-                    <AlsoWaiting
-                        items={alsoWaiting}
-                        onNavigate={onNavigate}
-                        onOpenHos={setHosAssetId}
-                    />
-                    {hero && snapshotScopeNote && (
-                        <p className="text-xs text-muted" role="note">
+                    {hero && !isFirstCheck && snapshotScopeNote && (
+                        <p className="text-xs text-ink-soft" role="note">
                             {snapshotScopeNote}
                         </p>
                     )}
-                    {loadingNote && (
-                        <p className="text-xs text-muted" role="status">
-                            {loadingNote}
+                    {scheduleNote && (
+                        <p
+                            className="text-xs text-muted"
+                            role={
+                                isChecking || hasFailedCheck ? 'status' : 'note'
+                            }
+                        >
+                            {scheduleNote}
                         </p>
                     )}
-                    <HandledToday
-                        entries={handledToday}
-                        availableSections={availableSections}
-                        onNavigate={onNavigate}
-                    />
+                    {!isFirstCheck && (
+                        <HandledToday
+                            entries={handledToday}
+                            availableSections={availableSections}
+                            onNavigate={onNavigate}
+                        />
+                    )}
                 </div>
                 <div className="min-w-0 space-y-5">
                     <TodayAgenda
                         today={today}
-                        tomorrow={
-                            tomorrow.status === 'ready' ? tomorrow.jobs : null
-                        }
+                        tomorrow={tomorrow.status === 'ready' ? tomorrow : null}
                         now={now}
                         sosJobIds={sosJobIds}
                         overlapJobIds={overlapJobIds}
                         canOpenDispatch={canSeeDispatch}
-                        onOpenSchedule={() =>
+                        onOpenSchedule={(dateKey) =>
                             onNavigate('dispatch', {
                                 dispatch_view: 'schedule',
+                                ...(dateKey && { dispatch_date: dateKey }),
                             })
                         }
                     />
@@ -330,7 +388,19 @@ export function ManagerToday({
                         schedule={schedule}
                         locations={locations}
                         canOpenAssets={availableSections.includes('assets')}
+                        crew={crewStanding}
+                        heldUnitTotal={heldUnitTotal}
                         onOpenFleet={() => onNavigate('assets')}
+                        onOpenHeldUnits={() =>
+                            onNavigate('assets', {
+                                asset_attention: 'needs_attention',
+                            })
+                        }
+                        onOpenCrew={
+                            availableSections.includes('assign')
+                                ? () => onNavigate('assign')
+                                : undefined
+                        }
                         onOpenMap={() =>
                             onNavigate('assets', { asset_view: 'map' })
                         }
@@ -490,6 +560,12 @@ function HosSummaryModal({
         hos?.limit_warning_minutes ?? currentLookup?.warningMinutes ?? 540;
     const capMinutes =
         hos?.limit_cap_minutes ?? currentLookup?.capMinutes ?? 600;
+    // The last job the shift was recorded on; replacing its operator starts there.
+    const shiftJobId =
+        [...(hos?.duty_history ?? [])]
+            .reverse()
+            .find((entry) => entry.dispatch_job_id != null)?.dispatch_job_id ??
+        null;
     const dutyHistory = (hos?.duty_history ?? []).slice(-6).reverse();
     const limitMinutes = hos?.limit_counter_minutes ?? hos?.operating_minutes;
     const breakdown: Array<[string, number | null | undefined]> = hos
@@ -511,6 +587,18 @@ function HosSummaryModal({
             contentClassName="overscroll-contain space-y-4"
             footer={
                 <>
+                    {shiftJobId !== null && (
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                router.visit(
+                                    `/operations/dispatch-jobs/${shiftJobId}?return_to=%2F`,
+                                )
+                            }
+                        >
+                            Open job
+                        </Button>
+                    )}
                     {asset && canOpenAssets && (
                         <Button
                             variant="secondary"

@@ -235,6 +235,7 @@ it('allows authorized manager to request report export and queues generation job
         ->assertSessionHas('flash', [
             'tone' => 'success',
             'message' => 'Export task requested. Your file is generating in the background.',
+            'report_export_id' => ReportExport::query()->sole()->id,
         ]);
 
     $export = ReportExport::query()->first();
@@ -593,7 +594,7 @@ it('omits report export rows outside the validated date range', function (): voi
         'export_type' => ReportExportType::JobReports,
         'format' => 'csv',
         'status' => ReportExportStatus::Queued,
-        'filters' => ['date_from' => now()->toDateString(), 'date_to' => now()->toDateString()],
+        'filters' => ['date_from' => now('Asia/Manila')->toDateString(), 'date_to' => now('Asia/Manila')->toDateString()],
         'expires_at' => now()->addDay(),
     ]);
 
@@ -1187,6 +1188,7 @@ it('flashes honest deduplication message when an identical export is actively qu
         ->assertSessionHas('flash', [
             'tone' => 'success',
             'message' => 'Export task requested. Your file is generating in the background.',
+            'report_export_id' => ReportExport::query()->sole()->id,
         ]);
 
     $this->actingAs($manager)
@@ -1198,6 +1200,7 @@ it('flashes honest deduplication message when an identical export is actively qu
         ->assertSessionHas('flash', [
             'tone' => 'success',
             'message' => 'An identical export is already queued or generating.',
+            'report_export_id' => ReportExport::query()->sole()->id,
         ]);
 
     expect(ReportExport::query()->count())->toBe(1);

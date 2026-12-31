@@ -30,9 +30,7 @@ export function MaintenanceOrderList({
         releasingOrderId,
         nowMs,
         completeForm,
-        releaseForm,
         resetCompleteForm,
-        resetReleaseForm,
         sortedMaintenanceOrders,
         isOrderPostRepairVerified,
     } = state;
@@ -54,10 +52,20 @@ export function MaintenanceOrderList({
                         const isVerified = isOrderPostRepairVerified(order);
                         const steps: Array<[string, boolean]> = [
                             ['Opened', true],
-                            ['Repaired', Boolean(order.completed_at)],
+                            [
+                                isUnreleased || order.completed_at
+                                    ? 'Repaired'
+                                    : 'Not repaired',
+                                Boolean(order.completed_at),
+                            ],
                             [
                                 'Verified',
-                                Boolean(order.released_at) || isVerified,
+                                // An override release was never verified.
+                                isVerified ||
+                                    Boolean(
+                                        order.released_at &&
+                                        !order.release_override_reason,
+                                    ),
                             ],
                             ['Released', Boolean(order.released_at)],
                         ];
@@ -102,7 +110,7 @@ export function MaintenanceOrderList({
                                                                 order.completed_at,
                                                             )}
                                                         </FleetPill>
-                                                        {isVerified ? (
+                                                        {!isUnreleased ? null : isVerified ? (
                                                             <FleetPill tone="success">
                                                                 Post-Repair:
                                                                 Verified
@@ -117,8 +125,9 @@ export function MaintenanceOrderList({
                                                     </>
                                                 ) : (
                                                     <FleetPill tone="warning">
-                                                        Pending Repair
-                                                        Completion
+                                                        {isUnreleased
+                                                            ? 'Pending Repair Completion'
+                                                            : 'No repair recorded'}
                                                     </FleetPill>
                                                 )}
                                                 {order.next_due_at && (
@@ -206,7 +215,9 @@ export function MaintenanceOrderList({
                                                     <span className="sr-only">
                                                         {done
                                                             ? ' (done)'
-                                                            : ' (pending)'}
+                                                            : isUnreleased
+                                                              ? ' (pending)'
+                                                              : ' (skipped)'}
                                                     </span>
                                                 </span>
                                             </li>
@@ -271,7 +282,6 @@ export function MaintenanceOrderList({
                                                             size="sm"
                                                             onClick={() => {
                                                                 resetCompleteForm();
-                                                                resetReleaseForm();
                                                                 completeForm.setData(
                                                                     {
                                                                         work_performed:
@@ -315,28 +325,6 @@ export function MaintenanceOrderList({
                                                             size="sm"
                                                             onClick={() => {
                                                                 resetCompleteForm();
-                                                                resetReleaseForm();
-                                                                releaseForm.setData(
-                                                                    {
-                                                                        work_performed:
-                                                                            order.work_performed.join(
-                                                                                '\n',
-                                                                            ),
-                                                                        parts: order.parts.join(
-                                                                            ', ',
-                                                                        ),
-                                                                        remarks:
-                                                                            order.remarks ??
-                                                                            '',
-                                                                        next_due_at:
-                                                                            order.next_due_at
-                                                                                ? order.next_due_at.slice(
-                                                                                      0,
-                                                                                      10,
-                                                                                  )
-                                                                                : '',
-                                                                    },
-                                                                );
                                                                 dispatchOrderAction(
                                                                     {
                                                                         type: 'OPEN_RELEASE',
@@ -346,7 +334,7 @@ export function MaintenanceOrderList({
                                                                 );
                                                             }}
                                                         >
-                                                            Release work order
+                                                            Release to service…
                                                         </Button>
                                                     )}
                                                 </div>

@@ -1,6 +1,8 @@
 import { Construction, Truck, User, Users } from 'lucide-react';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
+import type { WithCredential } from '@/types/workspace-planning';
 import { getInitials } from './advisory-card-helpers';
 import { Placeholder, ResourceGroup } from './advisory-card-parts';
 import type { DispatchAdvisoryCardState } from './use-dispatch-advisory-card';
@@ -11,7 +13,6 @@ export function AdvisoryResources({
     state: DispatchAdvisoryCardState;
 }) {
     const {
-        rec,
         busy,
         canReview,
         processing,
@@ -41,9 +42,11 @@ export function AdvisoryResources({
                         empty="No crew proposed"
                     >
                         {personnel.map((person) => {
-                            const hasName = Boolean(person.name);
+                            const { credential } = person as typeof person &
+                                WithCredential;
                             const displayName =
-                                person.name || `Crew member #${person.user_id}`;
+                                person.name ||
+                                'Crew member (name not recorded)';
                             const initials = getInitials(person.name);
                             const isSelected = selectedPersonnelIds.includes(
                                 person.user_id,
@@ -77,7 +80,7 @@ export function AdvisoryResources({
                                     )}
                                     <div
                                         className={cn(
-                                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-[11px] font-semibold text-ink transition-colors',
+                                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-xs font-semibold text-ink transition-colors',
                                             'group-hover:border-line-strong group-hover:bg-surface',
                                         )}
                                         aria-hidden="true"
@@ -99,19 +102,14 @@ export function AdvisoryResources({
                                             >
                                                 {displayName}
                                             </p>
-                                            {hasName && (
-                                                <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-soft tabular-nums">
-                                                    #{person.user_id}
-                                                </span>
-                                            )}
                                             {person.optional && (
-                                                <span className="text-[10px] font-medium text-ink-soft">
+                                                <span className="text-xs font-medium text-ink-soft">
                                                     Optional support
                                                 </span>
                                             )}
                                         </div>
                                         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-                                            <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
+                                            <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-medium text-ink-soft">
                                                 {humanize(
                                                     person.assignment_type,
                                                 )}
@@ -121,12 +119,18 @@ export function AdvisoryResources({
                                                     humanize(
                                                         person.assignment_type,
                                                     ) && (
-                                                    <span className="truncate text-[11px] text-ink-soft">
+                                                    <span className="truncate text-xs text-ink-soft">
                                                         ·{' '}
                                                         {humanize(person.role)}
                                                     </span>
                                                 )}
                                         </div>
+                                        {credential && (
+                                            <CredentialLine
+                                                credential={credential}
+                                                className="mt-1"
+                                            />
+                                        )}
                                     </div>
                                 </li>
                             );
@@ -153,7 +157,7 @@ export function AdvisoryResources({
                                 const displayName =
                                     asset.name ||
                                     (!hasCode
-                                        ? `Equipment #${asset.operational_asset_id}`
+                                        ? 'Equipment (name not recorded)'
                                         : null);
                                 const showName =
                                     displayName &&
@@ -177,7 +181,7 @@ export function AdvisoryResources({
                                         ? `${asset.asset_code} · ${asset.name}`
                                         : asset.name
                                     : asset.asset_code ||
-                                      `Equipment #${asset.operational_asset_id}`;
+                                      'Equipment (name not recorded)';
 
                                 return (
                                     <li
@@ -239,28 +243,20 @@ export function AdvisoryResources({
                                                         </p>
                                                     )}
                                                 </div>
-                                                {(hasName || hasCode) && (
-                                                    <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-soft tabular-nums">
-                                                        #
-                                                        {
-                                                            asset.operational_asset_id
-                                                        }
-                                                    </span>
-                                                )}
                                                 {asset.optional && (
-                                                    <span className="text-[10px] font-medium text-ink-soft">
+                                                    <span className="text-xs font-medium text-ink-soft">
                                                         Optional support
                                                     </span>
                                                 )}
                                             </div>
                                             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-                                                <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
+                                                <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-medium text-ink-soft">
                                                     {humanize(
                                                         asset.assignment_type,
                                                     )}
                                                 </span>
                                                 {asset.capacity && (
-                                                    <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft tabular-nums">
+                                                    <span className="inline-flex shrink-0 items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-medium text-ink-soft tabular-nums">
                                                         {asset.capacity}
                                                     </span>
                                                 )}
@@ -269,7 +265,7 @@ export function AdvisoryResources({
                                                         humanize(
                                                             asset.assignment_type,
                                                         ) && (
-                                                        <span className="truncate text-[11px] text-ink-soft">
+                                                        <span className="truncate text-xs text-ink-soft">
                                                             ·{' '}
                                                             {humanize(
                                                                 asset.kind,
@@ -284,28 +280,24 @@ export function AdvisoryResources({
                         </ResourceGroup>
                     </div>
                 </div>
-            ) : !rec || pending ? (
+            ) : pending ? (
                 <div className="divide-y divide-line rounded-lg bg-surface-subtle/60 px-3">
                     <Placeholder
                         label="Crew"
                         icon={<Users className="h-4 w-4" aria-hidden="true" />}
                         subtitle={
-                            pending
-                                ? processing
-                                    ? 'Checking driver & operator qualifications'
-                                    : 'Queued for crew eligibility check'
-                                : 'Suggestions will appear here'
+                            processing
+                                ? 'Checking driver & operator qualifications'
+                                : 'Queued for crew eligibility check'
                         }
                     />
                     <Placeholder
                         label="Equipment"
                         icon={<Truck className="h-4 w-4" aria-hidden="true" />}
                         subtitle={
-                            pending
-                                ? processing
-                                    ? 'Matching cranes, transport trucks & flatbeds'
-                                    : 'Queued for asset capacity & schedule fit'
-                                : 'Suggestions will appear here'
+                            processing
+                                ? 'Matching cranes, transport trucks & flatbeds'
+                                : 'Queued for asset capacity & schedule fit'
                         }
                     />
                 </div>

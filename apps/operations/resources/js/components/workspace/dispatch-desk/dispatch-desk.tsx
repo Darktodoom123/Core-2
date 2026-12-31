@@ -1,5 +1,4 @@
-import { Button, DestructiveDialog } from '@/components/ui';
-import { DIRECT_DISPATCH_DISCARD_EVENT } from '@/components/workspace/direct-dispatch';
+import { Button } from '@/components/ui';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake';
 import { cn } from '@/lib/utils';
@@ -21,6 +20,7 @@ export function DispatchDesk(props: DispatchDeskProps) {
         serviceRequests,
         rentalHandoffs,
         incomingTotal,
+        incomingCount,
         assets,
         capabilities,
         refreshing,
@@ -38,16 +38,11 @@ export function DispatchDesk(props: DispatchDeskProps) {
         setPage,
         mode,
         search,
-        setDirectIntakeDirty,
         setMobileReview,
         intakeRequestId,
-        assignmentCount,
         attentionCount,
-        pendingDeskPatchRef,
-        discardDraftDialogOpen,
-        setDiscardDraftDialogOpen,
-        changeDesk,
         resetFilters,
+        showWaitingRequests,
         isBoard,
         showList,
         filters,
@@ -74,33 +69,18 @@ export function DispatchDesk(props: DispatchDeskProps) {
                                 date={state.date}
                                 filters={filters}
                                 attentionCount={attentionCount}
-                                assignmentCount={assignmentCount}
                                 completeSearch={Boolean(search.page)}
                                 refreshing={refreshing || search.pending}
-                                onQuery={(value) =>
-                                    changeDesk(() => setQuery(value))
-                                }
-                                onSource={(value) =>
-                                    changeDesk(() => setSource(value))
-                                }
-                                onAttention={(value) =>
-                                    changeDesk(() => setAttentionOnly(value))
-                                }
+                                onQuery={(value) => setQuery(value)}
+                                onSource={(value) => setSource(value)}
+                                onAttention={(value) => setAttentionOnly(value)}
                                 onNeedsAssignment={(value) =>
-                                    changeDesk(() =>
-                                        setNeedsAssignmentOnly(value),
-                                    )
+                                    setNeedsAssignmentOnly(value)
                                 }
                                 onReset={resetFilters}
-                                onDate={(value) =>
-                                    changeDesk(() => setDate(value))
-                                }
-                                onMode={(value) =>
-                                    changeDesk(() => setMode(value))
-                                }
-                                onPeriod={(value) =>
-                                    changeDesk(() => setPeriod(value))
-                                }
+                                onDate={(value) => setDate(value)}
+                                onMode={(value) => setMode(value)}
+                                onPeriod={(value) => setPeriod(value)}
                             />
                         </div>
                     )}
@@ -144,10 +124,10 @@ export function DispatchDesk(props: DispatchDeskProps) {
                                 incomingTotal={incomingTotal}
                                 capabilities={capabilities}
                                 initialMode="manual"
-                                onDirtyChange={setDirectIntakeDirty}
+                                waitingCount={incomingCount}
+                                onShowWaiting={showWaitingRequests}
                                 onBackToQueue={() => setIntakeMode(null)}
                                 onClose={() => {
-                                    setDirectIntakeDirty(false);
                                     updateState({
                                         showIntake: false,
                                         intakeMode: null,
@@ -165,7 +145,6 @@ export function DispatchDesk(props: DispatchDeskProps) {
                             capabilities={capabilities}
                             initialRequestId={intakeRequestId}
                             onIncomingTotalChange={setIncomingCount}
-                            onCreateDirect={() => setIntakeMode('manual')}
                         />
                     ) : null}
 
@@ -176,27 +155,6 @@ export function DispatchDesk(props: DispatchDeskProps) {
                     <DispatchDeskList desk={desk} />
                 </div>
             </div>
-            <DestructiveDialog
-                open={discardDraftDialogOpen}
-                onClose={() => {
-                    pendingDeskPatchRef.current = null;
-                    setDiscardDraftDialogOpen(false);
-                }}
-                title="Discard direct dispatch draft?"
-                consequence="Discard this direct dispatch draft? Unsaved details will be lost."
-                safeLabel="Keep editing"
-                confirmLabel="Discard draft"
-                onConfirm={() => {
-                    const patch = pendingDeskPatchRef.current;
-                    pendingDeskPatchRef.current = null;
-                    setDiscardDraftDialogOpen(false);
-                    window.dispatchEvent(
-                        new Event(DIRECT_DISPATCH_DISCARD_EVENT),
-                    );
-                    setDirectIntakeDirty(false);
-                    patch?.();
-                }}
-            />
         </div>
     );
 }

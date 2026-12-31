@@ -3,11 +3,14 @@
 namespace App\Platform\Audit\ViewModels;
 
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Audit\Support\DispatchJobSubject;
 use App\Platform\Identity\Models\User;
 use Illuminate\Support\Collection;
 
 final class AuditWorkspaceViewModel
 {
+    private const string TIMEZONE = 'Asia/Manila';
+
     /** Sign-in and session audit actions that "Handled today" leaves out. */
     private const HANDLED_TODAY_SESSION_ACTIONS = [
         'user.login',
@@ -24,6 +27,8 @@ final class AuditWorkspaceViewModel
      */
     public static function auditEvents(Collection $events): array
     {
+        $references = DispatchJobSubject::references($events);
+
         return $events->map(static fn (AuditEvent $event): array => [
             'id' => (int) $event->getKey(),
             'action' => $event->action,
@@ -35,6 +40,9 @@ final class AuditWorkspaceViewModel
             'reason' => $event->reason,
             'subject_type' => $event->subject_type,
             'subject_id' => $event->subject_id,
+            'subject_reference' => in_array($event->subject_type, DispatchJobSubject::TYPES, true)
+                ? $references->get((string) $event->subject_id)
+                : null,
             'before' => $event->before,
             'after' => $event->after,
             'ip_address' => $event->ip_address,
@@ -61,7 +69,8 @@ final class AuditWorkspaceViewModel
     {
         return array_values(AuditEvent::query()
             ->where('actor_id', $user->id)
-            ->where('occurred_at', '>=', now()->startOfDay())
+            // The operational day is Manila's; stored times are UTC.
+            ->where('occurred_at', '>=', now(self::TIMEZONE)->startOfDay()->utc())
             // Signing in and session housekeeping are not operations work.
             ->whereNotIn('action', self::HANDLED_TODAY_SESSION_ACTIONS)
             ->orderByDesc('occurred_at')
@@ -101,6 +110,8 @@ final class AuditWorkspaceViewModel
             'dispatch.status_updated' => 'Dispatch status changed',
             'dispatch.resources_assigned' => 'Crew and equipment assigned',
             'dispatch.resource_requirements_updated' => 'Resource needs changed',
+            'dispatch.crane_type_confirmed' => 'Crane certificate checked',
+            'dispatch.crane_type_unconfirmed' => 'Crane certificate not checked',
             'dispatch.cancelled' => 'Dispatch cancelled',
             'dispatch.reopened' => 'Dispatch reopened',
             'dispatch.archived' => 'Dispatch archived',
@@ -110,13 +121,14 @@ final class AuditWorkspaceViewModel
             'fuel.forwarded' => 'Fuel request forwarded',
             'fuel.approved' => 'Fuel request approved',
             'fuel.rejected' => 'Fuel request rejected',
-            'fuel.verified' => 'Fuel request verified',
+            'fuel.verified' => 'Fuel request released',
             'fuel.cancelled' => 'Fuel authorization cancelled',
             'fuel.po_extended' => 'Fuel PO extended',
             'fuel.reissued' => 'Fuel PO reissued',
             'fuel.po_slip_downloaded' => 'Fuel PO slip downloaded',
             'fuel.proxy_logged' => 'Fuel refuel logged by office proxy',
             'safety.sos_triggered' => 'SOS raised',
+            'safety.sos_repeated' => 'SOS pressed again',
             'safety.sos_acknowledged' => 'SOS acknowledged',
             'safety.sos_resolved' => 'SOS resolved',
             'safety.sos_cancelled' => 'SOS cancelled',

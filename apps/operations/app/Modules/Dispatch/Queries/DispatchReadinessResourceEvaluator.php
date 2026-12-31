@@ -383,7 +383,7 @@ final class DispatchReadinessResourceEvaluator
             if ($asset->maintenanceWorkOrders->contains(static fn ($workOrder): bool => (bool) $workOrder->dispatch_blocking && $workOrder->released_at === null)) {
                 $blockers[] = $this->assetBlocker(DispatchReadinessBlockerCode::AssetUnsafe, $requirement, ['asset_id' => $id, 'reason' => 'maintenance_block'], $plan, $attempt);
             }
-            if ($this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection)) {
+            if ($this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection, $this->inspectionReadiness->latestDefectiveDvir($asset))) {
                 $blockers[] = $this->assetBlocker(DispatchReadinessBlockerCode::AssetUnsafe, $requirement, ['asset_id' => $id, 'reason' => 'inspection_required'], $plan, $attempt);
             }
         }

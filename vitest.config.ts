@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+// The office works in Philippine time, and screens show times in the viewer's zone.
+process.env.TZ = 'Asia/Manila';
+
 const workspaceRoot = path.dirname(fileURLToPath(import.meta.url));
 const operationsRoot = path.join(workspaceRoot, 'apps', 'operations');
 

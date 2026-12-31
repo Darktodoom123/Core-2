@@ -15,7 +15,7 @@ import {
     shiftLocalMonth,
 } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
-import { formatDeskDate } from './dispatch-desk-helpers';
+import { formatDeskDate, formatDeskPeriod } from './dispatch-desk-helpers';
 import type {
     DispatchDeskMode,
     DispatchDeskPeriod,
@@ -27,7 +27,7 @@ import type {
 
 /** v3 M02 view switch: 60 × 32 segments, 13 px label (700 selected, 500 rest). */
 const SEGMENT =
-    'h-8 w-[60px] rounded-lg text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
+    'h-8 w-[60px] rounded-lg text-[13px] transition-colors max-lg:h-11 max-sm:flex-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
 const SEGMENT_ON = 'bg-surface font-bold text-ink shadow-(--shadow-seg-active)';
 const SEGMENT_OFF = 'font-medium text-ink-soft hover:text-ink';
 
@@ -80,8 +80,11 @@ export function DateWordsInput({
     label,
     onChange,
     className,
+    text,
 }: {
     value: string;
+    /** Words shown instead of the day, such as a week or a month. */
+    text?: string;
     /** The input's accessible name. */
     label: string;
     onChange: (value: string) => void;
@@ -98,7 +101,7 @@ export function DateWordsInput({
                 className="h-3.5 w-3.5 text-ink-soft"
                 aria-hidden="true"
             />
-            <span aria-hidden="true">{formatDeskDate(value)}</span>
+            <span aria-hidden="true">{text ?? formatDeskDate(value)}</span>
             <input
                 type="date"
                 aria-label={label}
@@ -137,7 +140,7 @@ function DeskDateControl({
         <div
             role="group"
             aria-label="Schedule date"
-            className="flex shrink-0 items-center"
+            className="flex min-w-0 flex-wrap items-center"
         >
             <button
                 type="button"
@@ -149,6 +152,7 @@ function DeskDateControl({
             </button>
             <DateWordsInput
                 value={date}
+                text={formatDeskPeriod(date, period)}
                 label="Selected schedule date"
                 onChange={onDate}
                 className="h-8 min-w-0 border-0 bg-transparent px-1 text-[13px] hover:bg-surface max-md:min-h-11 [&>svg]:hidden"
@@ -213,10 +217,9 @@ export function ScheduleDisplay({
 }) {
     const current = displayChoice(mode, period);
 
-    // The calendar needs the width of a desktop screen.
     return (
         <div
-            className="hidden h-10 items-center gap-1 rounded-lg bg-surface-inset p-1 lg:flex"
+            className="flex h-10 items-center gap-1 rounded-lg bg-surface-inset p-1 max-lg:h-auto max-sm:w-full"
             role="group"
             aria-label="Schedule display"
         >
@@ -253,8 +256,10 @@ export interface DeskToolbarProps {
     period: DispatchDeskPeriod;
     date: string;
     filters: DeskFilterState;
-    attentionCount: number;
-    assignmentCount: number;
+    /** Null when the list is narrowed and the whole-desk number would mislead. */
+    attentionCount: number | null;
+    /** The attention filter ignores the chosen day, so the date control steps aside. */
+    allDates?: boolean;
     completeSearch: boolean;
     refreshing: boolean;
     onQuery: (value: string) => void;
@@ -291,7 +296,7 @@ export function DeskToolbar({
     date,
     filters,
     attentionCount,
-    assignmentCount,
+    allDates = false,
     completeSearch,
     refreshing,
     onQuery,
@@ -313,7 +318,7 @@ export function DeskToolbar({
     if (view === 'in-progress') {
         const delayedOnly = Boolean(filters.delayedOnly);
 
-        // v3 T03: one chip per stage, then "Delayed only".
+        // v3 T03: one chip per stage, then "Late or delayed".
         return (
             <FilterBar
                 label="Dispatch filters"
@@ -348,7 +353,7 @@ export function DeskToolbar({
                             : 'border-border-control bg-surface text-ink',
                     )}
                 >
-                    Delayed only
+                    Late or delayed
                 </button>
             </FilterBar>
         );
@@ -425,16 +430,15 @@ export function DeskToolbar({
     // (panel feedback: minimal design). The view switch lives beside the tabs.
     void onSource;
     void onNeedsAssignment;
-    void assignmentCount;
     void onMode;
     void onPeriod;
 
     return (
         <FilterBar
             label="Dispatch filters"
-            className="min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2 md:px-5"
+            className="relative min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2 md:px-5"
         >
-            {isSchedule && !isCoverage && (
+            {isSchedule && !isCoverage && !allDates && (
                 <DeskDateControl
                     date={date}
                     period={mode === 'list' ? 'day' : period}
@@ -462,10 +466,12 @@ export function DeskToolbar({
                         <button
                             type="button"
                             aria-pressed={filters.attentionOnly}
+                            title="Dispatches that need crew or equipment, have declined crew, are late or delayed, or have an overlap, a unit problem, or an approval or suggestion to review"
                             onClick={() => onAttention(!filters.attentionOnly)}
                             className={cn(
                                 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11',
-                                filters.attentionOnly || attentionCount > 0
+                                filters.attentionOnly ||
+                                    (attentionCount ?? 0) > 0
                                     ? 'border-warning bg-warning-soft text-warning'
                                     : 'border-border-control bg-surface text-ink-soft',
                             )}
@@ -476,9 +482,12 @@ export function DeskToolbar({
                             />
                             <span>
                                 Needs attention{' '}
-                                <span className="tabular-nums">
-                                    {attentionCount}
-                                </span>
+                                {mode === 'calendar' && `this ${period} `}
+                                {attentionCount !== null && (
+                                    <span className="tabular-nums">
+                                        {attentionCount}
+                                    </span>
+                                )}
                                 {scope && (
                                     <span className="sr-only">{scope}</span>
                                 )}
@@ -499,7 +508,7 @@ export function DeskToolbar({
             )}
             {refreshing && (
                 <span
-                    className="ml-auto inline-flex items-center text-xs text-info"
+                    className="absolute top-1 right-1 inline-flex items-center text-xs text-info"
                     role="status"
                 >
                     <RefreshCw

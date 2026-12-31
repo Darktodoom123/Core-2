@@ -1,6 +1,6 @@
 # Core Transaction 2 — Field Mobile Design (Native Android)
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-12-31
 **Authority:** Canonical design specification for the native field client in
 `packages/field-mobile`. It extends [Design.md](Design.md); where the two differ
 for the native client, this file wins. Its colors mirror `src/theme/tokens.ts`.
@@ -385,6 +385,9 @@ The launcher grid is the approved home-screen pattern. The home screen is
 - Never rely on color alone for status.
 - Avoid gesture-only actions. The SOS 2-second hold is a deliberate safety
   design and must show visible hold progress.
+- The SOS hold control never disappears because of an earlier alert. It is
+  filled red when it sends a new alert, and outlined red ("Hold to alert
+  again") while an alert is out, so calling for help stays the main action.
 - Every map has a synchronized list alternative.
 - Test with TalkBack on the primary lifecycle flow.
 

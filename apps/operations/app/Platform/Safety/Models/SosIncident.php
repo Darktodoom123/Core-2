@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -137,6 +138,42 @@ final class SosIncident extends Model
     public function deliveryAttempts(): HasMany
     {
         return $this->hasMany(SosDeliveryAttempt::class);
+    }
+
+    /** @return HasMany<SosIncidentRepeat, $this> */
+    public function repeats(): HasMany
+    {
+        return $this->hasMany(SosIncidentRepeat::class);
+    }
+
+    /** @return HasOne<SosIncidentRepeat, $this> */
+    public function newestRepeatWithJob(): HasOne
+    {
+        return $this->newestRepeat(static fn (Builder $repeats) => $repeats->whereNotNull('dispatch_job_id'));
+    }
+
+    /** @return HasOne<SosIncidentRepeat, $this> */
+    public function newestRepeatWithUnit(): HasOne
+    {
+        return $this->newestRepeat(static fn (Builder $repeats) => $repeats->whereNotNull('operational_asset_id'));
+    }
+
+    /** @return HasOne<SosIncidentRepeat, $this> */
+    public function newestRepeatWithCategory(): HasOne
+    {
+        return $this->newestRepeat(static fn (Builder $repeats) => $repeats->where('category', '!=', SosIncidentCategory::Unclassified->value));
+    }
+
+    /** @return HasOne<SosIncidentRepeat, $this> Its coordinates may have been cleared since. */
+    public function newestRepeatWithLocation(): HasOne
+    {
+        return $this->newestRepeat(static fn (Builder $repeats) => $repeats->whereNotNull('location_captured_at'));
+    }
+
+    /** @return HasOne<SosIncidentRepeat, $this> */
+    private function newestRepeat(\Closure $condition): HasOne
+    {
+        return $this->hasOne(SosIncidentRepeat::class)->ofMany(['id' => 'max'], $condition);
     }
 
     /** @param Builder<SosIncident> $query

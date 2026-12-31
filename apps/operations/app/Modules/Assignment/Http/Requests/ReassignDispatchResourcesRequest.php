@@ -2,6 +2,7 @@
 
 namespace App\Modules\Assignment\Http\Requests;
 
+use App\Modules\Assignment\Support\CraneTypeConfirmationRules;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Enums\PermissionName;
 use Illuminate\Foundation\Http\FormRequest;
@@ -33,6 +34,7 @@ final class ReassignDispatchResourcesRequest extends FormRequest
             'assets' => ['sometimes', 'array'],
             'assets.*.operational_asset_id' => ['required', 'integer', 'distinct', 'exists:operational_assets,id'],
             'assets.*.assignment_type' => ['required', 'string', Rule::in(ListDispatchCandidatesRequest::assetTypes())],
+            ...CraneTypeConfirmationRules::rules(),
             'reason' => ['nullable', 'string', 'max:1000'],
             'version' => ['required', 'integer', 'min:1'],
             'advice_id' => ['required_with:option_id', 'integer', 'min:1'],

@@ -13,8 +13,14 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
             `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
         );
 
-        // 1. Click explicit Cancel dispatch trigger to open F07 consequence modal
-        const cancelTrigger = page.getByRole('button', {
+        // 1. More → Cancel dispatch… opens the F07 consequence modal directly
+        await expect(
+            page.getByRole('button', { name: 'Cancel dispatch…' }),
+        ).toHaveCount(0);
+        await page
+            .getByRole('button', { name: 'More dispatch actions' })
+            .click();
+        const cancelTrigger = page.getByRole('menuitem', {
             name: 'Cancel dispatch…',
         });
         await expect(cancelTrigger).toBeVisible();
@@ -95,7 +101,7 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
         await expect(openAssign).toBeVisible();
         await openAssign.click();
 
-        // Readiness sits above the candidate lists and the summary.
+        // The checklist sits beside Save, in the assignment summary.
         await expect(
             page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();

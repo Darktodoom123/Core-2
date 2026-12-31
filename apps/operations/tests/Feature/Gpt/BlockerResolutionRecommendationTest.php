@@ -427,3 +427,27 @@ test('blocker advice still works on a live dispatch because its replacement can 
         ->and($rec->fresh()->status->value)->toBe('accepted')
         ->and($this->job->personnelAssignments()->open()->pluck('user_id')->all())->toBe([$replacement->id]);
 })->with([DispatchStatus::Dispatched, DispatchStatus::Accepted, DispatchStatus::EnRoute, DispatchStatus::Arrived, DispatchStatus::Working]);
+
+test('a blocker option whose certificate names other cranes carries the warning and needs the tick', function (): void {
+    $operator = eligibleBlockerOperator();
+    $operator->personnelCredentials()->update(['credential_type' => 'Tower crane']);
+    $crane = OperationalAsset::query()->create(['code' => 'CRN-MOB', 'name' => 'Mobile crane', 'kind' => 'mobile_crane', 'status' => AssetStatus::Available]);
+    clearDispatchAsset($crane);
+    $this->job->assetAssignments()->create(['operational_asset_id' => $crane->id, 'assignment_type' => 'mobile_crane', 'assigned_by' => $this->dispatcher->id]);
+    $rec = app(GenerateGptRecommendation::class)->handle($this->dispatcher, $this->job, 'dispatch_blocker_resolution');
+    $payload = [
+        'personnel' => [['user_id' => $operator->id, 'assignment_type' => 'crane_operator']],
+        'version' => $this->job->version, 'advice_id' => $rec->id, 'option_id' => 1,
+    ];
+
+    $candidate = app(BlockerAdviceReview::class)->prefill($this->dispatcher, $this->job, $rec->id, 1)['candidate'];
+    expect($candidate['crane_certificate']['status'])->toBe('mismatch')
+        ->and(array_column($candidate['warnings'], 'code'))->toBe(['crane_type_mismatch']);
+
+    $this->actingAs($this->dispatcher)->post("/operations/dispatch-jobs/{$this->job->id}/assignments", $payload)
+        ->assertSessionHasErrors("crane_type_confirmations.{$operator->id}.mobile_cranes");
+    expect($rec->fresh()->status->value)->toBe('pending_review');
+    $this->post("/operations/dispatch-jobs/{$this->job->id}/assignments", [...$payload, 'crane_type_confirmations' => [['user_id' => $operator->id, 'crane_type' => 'mobile_cranes']]])
+        ->assertSessionHasNoErrors();
+    expect($rec->fresh()->status->value)->toBe('accepted');
+});

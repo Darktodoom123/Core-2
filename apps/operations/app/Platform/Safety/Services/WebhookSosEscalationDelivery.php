@@ -3,6 +3,7 @@
 namespace App\Platform\Safety\Services;
 
 use App\Platform\Safety\Contracts\SosEscalationDelivery;
+use App\Platform\Safety\Data\SosNewestDetails;
 use App\Platform\Safety\Enums\SosDeliveryAttemptStatus;
 use App\Platform\Safety\Models\SosDeliveryAttempt;
 use App\Platform\Safety\Models\SosEmergencyContact;
@@ -60,10 +61,7 @@ final class WebhookSosEscalationDelivery implements SosEscalationDelivery
             return;
         }
 
-        $incident->loadMissing('dispatchJob');
-        $hasCoordinates = $incident->latitude !== null
-            && $incident->longitude !== null
-            && $incident->location_pruned_at === null;
+        $newest = SosNewestDetails::of($incident);
 
         $retryableFailures = 0;
 
@@ -86,12 +84,12 @@ final class WebhookSosEscalationDelivery implements SosEscalationDelivery
                 'contact_name' => $contact->name,
                 'role_label' => $contact->role_label,
                 'phone_e164' => $contact->phone_e164,
-                'category' => $incident->category->value,
+                'category' => $newest->category->value,
                 'status' => $incident->status->value,
-                'received_at' => $incident->received_at->toIso8601String(),
+                'received_at' => $newest->receivedAt->toIso8601String(),
                 'escalated_at' => $incident->escalated_at?->toIso8601String(),
-                'dispatch_reference' => $incident->dispatchJob?->reference,
-                'has_coordinates' => $hasCoordinates,
+                'dispatch_reference' => $newest->job?->reference,
+                'has_coordinates' => $newest->hasCoordinates,
             ];
 
             $rawBody = json_encode($payload, JSON_THROW_ON_ERROR);

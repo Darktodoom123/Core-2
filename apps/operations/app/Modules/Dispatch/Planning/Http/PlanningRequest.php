@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Planning\Http;
 
+use App\Modules\Assignment\Support\CraneTypeConfirmationRules;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -38,8 +39,8 @@ final class PlanningRequest extends FormRequest
             'phasePreview' => ['version' => ['sometimes', 'integer', 'min:1'], ...$window, 'name' => ['sometimes', 'string', 'max:255'], 'kind' => ['sometimes', Rule::in(['mobilization', 'operations', 'standby', 'demobilization'])], 'coverage' => ['sometimes', 'array:driver,crane_operator'], 'coverage.driver' => ['sometimes', 'integer', 'between:0,50'], 'coverage.crane_operator' => ['sometimes', 'integer', 'between:0,50']],
             'allocation' => [...$version, ...$window, 'operational_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'kind' => ['required', Rule::in(['reservation', 'maintenance'])], 'notes' => ['nullable', 'string', 'max:2000']],
             'shifts' => [...$version, ...$window, 'days' => ['required', 'integer', 'between:1,7']],
-            'roster' => [...$version, 'shift_version' => ['required', 'integer', 'min:1'], 'personnel' => ['present', 'array', 'max:150'], 'personnel.*' => ['array:user_id,assignment_type'], 'personnel.*.user_id' => ['required', 'integer', 'distinct', 'exists:users,id'], 'personnel.*.assignment_type' => ['required', Rule::in(['driver', 'crane_operator'])], 'reason' => ['required', 'string', 'max:2000']],
-            'swapAsset' => [...$version, 'shift_version' => ['required', 'integer', 'min:1'], 'old_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'new_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'reason' => ['required', 'string', 'max:2000']],
+            'roster' => [...$version, ...CraneTypeConfirmationRules::rules(), 'shift_version' => ['required', 'integer', 'min:1'], 'personnel' => ['present', 'array', 'max:150'], 'personnel.*' => ['array:user_id,assignment_type'], 'personnel.*.user_id' => ['required', 'integer', 'distinct', 'exists:users,id'], 'personnel.*.assignment_type' => ['required', Rule::in(['driver', 'crane_operator'])], 'reason' => ['required', 'string', 'max:2000']],
+            'swapAsset' => [...$version, ...CraneTypeConfirmationRules::rules(), 'shift_version' => ['required', 'integer', 'min:1'], 'old_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'new_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'reason' => ['required', 'string', 'max:2000']],
             default => $version,
         };
     }

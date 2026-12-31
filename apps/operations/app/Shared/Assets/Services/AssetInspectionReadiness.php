@@ -4,6 +4,7 @@ namespace App\Shared\Assets\Services;
 
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Shared\Assets\Models\Inspection;
+use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Collection;
 
 final class AssetInspectionReadiness
@@ -61,6 +62,18 @@ final class AssetInspectionReadiness
         }
 
         return $this->isDefectiveAfter($latestDefectiveDvir, $latestLegacy);
+    }
+
+    /** A clean DVIR after a defective one does not undo it, so the defective one is looked up too. */
+    public function latestDefectiveDvir(OperationalAsset $asset): ?DvirInspection
+    {
+        return $asset->dvirInspections()
+            ->whereNotNull('completed_at')
+            ->where(static function ($query): void {
+                $query->where('has_defects', true)->orWhere('critical_defects_count', '>', 0);
+            })
+            ->latest('completed_at')
+            ->first();
     }
 
     private function isDefectiveAfter(?DvirInspection $dvir, ?Inspection $latestLegacy): bool

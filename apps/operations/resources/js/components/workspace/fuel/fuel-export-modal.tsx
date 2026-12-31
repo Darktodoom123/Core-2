@@ -1,13 +1,13 @@
-import { useForm } from '@inertiajs/react';
-import { ExportDialog } from '@/components/ui/export-dialog';
-import type {
-    ExportDatasetOption,
-    ExportFormatOption,
-} from '@/components/ui/export-dialog';
-import type { FuelSourceValue } from '@/types/workspace';
+import { ActionLink } from '@/components/ui/button';
+import { ReportExportDialog } from '@/components/workspace/reports/export/report-export-dialog';
+import type { FuelSourceValue, ReportExportViewModel } from '@/types/workspace';
 
 export type FuelExportDataset = 'fuel_logs' | 'weekly_fuel_consumption';
-export type FuelExportFormat = 'csv' | 'pdf';
+
+const FUEL_DATASETS: FuelExportDataset[] = [
+    'fuel_logs',
+    'weekly_fuel_consumption',
+];
 
 export interface FuelExportModalProps {
     open: boolean;
@@ -15,120 +15,65 @@ export interface FuelExportModalProps {
     fuelSource?: FuelSourceValue | null;
     activeFilterSummary?: string | null;
     hasUnexportedListFilters?: boolean;
+    /** The week on screen, so the file covers what the user is looking at. */
+    initialDateFrom?: string;
+    initialDateTo?: string;
+    /** Where earlier fuel exports are listed, for people with a Reports page. */
+    pastExportsHref?: string;
+    exports?: ReportExportViewModel[];
     onClose: () => void;
-    onQueued?: (dataset: FuelExportDataset, format: FuelExportFormat) => void;
 }
 
-const DATASET_OPTIONS: ExportDatasetOption[] = [
-    {
-        value: 'fuel_logs',
-        label: 'Fuel logs & receipts',
-        detail: 'Requests, dispensed litres, receipts & exceptions',
-    },
-    {
-        value: 'weekly_fuel_consumption',
-        label: 'Weekly consumption summary',
-        detail: 'Unit burn rates, baselines & flagged anomalies',
-    },
-];
-
-const FORMAT_OPTIONS: ExportFormatOption[] = [
-    { value: 'csv', label: 'CSV (UTF-8)' },
-    { value: 'pdf', label: 'PDF summary' },
-];
-
-export function FuelExportModal(props: FuelExportModalProps) {
-    const resetKey = `${props.open ? 'open' : 'closed'}:${props.initialDataset ?? 'fuel_logs'}:${props.fuelSource ?? 'all'}`;
-
-    return <FuelExportModalInner key={resetKey} {...props} />;
-}
-
-function FuelExportModalInner({
+/** The Fuel page's way into the one export form. */
+export function FuelExportModal({
     open,
     initialDataset = 'fuel_logs',
     fuelSource = null,
     activeFilterSummary,
     hasUnexportedListFilters = false,
+    initialDateFrom = '',
+    initialDateTo = '',
+    pastExportsHref,
+    exports,
     onClose,
-    onQueued,
 }: FuelExportModalProps) {
-    const form = useForm<{
-        export_type: FuelExportDataset;
-        format: FuelExportFormat;
-        date_from: string;
-        date_to: string;
-        fuel_source: FuelSourceValue | null;
-    }>({
-        export_type: initialDataset,
-        format: 'csv',
-        date_from: '',
-        date_to: '',
-        fuel_source: fuelSource,
-    });
-    const { setData } = form;
-
-    const summaryItems = [
-        `Include ${
-            form.data.export_type === 'weekly_fuel_consumption'
-                ? 'weekly consumption & burn-rate variance'
-                : 'fuel logs, receipts & anomalies'
-        }${activeFilterSummary ? ` (${activeFilterSummary})` : ''}`,
-        ...(hasUnexportedListFilters
-            ? [
-                  'List status and search filters apply to the table only; exports include all statuses for the selected date range and fuel source',
-              ]
-            : []),
-        `Generate a ${
-            form.data.format === 'csv'
-                ? 'UTF-8 CSV spreadsheet'
-                : 'PDF summary document'
-        }`,
-        'Build in the background on the reports queue and record in the audit trail',
-    ];
-
-    const submit = () => {
-        form.post('/operations/reports/exports', {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                onQueued?.(form.data.export_type, form.data.format);
-                onClose();
-            },
-        });
-    };
+    if (!open) {
+        return null;
+    }
 
     return (
-        <ExportDialog
-            open={open}
-            onClose={onClose}
+        <ReportExportDialog
+            key={`${initialDataset}:${fuelSource ?? 'all'}`}
             title="Export fuel records"
             description="Requests, logs & anomalies · CSV or PDF"
-            datasets={DATASET_OPTIONS}
-            selectedDataset={form.data.export_type}
-            onDatasetChange={(dataset) =>
-                setData('export_type', dataset as FuelExportDataset)
+            preset={{
+                dataset: initialDataset,
+                offer: FUEL_DATASETS,
+                from: initialDateFrom,
+                to: initialDateTo,
+                filters: fuelSource ? { fuel_source: fuelSource } : {},
+                filterLabels: activeFilterSummary ? [activeFilterSummary] : [],
+            }}
+            exports={exports}
+            filesList={pastExportsHref ? undefined : 'Recent fuel exports'}
+            helperText={
+                <>
+                    {hasUnexportedListFilters && (
+                        <p>
+                            List status and search filters apply to the table
+                            only; exports include all statuses for the selected
+                            date range and fuel source
+                        </p>
+                    )}
+                    {pastExportsHref && (
+                        <ActionLink href={pastExportsHref}>
+                            See past fuel exports in Reports
+                        </ActionLink>
+                    )}
+                </>
             }
-            formats={FORMAT_OPTIONS}
-            selectedFormat={form.data.format}
-            onFormatChange={(format) => setData('format', format)}
-            dateFrom={form.data.date_from}
-            dateTo={form.data.date_to}
-            onDateFromChange={(value) => setData('date_from', value)}
-            onDateToChange={(value) => setData('date_to', value)}
-            dateFromLabel="From (optional)"
-            dateToLabel="To (optional)"
-            prefilledFilters={
-                activeFilterSummary ? [activeFilterSummary] : undefined
-            }
-            summaryTitle="This will"
-            summaryItems={summaryItems}
-            retentionNote="Files are deleted after 7 days."
-            submitLabel="Start export"
-            busyLabel="Starting export…"
             cancelAutoFocus
-            processing={form.processing}
-            errors={form.errors}
-            onSubmit={submit}
+            onClose={onClose}
         />
     );
 }

@@ -1,8 +1,14 @@
-import { AlertTriangle, Clock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { router, usePage } from '@inertiajs/react';
+import { AlertTriangle, Clock, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
 import { FleetEmptyState } from '@/components/workspace/fleet/fleet-detail-primitives';
 import { formatDurationMinutes } from '@/components/workspace/reports/job-report-export';
+import {
+    periodLabel,
+    readReportPeriod,
+} from '@/components/workspace/reports/report-period';
+import type { ReportDays } from '@/components/workspace/reports/report-period';
 import { useCursorFeed } from '@/hooks/use-cursor-feed';
 import { csrfHeaders } from '@/lib/csrf';
 import { localDateTimeToIso } from '@/lib/date-utils';
@@ -11,7 +17,6 @@ import { cn } from '@/lib/utils';
 
 export type ShiftHistoryFlag =
     'all' | 'near_limit' | 'cap_reached' | 'uncertified' | 'open';
-type ShiftHistoryRange = 'all' | '7' | '30' | '90' | '365';
 
 export interface ShiftHistoryRecord {
     id: number;
@@ -36,8 +41,11 @@ export interface ShiftHistoryRecord {
 
 interface ShiftHistoryQueryState {
     flag: ShiftHistoryFlag;
-    range: ShiftHistoryRange;
+    /** The days chosen for all reports; null is every date. */
+    days: ReportDays | null;
     search: string;
+    /** One operator's hours, as linked from their details on Assign. */
+    operatorId: number | null;
 }
 
 const PAGE_SIZE = 20;
@@ -49,14 +57,6 @@ const FLAG_OPTIONS: ReadonlyArray<readonly [ShiftHistoryFlag, string]> = [
     ['cap_reached', 'Hit 10h cap'],
     ['uncertified', 'Not certified'],
     ['open', 'Open now'],
-];
-
-const RANGE_OPTIONS: ReadonlyArray<readonly [ShiftHistoryRange, string]> = [
-    ['7', 'Last 7 days'],
-    ['30', 'Last 30 days'],
-    ['90', 'Last 90 days'],
-    ['365', 'Last 12 months'],
-    ['all', 'All time'],
 ];
 
 const fieldClass =
@@ -80,21 +80,73 @@ export function shiftHistoryParams(
         params.set('flag', query.flag);
     }
 
-    if (query.range !== 'all') {
-        params.set('days', query.range);
+    if (query.days) {
+        params.set('from', query.days.from);
+        params.set('to', query.days.to);
     }
 
     if (query.search.trim() !== '') {
         params.set('search', query.search.trim());
     }
 
+    if (query.operatorId !== null) {
+        params.set('operator_id', String(query.operatorId));
+    }
+
     return params;
+}
+
+function readQuery(url: string): ShiftHistoryQueryState {
+    const at = url.indexOf('?');
+    const params = new URLSearchParams(
+        at === -1 ? '' : url.slice(at).split('#')[0],
+    );
+    const flag = FLAG_OPTIONS.find(
+        ([value]) => value === params.get('flag'),
+    )?.[0];
+    const { from, to, all } = readReportPeriod(url);
+    const operatorId = Number(params.get('operator_id'));
+
+    return {
+        flag: flag ?? 'all',
+        days: all ? null : { from, to },
+        search: (params.get('search') ?? '').slice(0, 100),
+        operatorId:
+            Number.isSafeInteger(operatorId) && operatorId > 0
+                ? operatorId
+                : null,
+    };
+}
+
+/** Keeps the filters in the address, so they can be shared and survive Back. */
+function writeQuery(query: ShiftHistoryQueryState): void {
+    const url = new URL(window.location.href);
+    const values: Record<string, string | null> = {
+        flag: query.flag === 'all' ? null : query.flag,
+        search: query.search.trim() || null,
+        operator_id:
+            query.operatorId === null ? null : String(query.operatorId),
+    };
+
+    Object.entries(values).forEach(([name, value]) => {
+        if (value === null) {
+            url.searchParams.delete(name);
+        } else {
+            url.searchParams.set(name, value);
+        }
+    });
+
+    router.replace({
+        url: `${url.pathname}${url.search}${url.hash}`,
+        preserveScroll: true,
+        preserveState: true,
+    });
 }
 
 function jobHref(jobId: number): string {
     const returnTo =
         typeof window === 'undefined'
-            ? '/?view=assign&assign_tab=hours'
+            ? '/?view=reports&report=hours'
             : `${window.location.pathname}${window.location.search}`;
 
     return `/operations/dispatch-jobs/${jobId}?${new URLSearchParams({ return_to: returnTo }).toString()}`;
@@ -107,11 +159,27 @@ function jobHref(jobId: number): string {
  */
 export function ShiftHistoryLog() {
     const id = useId();
-    const [query, setQuery] = useState<ShiftHistoryQueryState>({
-        flag: 'all',
-        range: '30',
-        search: '',
-    });
+    const pageUrl = usePage().url;
+    const [query, setQuery] = useState(() => readQuery(pageUrl));
+    const [seenUrl, setSeenUrl] = useState(pageUrl);
+
+    if (pageUrl !== seenUrl) {
+        setSeenUrl(pageUrl);
+        const next = readQuery(pageUrl);
+
+        if (
+            shiftHistoryParams(next).toString() !==
+            shiftHistoryParams(readQuery(seenUrl)).toString()
+        ) {
+            setQuery(next);
+        }
+    }
+
+    const applyQuery = (change: Partial<ShiftHistoryQueryState>) => {
+        const next = { ...query, ...change };
+        setQuery(next);
+        writeQuery(next);
+    };
     const params = useMemo(() => shiftHistoryParams(query), [query]);
     const feed = useCursorFeed<ShiftHistoryRecord>(
         '/operations/hos-shifts',
@@ -119,6 +187,16 @@ export function ShiftHistoryLog() {
         'Unable to load hours history. Try again.',
     );
     const canForceClose = Boolean(feed.meta?.can_force_close);
+    const operator = feed.meta?.operator as
+        { id: number; name: string } | null | undefined;
+    const operatorName =
+        operator && operator.id === query.operatorId
+            ? operator.name
+            : feed.loading
+              ? 'loading…'
+              : feed.error
+                ? 'not loaded'
+                : 'not found';
     const [forceClosingShift, setForceClosingShift] =
         useState<ShiftHistoryRecord | null>(null);
     const [forceCloseReason, setForceCloseReason] = useState('');
@@ -219,11 +297,7 @@ export function ShiftHistoryLog() {
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        setQuery((current) => ({
-            ...current,
-            search: String(data.get('search') ?? ''),
-            range: String(data.get('range') ?? '30') as ShiftHistoryRange,
-        }));
+        applyQuery({ search: String(data.get('search') ?? '') });
     };
 
     return (
@@ -273,20 +347,39 @@ export function ShiftHistoryLog() {
                         type="button"
                         aria-pressed={query.flag === value}
                         className={chipClass(query.flag === value)}
-                        onClick={() =>
-                            setQuery((current) => ({ ...current, flag: value }))
-                        }
+                        onClick={() => applyQuery({ flag: value })}
                     >
                         {label}
                     </button>
                 ))}
             </div>
 
+            {query.operatorId !== null && (
+                <p className="inline-flex max-w-full items-center gap-1 rounded-full border border-ink bg-surface-subtle pl-3.5 text-sm font-semibold text-ink">
+                    <span className="break-words">
+                        Operator: {operatorName}
+                    </span>
+                    <button
+                        type="button"
+                        aria-label="Remove operator filter"
+                        onClick={() => {
+                            applyQuery({ operatorId: null });
+                            // This button goes away with the filter.
+                            document.getElementById(`${id}-search`)?.focus();
+                        }}
+                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                </p>
+            )}
+
             <search>
                 <form
+                    key={query.search}
                     onSubmit={handleSubmit}
                     aria-label="Filter hours history"
-                    className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end"
+                    className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
                 >
                     <div className="flex flex-col gap-1">
                         <label
@@ -305,26 +398,6 @@ export function ShiftHistoryLog() {
                             enterKeyHint="search"
                             className={fieldClass}
                         />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor={`${id}-range`}
-                            className="text-xs font-medium text-ink-soft"
-                        >
-                            Period
-                        </label>
-                        <select
-                            id={`${id}-range`}
-                            name="range"
-                            defaultValue={query.range}
-                            className={fieldClass}
-                        >
-                            {RANGE_OPTIONS.map(([value, label]) => (
-                                <option key={value} value={value}>
-                                    {label}
-                                </option>
-                            ))}
-                        </select>
                     </div>
                     <Button type="submit" variant="secondary" size="sm">
                         Apply filters
@@ -365,7 +438,11 @@ export function ShiftHistoryLog() {
                 <FleetEmptyState
                     icon={Clock}
                     title="No shifts match these filters."
-                    description="Shifts appear here once operators start them in the field app."
+                    description={
+                        query.days
+                            ? `No shift started between ${periodLabel(query.days.from, query.days.to)} with these filters. Choose other dates above.`
+                            : 'Shifts appear here once operators start them in the field app.'
+                    }
                 />
             ) : (
                 feed.records.length > 0 && (
@@ -577,7 +654,7 @@ function ShiftRow({
                                 {' · '}
                                 <a
                                     href={jobHref(shift.dispatch_job.id)}
-                                    className="font-medium text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                    className="font-medium text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden max-lg:inline-flex max-lg:min-h-11 max-lg:items-center"
                                 >
                                     {shift.dispatch_job.reference}
                                 </a>

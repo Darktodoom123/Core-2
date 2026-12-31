@@ -12,7 +12,6 @@ test('direct intake records typed crew and equipment quantities', async ({
         page.locator('meta[name="broadcasting-enabled"]'),
     ).toHaveAttribute('content', 'false');
     await page.getByRole('button', { name: /^New dispatch\b/i }).click();
-    await page.locator('#new-dispatch-trigger').click();
 
     const addRoleOrEquipment = page.getByLabel('Add a role or equipment type');
     await addRoleOrEquipment.selectOption('personnel.driver');
@@ -97,12 +96,12 @@ test('inspection clearance is consistent from candidate selection to desk readin
     await page.goto(
         `/?view=dispatch&dispatch_view=schedule&dispatch_q=R6-BROWSER-001&dispatch_date=${date}`,
     );
-    await expect(page.getByText('1 dispatch', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^1 dispatch on Tomorrow, /)).toBeVisible();
     await page
         .getByRole('region', { name: 'Dispatch list' })
         .getByRole('button', { name: /R6-BROWSER-001/ })
         .click();
-    await expect(page.getByText('Asset has a dispatch blocker')).toHaveCount(0);
+    await expect(page.getByText(/can't be dispatched/)).toHaveCount(0);
 });
 
 test('in-progress and terminal desk actions match what the Operations Manager can do', async ({
@@ -118,7 +117,8 @@ test('in-progress and terminal desk actions match what the Operations Manager ca
         .getByRole('button', { name: /R6-BROWSER-002/ })
         .click();
     const details = page.getByRole('region', { name: 'Dispatch details' });
-    await expect(details.getByText('Monitor field acceptance')).toBeVisible();
+    // The fixture's operator has accepted; the trip has not started.
+    await expect(details.getByText('Crew to set off')).toBeVisible();
     await expect(
         details.getByRole('button', { name: 'Open dispatch' }),
     ).toBeVisible();
@@ -146,5 +146,5 @@ test('in-progress and terminal desk actions match what the Operations Manager ca
     ).toHaveCount(0);
 
     await history.getByRole('button', { name: 'Open dispatch' }).click();
-    await expect(page.getByText('Completed at')).toBeVisible();
+    await expect(page.getByText(/^Finished: .*\d{4}/)).toBeVisible();
 });

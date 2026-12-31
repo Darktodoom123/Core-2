@@ -45,9 +45,26 @@ if (PHP_SAPI === 'cli-server') {
 }
 
 $root = dirname(__DIR__, 2);
-$browserDatabase = $root.DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'framework'.DIRECTORY_SEPARATOR.'testing'.DIRECTORY_SEPARATOR.'browser.sqlite';
+$port = (int) (getenv('BROWSER_PORT') ?: 4173);
+$databaseName = getenv('BROWSER_DATABASE_NAME') ?: 'browser.sqlite';
+$seeder = getenv('BROWSER_SEEDER') ?: 'Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder';
+$allowedSeeders = [
+    'Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder',
+    'Database\\Seeders\\Acceptance\\OperationsScenarioSeeder',
+];
 
-$baseUrl = getenv('PLAYWRIGHT_BASE_URL') ?: 'http://127.0.0.1:4173';
+if (
+    $port < 1 || $port > 65535
+    || preg_match('/\A[A-Za-z0-9_.-]+\.sqlite\z/', $databaseName) !== 1
+    || ! in_array($seeder, $allowedSeeders, true)
+) {
+    fwrite(STDERR, "Invalid BROWSER_PORT, BROWSER_DATABASE_NAME or BROWSER_SEEDER.\n");
+    exit(1);
+}
+
+$browserDatabase = $root.DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'framework'.DIRECTORY_SEPARATOR.'testing'.DIRECTORY_SEPARATOR.$databaseName;
+
+$baseUrl = getenv('PLAYWRIGHT_BASE_URL') ?: 'http://127.0.0.1:'.$port;
 
 $lighthouseAudit = getenv('LIGHTHOUSE_AUDIT') === '1';
 $appDebug = $lighthouseAudit ? 'false' : 'true';
@@ -65,6 +82,10 @@ putenv('OPENAI_FAKE=true');
 putenv('BROADCAST_CONNECTION=null');
 putenv('BROADCAST_DRIVER=null');
 putenv('MAIL_MAILER=array');
+// Test files stay on this machine, never in the bucket named by .env.
+putenv('PROTECTED_DOCUMENTS_DISK=private');
+putenv('ATTACHMENTS_DISK=private');
+putenv('DVIR_PHOTO_DISK=public');
 putenv('PULSE_ENABLED=false');
 putenv('TELESCOPE_ENABLED=false');
 putenv('NIGHTWATCH_ENABLED=false');
@@ -82,6 +103,9 @@ $_ENV['OPENAI_FAKE'] = 'true';
 $_ENV['BROADCAST_CONNECTION'] = 'null';
 $_ENV['BROADCAST_DRIVER'] = 'null';
 $_ENV['MAIL_MAILER'] = 'array';
+$_ENV['PROTECTED_DOCUMENTS_DISK'] = 'private';
+$_ENV['ATTACHMENTS_DISK'] = 'private';
+$_ENV['DVIR_PHOTO_DISK'] = 'public';
 $_ENV['PULSE_ENABLED'] = 'false';
 $_ENV['TELESCOPE_ENABLED'] = 'false';
 $_ENV['NIGHTWATCH_ENABLED'] = 'false';
@@ -99,6 +123,9 @@ $_SERVER['OPENAI_FAKE'] = 'true';
 $_SERVER['BROADCAST_CONNECTION'] = 'null';
 $_SERVER['BROADCAST_DRIVER'] = 'null';
 $_SERVER['MAIL_MAILER'] = 'array';
+$_SERVER['PROTECTED_DOCUMENTS_DISK'] = 'private';
+$_SERVER['ATTACHMENTS_DISK'] = 'private';
+$_SERVER['DVIR_PHOTO_DISK'] = 'public';
 $_SERVER['PULSE_ENABLED'] = 'false';
 $_SERVER['TELESCOPE_ENABLED'] = 'false';
 $_SERVER['NIGHTWATCH_ENABLED'] = 'false';
@@ -117,7 +144,7 @@ $php = escapeshellarg(PHP_BINARY);
 $migrationCommand = sprintf(
     '%s artisan migrate:fresh --seed --seeder=%s --force --ansi --database=sqlite',
     $php,
-    escapeshellarg('Database\\Seeders\\Acceptance\\BrowserAcceptanceSeeder')
+    escapeshellarg($seeder)
 );
 
 passthru($migrationCommand, $migrationStatus);
@@ -137,9 +164,9 @@ if ($lighthouseAudit) {
 
     chdir($root.DIRECTORY_SEPARATOR.'public');
     passthru(
-        $php.' -d zlib.output_compression=On -d zlib.output_compression_level=6 -d opcache.enable=1 -d opcache.enable_cli=1 -S 127.0.0.1:4173 '.escapeshellarg(__FILE__)
+        $php.' -d zlib.output_compression=On -d zlib.output_compression_level=6 -d opcache.enable=1 -d opcache.enable_cli=1 -S 127.0.0.1:'.$port.' '.escapeshellarg(__FILE__)
     );
     exit(0);
 }
 
-passthru($php.' artisan serve --host=127.0.0.1 --port=4173 --no-reload');
+passthru($php.' artisan serve --host=127.0.0.1 --port='.$port.' --no-reload');

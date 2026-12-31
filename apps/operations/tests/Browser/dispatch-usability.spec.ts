@@ -111,7 +111,7 @@ test('resource inspection preserves desktop context and search recovers from fai
     await page.getByLabel('Search dispatch history').fill('no match');
     await expect(
         page.getByText(
-            'Dispatch search could not load. Retry to get complete results; the desk is showing its limited workspace snapshot.',
+            'The full list could not load, so some dispatches may be missing. Retry to load them all.',
         ),
     ).toBeVisible();
     await page.unroute('**/operations/dispatch-desk/jobs?**');
@@ -119,9 +119,7 @@ test('resource inspection preserves desktop context and search recovers from fai
     await expect(
         page.getByText('No dispatches match these filters', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(/Dispatch search could not load/)).toHaveCount(
-        0,
-    );
+    await expect(page.getByText(/The full list could not load/)).toHaveCount(0);
     await page.setViewportSize({ width: 640, height: 800 });
     const size = await page
         .locator('.workspace-width-contained')

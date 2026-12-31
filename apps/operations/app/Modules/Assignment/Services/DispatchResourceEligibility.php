@@ -4,6 +4,8 @@ namespace App\Modules\Assignment\Services;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Queries\AssetCurrentUse;
+use App\Modules\Assignment\Support\CredentialSummary;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
@@ -20,14 +22,22 @@ use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\AssetInspectionReadiness;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 final class DispatchResourceEligibility
 {
+    private const STANDING_ASSIGNMENT_TYPES = ['crane_operator', 'driver'];
+
+    private const UNASSIGNABLE_AVAILABILITY = ['unavailable', 'on_leave'];
+
+    private const BLOCKING_CREDENTIAL_STATUSES = ['missing', 'expired', 'inactive', 'not_yet_valid'];
+
     public function __construct(
         private readonly OperationalAssetAvailability $availability,
         private readonly AssetInspectionReadiness $inspectionReadiness,
         private readonly AssetPreventiveMaintenance $preventiveMaintenance,
+        private readonly AssetCurrentUse $currentUse,
     ) {}
 
     /**
@@ -36,7 +46,7 @@ final class DispatchResourceEligibility
      *     reasons: list<string>,
      *     availability: array{value: string, label: string},
      *     account_status: array{value: string, label: string},
-     *     credential: array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool},
+     *     credential: array{kind: string|null, label: string, name: string|null, kind_label: string, status: string, expires_at: string|null, expires_soon: bool},
      *     schedule_conflicts: list<array{id: int, source: 'dispatch'|'rental', reference: string, scheduled_start: string|null, scheduled_end: string|null}>,
      *     already_assigned: bool
      * }
@@ -46,44 +56,33 @@ final class DispatchResourceEligibility
         string $assignmentType,
         DispatchJob $job,
         bool $ignoreCurrentJobAssignment = false,
+        bool $withExpiryDate = true,
     ): array {
         $reasons = [];
-        $expectedRole = $this->personnelRole($assignmentType);
-        $roleMatches = $expectedRole !== null
-            && $user->hasRole($expectedRole->value);
 
-        if (! $roleMatches) {
+        if (! $this->roleQualifies($user, $assignmentType)) {
             $reasons[] = 'Personnel role does not qualify for this assignment type.';
         }
 
-        $accountStatus = match (true) {
-            ! $user->is_active => ['value' => 'inactive', 'label' => 'Inactive'],
-            $user->suspended_at !== null => ['value' => 'suspended', 'label' => 'Suspended'],
-            default => ['value' => 'active', 'label' => 'Active'],
-        };
+        $accountStatus = $this->accountStatus($user);
 
         if ($accountStatus['value'] !== 'active') {
             $reasons[] = "Account is {$accountStatus['label']}.";
         }
 
-        $profile = $user->getRelationValue('personnelProfile');
-        $availabilityValue = $profile instanceof PersonnelProfile
-            ? $profile->availability_status
-            : 'not_recorded';
-        $availability = [
-            'value' => $availabilityValue,
-            'label' => $this->availabilityLabel($availabilityValue),
-        ];
+        $availability = $this->recordedAvailability($user);
 
-        if (in_array($availabilityValue, ['unavailable', 'on_leave'], true)) {
+        if (in_array($availability['value'], self::UNASSIGNABLE_AVAILABILITY, true)) {
             $reasons[] = "Availability is {$availability['label']}.";
         }
 
-        $credential = $this->credential($user, $assignmentType, $job);
-        if (in_array($credential['status'], ['missing', 'expired', 'inactive', 'not_yet_valid'], true)) {
+        $credential = CredentialSummary::required($this->credentials($user), $assignmentType, $job->scheduled_start ?? now());
+        if (in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true)) {
             $reasons[] = match ($credential['status']) {
                 'missing' => "{$credential['label']} is missing.",
-                'expired' => "{$credential['label']} is expired at the scheduled start.",
+                'expired' => $withExpiryDate
+                    ? $this->expiredReason($credential)
+                    : "{$credential['label']} is expired at the scheduled start.",
                 'inactive' => "{$credential['label']} is inactive.",
                 'not_yet_valid' => "{$credential['label']} is not valid by the scheduled start.",
             };
@@ -119,6 +118,90 @@ final class DispatchResourceEligibility
             'schedule_conflicts' => $conflicts,
             'already_assigned' => $alreadyAssigned,
         ];
+    }
+
+    /**
+     * Whether an Operator could be assigned on a given day, before any job is chosen.
+     * Schedule conflicts and hours of service are not part of this: they depend on the job.
+     *
+     * @return array{
+     *     state: 'ready'|'check'|'unavailable'|'blocked',
+     *     reason: string|null,
+     *     roles: list<array{type: string, label: string, eligible: bool, reason: string|null}>
+     * }
+     */
+    public function standing(User $user, ?CarbonInterface $at = null): array
+    {
+        $at ??= now('Asia/Manila');
+        $account = $this->accountStatus($user);
+        $availability = $this->recordedAvailability($user);
+        $onHold = in_array($availability['value'], self::UNASSIGNABLE_AVAILABILITY, true);
+        $accountReason = $account['value'] === 'active' ? null : 'Account is '.strtolower($account['label']);
+
+        ['credentials' => $credentials, 'blocked' => $blocked] = $this->standingCredentials($user, $at);
+
+        $roles = [];
+        foreach (self::STANDING_ASSIGNMENT_TYPES as $type) {
+            $credential = $credentials[$type];
+            $blockedByCredential = in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true);
+            $reason = match (true) {
+                $accountReason !== null => $accountReason,
+                ! $this->roleQualifies($user, $type) => 'Role does not qualify for assignment',
+                $blockedByCredential => $this->standingCredentialReason($credential),
+                $onHold => $availability['label'],
+                default => null,
+            };
+            $roles[] = [
+                'type' => $type,
+                'label' => $this->personnelAssignmentLabel($type),
+                'eligible' => $reason === null,
+                'reason' => $reason,
+            ];
+        }
+
+        [$state, $reason] = match (true) {
+            $accountReason !== null => ['blocked', $accountReason],
+            $blocked !== null => ['blocked', $blocked['reason']],
+            $onHold => ['unavailable', $availability['label']],
+            ! in_array(true, array_column($roles, 'eligible'), true) => ['blocked', $roles[0]['reason']],
+            $availability['value'] === 'not_recorded' => ['check', 'Availability not recorded'],
+            $availability['value'] !== 'available' => ['check', 'Availability recorded as '.strtolower($availability['label'])],
+            default => ['ready', null],
+        };
+
+        return ['state' => $state, 'reason' => $reason, 'roles' => $roles];
+    }
+
+    /**
+     * The certificate and licence an Operator is judged by before any job is chosen, and why
+     * they alone keep the person off every job. The Operators report reads the same answer.
+     *
+     * @return array{
+     *     credentials: array<string, array{kind: string|null, label: string, name: string|null, kind_label: string, status: string, expires_at: string|null, expires_soon: bool}>,
+     *     blocked: array{status: string, reason: string}|null
+     * } `blocked.status` is that of the paper the reason speaks of, `missing` when neither is recorded
+     */
+    public function standingCredentials(User $user, CarbonInterface $at): array
+    {
+        $credentials = [];
+        foreach (self::STANDING_ASSIGNMENT_TYPES as $type) {
+            $credentials[$type] = CredentialSummary::required($this->credentials($user), $type, $at);
+        }
+
+        $usable = array_filter(
+            $credentials,
+            static fn (array $credential): bool => ! in_array($credential['status'], self::BLOCKING_CREDENTIAL_STATUSES, true),
+        );
+        if ($usable !== []) {
+            return ['credentials' => $credentials, 'blocked' => null];
+        }
+
+        $recorded = array_filter($credentials, static fn (array $credential): bool => $credential['status'] !== 'missing');
+        $spoken = reset($recorded);
+
+        return ['credentials' => $credentials, 'blocked' => $spoken === false
+            ? ['status' => 'missing', 'reason' => 'No operator certification or driver licence recorded']
+            : ['status' => $spoken['status'], 'reason' => $this->standingCredentialReason($spoken)]];
     }
 
     /**
@@ -167,7 +250,7 @@ final class DispatchResourceEligibility
         $blockingMaintenanceCount = 0;
         foreach ($assessment->conflicts as $conflict) {
             if ($conflict->code === 'asset.not_dispatchable') {
-                $reasons[] = "Readiness is {$asset->status->label()}.";
+                $reasons[] = $this->currentUse->reasons([$asset], $job)[(int) $asset->id] ?? $conflict->message;
             } elseif ($conflict->code === 'asset.maintenance_block') {
                 $count = (int) ($conflict->details['count'] ?? 1);
                 $blockingMaintenanceCount = $count;
@@ -191,16 +274,17 @@ final class DispatchResourceEligibility
         }
 
         $asset->loadMissing(['inspections', 'latestDvirInspection']);
+        $defectiveDvir = $this->inspectionReadiness->latestDefectiveDvir($asset);
         $inspectionBlocked = $needsClearance
-            ? $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection)
-            : $this->inspectionReadiness->hasUnsafeEvidence($asset->inspections, $asset->latestDvirInspection);
+            ? $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection, $defectiveDvir)
+            : $this->inspectionReadiness->hasUnsafeEvidence($asset->inspections, $asset->latestDvirInspection, $defectiveDvir);
         if ($inspectionBlocked) {
             $reasons[] = $needsClearance
                 ? 'A completed passing workshop inspection is required before activation; a later defect removes clearance.'
                 : 'Recorded failed inspection or DVIR defects must be cleared before assignment.';
         }
 
-        $activationConstraints = $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection)
+        $activationConstraints = $this->inspectionReadiness->lacksPassingClearance($asset->inspections, $asset->latestDvirInspection, $defectiveDvir)
             ? ['A passing workshop inspection is still required.']
             : [];
         $maintenanceDueAt = $needsClearance ? null : $this->preventiveMaintenance->dueBefore($asset, $job->scheduled_end);
@@ -260,67 +344,57 @@ final class DispatchResourceEligibility
         };
     }
 
-    /** @return array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool} */
-    private function credential(User $user, string $assignmentType, DispatchJob $job): array
+    private function roleQualifies(User $user, string $assignmentType): bool
     {
-        $kind = match ($assignmentType) {
-            'driver' => 'driver_license',
-            'crane_operator', 'operator', 'field_foreman', 'foreman', 'lead' => 'operator_certification',
-            default => null,
+        $expectedRole = $this->personnelRole($assignmentType);
+
+        return $expectedRole !== null && $user->hasRole($expectedRole->value);
+    }
+
+    /** @return array{value: string, label: string} */
+    private function accountStatus(User $user): array
+    {
+        return match (true) {
+            ! $user->is_active => ['value' => 'inactive', 'label' => 'Inactive'],
+            $user->suspended_at !== null => ['value' => 'suspended', 'label' => 'Suspended'],
+            default => ['value' => 'active', 'label' => 'Active'],
         };
+    }
 
-        if ($kind === null) {
-            return [
-                'kind' => null,
-                'label' => 'No credential required',
-                'status' => 'not_required',
-                'expires_at' => null,
-                'expires_soon' => false,
-            ];
-        }
+    /** @return array{value: string, label: string} */
+    public function recordedAvailability(User $user): array
+    {
+        $profile = $user->getRelationValue('personnelProfile');
+        $value = $profile instanceof PersonnelProfile ? $profile->availability_status : 'not_recorded';
 
-        $credentials = $this->credentials($user)
-            ->where('kind', $kind)
-            ->sortByDesc(static fn (PersonnelCredential $credential): string => $credential->expires_at?->toDateString() ?? '9999-12-31')
-            ->values();
-        $referenceAt = $job->scheduled_start ?? now();
-        $scheduledDate = $referenceAt->toDateString();
-        $valid = $credentials->first(static fn (PersonnelCredential $credential): bool => $credential->status === 'active'
-            && ($credential->issued_at === null || $credential->issued_at->toDateString() <= $scheduledDate)
-            && ($credential->expires_at === null || $credential->expires_at->toDateString() >= $scheduledDate));
-        $label = match ($kind) {
-            'driver_license' => 'Driver license',
-            default => 'Operator certification',
+        return ['value' => $value, 'label' => $this->availabilityLabel($value)];
+    }
+
+    /** @param  array{label: string, expires_at: string|null}  $credential */
+    private function expiredReason(array $credential): string
+    {
+        $expiresAt = (string) $credential['expires_at'];
+        $date = CredentialSummary::date($expiresAt);
+
+        return $expiresAt < now('Asia/Manila')->toDateString()
+            ? "{$credential['label']} expired {$date}."
+            : "{$credential['label']} expires {$date}, before this job starts.";
+    }
+
+    /** @param  array{kind: string|null, status: string, expires_at: string|null}  $credential */
+    private function standingCredentialReason(array $credential): string
+    {
+        $name = $credential['kind'] === 'driver_license' ? 'driver licence' : 'operator certification';
+
+        return match ($credential['status']) {
+            'missing' => "No {$name} recorded",
+            // Judged for a later day, it may only be ending, not yet expired.
+            'expired' => ucfirst($name)
+                .($credential['expires_at'] < now('Asia/Manila')->toDateString() ? ' expired ' : ' ends ')
+                .CredentialSummary::date((string) $credential['expires_at']),
+            'not_yet_valid' => ucfirst($name).' is not valid yet',
+            default => ucfirst($name).' is not active',
         };
-
-        if ($valid instanceof PersonnelCredential) {
-            return [
-                'kind' => $kind,
-                'label' => $label,
-                'status' => 'valid',
-                'expires_at' => $valid->expires_at?->toDateString(),
-                'expires_soon' => $valid->expiresSoon($referenceAt),
-            ];
-        }
-
-        $latest = $credentials->first();
-        if (! $latest instanceof PersonnelCredential) {
-            return ['kind' => $kind, 'label' => $label, 'status' => 'missing', 'expires_at' => null, 'expires_soon' => false];
-        }
-
-        $status = match (true) {
-            $latest->status !== 'active' => 'inactive',
-            $latest->issued_at !== null && $latest->issued_at->toDateString() > $scheduledDate => 'not_yet_valid',
-            default => 'expired',
-        };
-
-        return [
-            'kind' => $kind,
-            'label' => $label,
-            'status' => $status,
-            'expires_at' => $latest->expires_at?->toDateString(),
-            'expires_soon' => false,
-        ];
     }
 
     /** @return Collection<int, PersonnelCredential> */

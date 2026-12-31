@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Button, SegmentedTabs } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { ScheduleDisplay } from '../desk-toolbar';
@@ -21,9 +21,9 @@ export function DispatchDeskHeader({ desk }: { desk: DispatchDeskViewState }) {
         setPeriod,
         mode,
         search,
-        changeDesk,
         switchView,
-        toggleIntake,
+        leaveCardForDisplay,
+        openBookingForm,
         isSchedule,
     } = desk;
 
@@ -39,10 +39,15 @@ export function DispatchDeskHeader({ desk }: { desk: DispatchDeskViewState }) {
         >
             {/* The shell header already says "Dispatch". */}
             <h2 className="sr-only">Dispatch desk</h2>
-            <nav aria-label="Dispatch work views" className="min-w-0">
+            <nav
+                aria-label="Dispatch work views"
+                className="min-w-0 max-sm:w-full"
+            >
                 <SegmentedTabs
                     label="Dispatch work views"
                     role="group"
+                    // All four tabs fit a phone, so none is cut off the edge.
+                    className="max-sm:w-full max-sm:flex-wrap max-sm:[&>button]:flex-1 max-sm:[&>button]:gap-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-[13px]"
                     value={state.view}
                     onChange={switchView}
                     items={VIEW_ITEMS.map(({ value, label }) => ({
@@ -66,45 +71,29 @@ export function DispatchDeskHeader({ desk }: { desk: DispatchDeskViewState }) {
                     }))}
                 />
             </nav>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
                 {isSchedule && (
                     <ScheduleDisplay
                         mode={mode}
                         period={state.period}
-                        onMode={(value) => changeDesk(() => setMode(value))}
-                        onPeriod={(value) => changeDesk(() => setPeriod(value))}
+                        onMode={(value) => {
+                            leaveCardForDisplay();
+                            setMode(value);
+                        }}
+                        onPeriod={(value) => setPeriod(value)}
                     />
                 )}
-                {!headerCreateHandled && (canCreate || incomingCount > 0) && (
+                {!headerCreateHandled && canCreate && (
                     <Button
                         id="new-dispatch-trigger"
                         variant={
                             state.view === 'incoming' ? 'secondary' : 'primary'
                         }
                         size="sm"
-                        onClick={toggleIntake}
-                        aria-expanded={state.view === 'incoming'}
-                        aria-controls={
-                            state.view === 'incoming'
-                                ? 'incoming-work-panel'
-                                : undefined
-                        }
+                        onClick={openBookingForm}
                     >
-                        {state.view === 'incoming' ? (
-                            <X className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                            <Plus className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        <span className="sr-only sm:not-sr-only">
-                            {state.view === 'incoming'
-                                ? 'Back to schedule'
-                                : 'New dispatch'}
-                        </span>
-                        {incomingCount > 0 && state.view !== 'incoming' && (
-                            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ink/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
-                                {incomingCount}
-                            </span>
-                        )}
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        New dispatch
                     </Button>
                 )}
             </div>

@@ -31,7 +31,7 @@ final class UpdateSosIncidentLocation
             $this->audit->handle($actor, $incident, 'safety.sos_location_updated', $before, $incident->auditSnapshot());
 
             return $incident->fresh();
-        });
+        }, 3);
 
         DB::afterCommit(fn () => SosIncidentChanged::dispatch($updated, 'location_updated'));
 

@@ -7,6 +7,8 @@ export interface FuelVarianceBadgeProps {
     displayBurnRate?: string | number | null;
     displayBurnRateUnit?: string | null;
     isAnomaly?: boolean;
+    /** Why a flagged refuel was flagged; these lead instead of the quantity difference. */
+    headlines?: string[];
     compact?: boolean;
     className?: string;
 }
@@ -43,6 +45,7 @@ export function FuelVarianceBadge({
     displayBurnRate,
     displayBurnRateUnit,
     isAnomaly = false,
+    headlines = [],
     compact = false,
     className,
 }: FuelVarianceBadgeProps) {
@@ -81,9 +84,11 @@ export function FuelVarianceBadge({
                         aria-hidden="true"
                     />
                     <span className="tabular-nums">
-                        {quantityLabel
-                            ? `${formatSignedPercent(pct!)} vs requested · Anomaly`
-                            : 'Fuel anomaly'}
+                        {headlines.length > 0
+                            ? headlines.join(' · ')
+                            : quantityLabel
+                              ? `${formatSignedPercent(pct!)} vs requested · Anomaly`
+                              : 'Fuel anomaly'}
                     </span>
                 </span>
             );
@@ -153,9 +158,17 @@ export function FuelVarianceBadge({
                 {hasAnomaly && (
                     <span className="block font-semibold">Fuel anomaly</span>
                 )}
-                {quantityLabel && (
-                    <span className="block tabular-nums">{quantityLabel}</span>
-                )}
+                {headlines.length > 0
+                    ? headlines.map((headline) => (
+                          <span key={headline} className="block tabular-nums">
+                              {headline}
+                          </span>
+                      ))
+                    : quantityLabel && (
+                          <span className="block tabular-nums">
+                              {quantityLabel}
+                          </span>
+                      )}
                 {burnRateText && (
                     <span className="block tabular-nums">
                         Burn rate: {burnRateText}

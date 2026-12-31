@@ -7,6 +7,7 @@ import {
     useRef,
     useState,
 } from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { Button } from '@/components/ui';
 import { FleetAssetCategoryIcon } from '@/components/workspace/fleet/fleet-asset-category-icon';
 import {
@@ -16,10 +17,14 @@ import {
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import type { FleetAssetCategory } from '@/components/workspace/fleet/fleet-asset-classification';
 import {
+    describeUnmappedLocation,
     getFleetLocationFreshnessDescription,
     getFleetLocationFreshnessLabel,
     hasLocationCoordinates,
 } from '@/components/workspace/fleet/fleet-location-labels';
+import { mappedUnitStatus } from '@/components/workspace/fleet/fleet-readiness';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
+import { useScrollLock } from '@/hooks/use-scroll-lock';
 import { formatCoordinates } from '@/lib/coordinates';
 import { useTheme } from '@/lib/use-theme';
 import { cn } from '@/lib/utils';
@@ -83,11 +88,7 @@ function PreciseLocationDisplay({
                 aria-hidden="true"
             />
             <span className="min-w-0 truncate font-medium text-ink">
-                {isMapped
-                    ? locationName
-                    : location.recorded_location
-                      ? `No map position · Recorded location: ${location.recorded_location}`
-                      : 'No map position'}
+                {isMapped ? locationName : describeUnmappedLocation(location)}
             </span>
         </span>
     );
@@ -133,6 +134,9 @@ export function LiveTrackingMap({
     const fullscreenSurfaceRef = useRef<HTMLDivElement>(null);
     const locationListId = useId();
 
+    useScrollLock(isFullscreen);
+    useCloseForSos(() => setIsFullscreen(false));
+
     useEffect(() => {
         if (!isFullscreen) {
             return;
@@ -142,9 +146,6 @@ export function LiveTrackingMap({
             document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null;
-
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
 
         const focusFrame = window.requestAnimationFrame(() =>
             fullscreenSurfaceRef.current
@@ -209,7 +210,6 @@ export function LiveTrackingMap({
         return () => {
             window.cancelAnimationFrame(focusFrame);
             document.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = previousOverflow;
             previousActiveElement?.focus();
         };
     }, [isFullscreen]);
@@ -528,10 +528,9 @@ export function LiveTrackingMap({
                                     const category = classifyFleetAsset(
                                         location.asset!,
                                     );
-                                    const operationalStatus =
-                                        location.asset?.status_label ??
-                                        location.asset?.status ??
-                                        'Operational status unavailable';
+                                    const operationalStatus = mappedUnitStatus(
+                                        location.asset!,
+                                    );
                                     const freshnessLabel =
                                         getFleetLocationFreshnessLabel(
                                             location,
@@ -597,13 +596,28 @@ export function LiveTrackingMap({
                                                 <div className="min-w-0 flex-1">
                                                     <div className="min-w-0">
                                                         <div className="min-w-0">
-                                                            <span className="block truncate text-sm font-semibold text-ink">
-                                                                {location.asset
-                                                                    ?.code ??
-                                                                    location
+                                                            <span className="flex flex-wrap items-center gap-1.5">
+                                                                <span className="truncate text-sm font-semibold text-ink">
+                                                                    {location
                                                                         .asset
-                                                                        ?.name ??
-                                                                    'Asset'}
+                                                                        ?.code ??
+                                                                        location
+                                                                            .asset
+                                                                            ?.name ??
+                                                                        'Asset'}
+                                                                </span>
+                                                                <ActiveSosMark
+                                                                    assetId={
+                                                                        location
+                                                                            .asset
+                                                                            ?.id
+                                                                    }
+                                                                    jobId={
+                                                                        location
+                                                                            .job
+                                                                            ?.id
+                                                                    }
+                                                                />
                                                             </span>
                                                             <span className="mt-0.5 line-clamp-2 block text-xs leading-4 text-ink-soft">
                                                                 {location.asset

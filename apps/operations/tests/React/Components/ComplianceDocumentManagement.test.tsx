@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    fireEvent,
+    render,
+    screen,
+    within,
+    waitFor,
+} from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetDocumentsSection } from '@/components/workspace/fleet/fleet-documents-section';
@@ -9,6 +15,7 @@ import type {
     WorkspaceCapabilities,
     WorkspaceUserViewModel,
 } from '@/types/workspace';
+import { rosterLoaded, stubRosterFetch } from '../support/roster-fetch';
 
 const mockPost = vi.fn();
 const mockPatch = vi.fn();
@@ -179,26 +186,71 @@ describe('Compliance Document Management & RBAC Gating', () => {
     });
 
     describe('PersonnelWorkspaceSection', () => {
-        it('shows leave status and lets an administrator change availability', () => {
+        it('names the status filter when a search finds nothing under it', async () => {
+            stubRosterFetch([sampleUser]);
             render(
                 <PersonnelWorkspaceSection
-                    users={[
-                        {
-                            ...sampleUser,
-                            profile: {
-                                employee_number: 'EMP-7',
-                                availability_status: 'on_leave',
-                                emergency_contact_name: null,
-                                emergency_contact_phone: null,
-                            },
-                        },
-                    ]}
+                    users={[sampleUser]}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: /Expiring soon/i }),
+            );
+            fireEvent.change(
+                screen.getByPlaceholderText('Search personnel...'),
+                { target: { value: 'nobody' } },
+            );
+
+            expect(
+                await screen.findByText('No match under Expiring soon'),
+            ).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+            // Until the new answer is in, nothing is claimed about everyone.
+            expect(
+                screen.queryByText('No matching personnel or credentials'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByText('Loading credentials…'),
+            ).toBeInTheDocument();
+            await waitFor(() =>
+                expect(
+                    screen.getByRole('button', { name: /^All/ }),
+                ).toHaveAttribute('aria-pressed', 'true'),
+            );
+            expect(
+                screen.getByPlaceholderText('Search personnel...'),
+            ).toHaveValue('nobody');
+        });
+
+        it('shows leave status and lets an administrator change availability', async () => {
+            const users: WorkspaceUserViewModel[] = [
+                {
+                    ...sampleUser,
+                    profile: {
+                        employee_number: 'EMP-7',
+                        availability_status: 'on_leave',
+                        emergency_contact_name: null,
+                        emergency_contact_phone: null,
+                    },
+                },
+            ];
+            stubRosterFetch(users);
+            render(
+                <PersonnelWorkspaceSection
+                    users={users}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
+                />,
+            );
+            await rosterLoaded();
 
             expect(screen.getAllByText('On leave').length).toBeGreaterThan(0);
 
@@ -232,13 +284,16 @@ describe('Compliance Document Management & RBAC Gating', () => {
             );
         });
 
-        it('hides the profile editor from users who cannot manage personnel', () => {
+        it('hides the profile editor from users who cannot manage personnel', async () => {
+            const users: WorkspaceUserViewModel[] = [sampleUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser]}
+                    users={users}
                     capabilities={defaultCapabilities}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.queryByRole('button', {
@@ -246,16 +301,19 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 }),
             ).not.toBeInTheDocument();
         });
-        it('restricts mutating management actions for view-only users', () => {
+        it('restricts mutating management actions for view-only users', async () => {
+            const users: WorkspaceUserViewModel[] = [sampleUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: false,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.getAllByText('Juan Dela Cruz').length,
@@ -276,16 +334,19 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('allows credential management actions when user has manage_users capability', () => {
+        it('allows credential management actions when user has manage_users capability', async () => {
+            const users: WorkspaceUserViewModel[] = [sampleUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             // Mutating management actions MUST be visible
             expect(screen.getByText('Add Credential')).toBeInTheDocument();
@@ -299,16 +360,19 @@ describe('Compliance Document Management & RBAC Gating', () => {
             expect(screen.getByText('Remove credential')).toBeInTheDocument();
         });
 
-        it('opens Add Credential modal when clicking Add Credential button', () => {
+        it('opens Add Credential modal when clicking Add Credential button', async () => {
+            const users: WorkspaceUserViewModel[] = [sampleUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             fireEvent.click(screen.getByText('Add Credential'));
             expect(
@@ -324,7 +388,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('groups expired/missing credentials first and filters by status and search', () => {
+        it('groups expired/missing credentials first and filters by status and search', async () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -340,18 +404,21 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 validity_status: 'valid',
             };
 
+            const users: WorkspaceUserViewModel[] = [
+                { ...sampleUser, credentials: [validSample] },
+                secondUser,
+            ];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[
-                        { ...sampleUser, credentials: [validSample] },
-                        secondUser,
-                    ]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             const attentionGroup = screen.getByRole('region', {
                 name: 'Needs attention (Expired or missing)',
@@ -370,10 +437,12 @@ describe('Compliance Document Management & RBAC Gating', () => {
             fireEvent.click(
                 screen.getByRole('button', { name: /Needs attention/i }),
             );
+            await waitFor(() =>
+                expect(
+                    screen.queryByText('Juan Dela Cruz'),
+                ).not.toBeInTheDocument(),
+            );
             expect(screen.getByText('Maria Santos')).toBeInTheDocument();
-            expect(
-                screen.queryByText('Juan Dela Cruz'),
-            ).not.toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /^All/i }));
             fireEvent.change(
@@ -383,8 +452,12 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 },
             );
 
+            await waitFor(() =>
+                expect(
+                    screen.queryByText('Maria Santos'),
+                ).not.toBeInTheDocument(),
+            );
             expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
-            expect(screen.queryByText('Maria Santos')).not.toBeInTheDocument();
 
             fireEvent.click(screen.getByTestId('edit-credential-10'));
             expect(
@@ -394,7 +467,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('summarizes personnel and credentials across the full directory', () => {
+        it('summarizes personnel and credentials across the full directory', async () => {
             const reviewUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -412,12 +485,15 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 ],
             };
 
+            const users: WorkspaceUserViewModel[] = [sampleUser, reviewUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser, reviewUser]}
+                    users={users}
                     capabilities={defaultCapabilities}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.getByTestId('personnel-overview-people'),
@@ -433,16 +509,21 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toHaveTextContent(/1 expired\s*·\s*1 expiring soon/);
         });
 
-        it('keeps the first-credential action available in the compact empty state', () => {
+        it('keeps the first-credential action available in the compact empty state', async () => {
+            const users: WorkspaceUserViewModel[] = [
+                { ...sampleUser, credentials: [] },
+            ];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[{ ...sampleUser, credentials: [] }]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.getByText('No credentials on file'),
@@ -454,7 +535,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('filters the compliance matrix by personnel search query and opens row upload directly', () => {
+        it('filters the compliance matrix by personnel search query and opens row upload directly', async () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -465,15 +546,18 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 credentials: [],
             };
 
+            const users: WorkspaceUserViewModel[] = [sampleUser, secondUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser, secondUser]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
             expect(screen.getByText('Maria Santos')).toBeInTheDocument();
@@ -483,9 +567,11 @@ describe('Compliance Document Management & RBAC Gating', () => {
             );
             fireEvent.change(searchInput, { target: { value: 'Maria' } });
 
-            expect(
-                screen.queryByText('Juan Dela Cruz'),
-            ).not.toBeInTheDocument();
+            await waitFor(() =>
+                expect(
+                    screen.queryByText('Juan Dela Cruz'),
+                ).not.toBeInTheDocument(),
+            );
             expect(screen.getByText('Maria Santos')).toBeInTheDocument();
 
             fireEvent.click(
@@ -500,16 +586,19 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('displays the Core HR ownership note and removes credentials via Class B DestructiveDialog without window.confirm', () => {
+        it('displays the Core HR ownership note and removes credentials via Class B DestructiveDialog without window.confirm', async () => {
+            const users: WorkspaceUserViewModel[] = [sampleUser];
+            stubRosterFetch(users);
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser]}
+                    users={users}
                     capabilities={{
                         ...defaultCapabilities,
                         manage_users: true,
                     }}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.getByText(

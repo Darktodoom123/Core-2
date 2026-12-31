@@ -7,6 +7,8 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportType;
 use App\Platform\Reporting\Models\JobReport;
 use Generator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
 {
@@ -19,6 +21,11 @@ final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
     {
         return $actor->can(PermissionName::ReportsViewAll->value)
             || $actor->can(PermissionName::ReportsViewOwn->value);
+    }
+
+    public function dateBasisLabel(): string
+    {
+        return 'Day the work started, or the day the report was sent when no start was recorded';
     }
 
     public function headers(): array
@@ -34,12 +41,15 @@ final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
         ];
     }
 
+    public function count(User $actor, array $filters): int
+    {
+        return $this->query($actor, $filters)->count();
+    }
+
     public function rows(User $actor, array $filters): Generator
     {
-        $query = $this->applyDateFilters(JobReport::visibleTo($actor)->with(['job', 'author']), $filters);
-
         /** @var JobReport $report */
-        foreach ($query->orderByDesc('id')->lazyById(200) as $report) {
+        foreach ($this->query($actor, $filters)->with(['job', 'author'])->orderByDesc('id')->lazyById(200) as $report) {
             $hours = 0;
             if ($report->started_at !== null && $report->ended_at !== null) {
                 $hours = round($report->started_at->diffInMinutes($report->ended_at) / 60, 2);
@@ -52,8 +62,17 @@ final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
                 $report->author?->name,
                 $hours > 0 ? "{$hours} hrs" : 'Not recorded',
                 $report->work_summary,
-                $report->submitted_at?->toIso8601String() ?? $report->created_at?->toIso8601String(),
+                self::manila($report->submitted_at ?? $report->created_at),
             ];
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<JobReport>
+     */
+    private function query(User $actor, array $filters): Builder
+    {
+        return $this->applyDateFilters(JobReport::visibleTo($actor), $filters, DB::raw(JobReport::WORK_DAY));
     }
 }

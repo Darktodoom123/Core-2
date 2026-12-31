@@ -1631,6 +1631,8 @@ svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse) {
     }
 
     .ui-table-stack tr {
+        /* The compact row height would squash the stacked cells into each other. */
+        height: auto;
         padding-block: 0.5rem;
     }
 
@@ -1670,6 +1672,8 @@ svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse) {
     }
 
     .ui-table-container .ui-table-stack tr {
+        /* The compact row height would squash the stacked cells into each other. */
+        height: auto;
         padding-block: 0.5rem;
     }
 

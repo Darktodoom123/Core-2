@@ -6,6 +6,9 @@ import type {
 
 export { localDateTimeToIso };
 
+/** Draft key of the order that was left with changed times. */
+export const UNFINISHED_ORDER_KEY = 'incoming:unfinished-order';
+
 export type IncomingWorkItem = {
     key: string;
     mode: 'service' | 'rental';

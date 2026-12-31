@@ -46,7 +46,7 @@ export function ResourceGroup({
                     <span className="text-ink-soft">{icon}</span>
                     <span>{label}</span>
                 </h5>
-                <span className="inline-flex items-center rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-soft tabular-nums">
+                <span className="inline-flex items-center rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink-soft tabular-nums">
                     {children.length}
                 </span>
             </div>
@@ -75,7 +75,7 @@ export function Placeholder({
             {icon}
             <div className="min-w-0">
                 <p className="text-xs font-medium text-ink">{label}</p>
-                <p className="mt-0.5 text-[11px] text-ink-soft">{subtitle}</p>
+                <p className="mt-0.5 text-xs text-ink-soft">{subtitle}</p>
             </div>
         </div>
     );

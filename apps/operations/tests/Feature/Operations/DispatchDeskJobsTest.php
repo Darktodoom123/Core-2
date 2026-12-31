@@ -132,9 +132,25 @@ it('rejects invalid query parameters', function (array $query, string $field): v
     [['view' => 'history', 'q' => ['bad']], 'q'],
     [['view' => 'history', 'q' => str_repeat('a', 201)], 'q'],
     [['view' => 'schedule'], 'ends_after'],
+    [['view' => 'schedule', 'attention' => 0], 'ends_after'],
+    [['view' => 'schedule', 'attention' => 1, 'ends_after' => '2026-09-06T00:00:00Z'], 'starts_before'],
     [['view' => 'schedule', 'ends_after' => 'tomorrow', 'starts_before' => 'next week'], 'ends_after'],
     [['view' => 'schedule', 'ends_after' => '2026-09-06T00:00:00Z', 'starts_before' => '2026-09-05T00:00:00Z'], 'starts_before'],
 ]);
+
+it('lists what needs attention on every date, as the desk asks for it', function (): void {
+    $user = deskJobsUser();
+    $soon = deskJobsFixture($user, ['status' => 'draft', 'scheduled_start' => now()->addDay(), 'scheduled_end' => now()->addDay()->addHours(4)]);
+    $far = deskJobsFixture($user, ['status' => 'draft', 'scheduled_start' => now()->addMonths(3), 'scheduled_end' => now()->addMonths(3)->addHours(4)]);
+
+    // Exactly what dispatchSearchParams() sends: an empty search and no dates.
+    $response = $this->actingAs($user)
+        ->getJson('/operations/dispatch-desk/jobs?view=schedule&q=&source=all&page=1&attention=1')
+        ->assertOk();
+
+    expect($response->json('total'))->toBe($response->json('attention_total'))
+        ->and(array_column($response->json('jobs'), 'id'))->toEqualCanonicalizing([$soon->id, $far->id]);
+});
 
 it('shows a direct dispatch picked for a late local hour on that local day in the schedule', function (): void {
     $user = deskJobsUser();
@@ -174,9 +190,11 @@ it('returns server desk_counts including accepted jobs in in_progress and shares
         ->getJson('/operations/dispatch-desk/jobs?view=in-progress')
         ->assertOk();
 
+    // All three are past their planned end, so each needs attention once (FR-DSP-053).
     expect($response->json('desk_counts'))->toBe([
         'in_progress' => 2,
-        'needs_attention' => 1,
+        'needs_attention' => 3,
+        'needs_assignment' => 1,
     ]);
 
     // Subpages (dispatch detail and account) receive live sidebar badges from WorkspaceBadgesQuery.
@@ -190,4 +208,58 @@ it('returns server desk_counts including accepted jobs in in_progress and shares
         ->assertOk();
     expect($account->viewData('page')['props']['badges']['jobs'] ?? null)->toBe(3);
     expect($accepted->id)->toBeGreaterThan(0);
+});
+
+it('returns every job of a calendar window in one answer while the list still pages', function (): void {
+    $user = deskJobsUser();
+    for ($index = 0; $index < 30; $index++) {
+        deskJobsFixture($user, ['status' => 'scheduled']);
+    }
+    deskJobsFixture($user, ['status' => 'scheduled', 'scheduled_start' => '2026-11-20 00:00:00', 'scheduled_end' => '2026-11-20 02:00:00']);
+    $window = ['view' => 'schedule', 'ends_after' => '2026-08-31T00:00:00+08:00', 'starts_before' => '2026-10-12T00:00:00+08:00'];
+
+    $list = $this->actingAs($user)->getJson('/operations/dispatch-desk/jobs?'.http_build_query($window))
+        ->assertOk()->assertJsonCount(25, 'jobs')->assertJsonPath('last_page', 2)->assertJsonPath('truncated', false);
+    $calendar = $this->getJson('/operations/dispatch-desk/jobs?'.http_build_query([...$window, 'calendar' => 1, 'page' => 2]))
+        ->assertOk()->assertJsonCount(30, 'jobs')->assertJsonPath('total', 30)
+        ->assertJsonPath('current_page', 1)->assertJsonPath('last_page', 1)->assertJsonPath('truncated', false);
+
+    expect(array_keys($calendar->json()))->toBe(array_keys($list->json()))
+        ->and(array_keys($calendar->json('jobs.0')))->toBe(array_keys($list->json('jobs.0')));
+});
+
+it('says when a calendar window holds more jobs than one answer carries', function (): void {
+    $user = deskJobsUser();
+    $row = collect(deskJobsFixture($user, ['status' => 'scheduled'])->getRawOriginal())->except('id')->all();
+    foreach (array_chunk(range(1, 500), 50) as $chunk) {
+        DispatchJob::query()->insert(array_map(static fn (int $number): array => [...$row, 'reference' => "DESK-BULK-{$number}"], $chunk));
+    }
+
+    $this->actingAs($user)->getJson('/operations/dispatch-desk/jobs?'.http_build_query([
+        'view' => 'schedule', 'calendar' => 1, 'ends_after' => '2026-09-05T00:00:00Z', 'starts_before' => '2026-09-06T00:00:00Z',
+    ]))->assertOk()->assertJsonCount(500, 'jobs')->assertJsonPath('total', 501)
+        ->assertJsonPath('truncated', true)->assertJsonPath('last_page', 1);
+});
+
+it('requires a calendar window of at most six weeks', function (array $query, string $field): void {
+    $this->actingAs(deskJobsUser())->getJson('/operations/dispatch-desk/jobs?'.http_build_query(['calendar' => 1, ...$query]))
+        ->assertUnprocessable()->assertJsonValidationErrors($field);
+})->with([
+    'no window' => [['view' => 'schedule'], 'ends_after'],
+    'no window with the attention filter' => [['view' => 'schedule', 'attention' => 1], 'starts_before'],
+    'over 42 days' => [['view' => 'schedule', 'ends_after' => '2026-09-01T00:00:00Z', 'starts_before' => '2026-10-13T00:00:01Z'], 'starts_before'],
+    'not a calendar view' => [['view' => 'history', 'ends_after' => '2026-09-01T00:00:00Z', 'starts_before' => '2026-09-02T00:00:00Z'], 'calendar'],
+]);
+
+it('orders history by the day each job closed, newest first', function (): void {
+    $user = deskJobsUser();
+    $older = deskJobsFixture($user, ['reference' => 'CLOSED-FIRST']);
+    $newer = deskJobsFixture($user, ['reference' => 'CANCELLED-LATER', 'status' => 'cancelled']);
+    $older->forceFill(['completed_at' => '2026-09-01 01:00:00', 'updated_at' => '2026-09-20 01:00:00'])->saveQuietly();
+    $newer->forceFill(['cancelled_at' => '2026-09-10 01:00:00', 'updated_at' => '2026-09-11 01:00:00'])->saveQuietly();
+
+    $this->actingAs($user)->getJson('/operations/dispatch-desk/jobs?view=history')
+        ->assertOk()
+        ->assertJsonPath('jobs.0.id', $newer->id)
+        ->assertJsonPath('jobs.1.id', $older->id);
 });

@@ -15,6 +15,7 @@ import type {
     WorkspaceCapabilities,
     WorkspaceUserViewModel,
 } from '@/types/workspace';
+import { rosterLoaded, stubRosterFetch } from './support/roster-fetch';
 
 vi.mock('@inertiajs/react', () => ({
     router: {
@@ -534,13 +535,16 @@ describe('iframe attachment preview guards', () => {
         'javascript:alert(1)',
     ])(
         'blocks unsafe attachment URL (%s) in PersonnelWorkspaceSection table and preview modals',
-        (unsafeUrl) => {
+        async (unsafeUrl) => {
+            const users = [makePersonnelUser(unsafeUrl, 'image/png')];
+            stubRosterFetch(users);
             const { unmount } = render(
                 <PersonnelWorkspaceSection
-                    users={[makePersonnelUser(unsafeUrl, 'image/png')]}
+                    users={users}
                     capabilities={baseCapabilities}
                 />,
             );
+            await rosterLoaded();
 
             expect(
                 screen.queryByTestId('download-credential-10'),
@@ -558,12 +562,15 @@ describe('iframe attachment preview guards', () => {
 
             unmount();
 
+            const pdfUsers = [makePersonnelUser(unsafeUrl, 'application/pdf')];
+            stubRosterFetch(pdfUsers);
             render(
                 <PersonnelWorkspaceSection
-                    users={[makePersonnelUser(unsafeUrl, 'application/pdf')]}
+                    users={pdfUsers}
                     capabilities={baseCapabilities}
                 />,
             );
+            await rosterLoaded();
 
             fireEvent.click(screen.getByTestId('preview-credential-10'));
             const pdfDialog = screen.getByRole('dialog');
@@ -578,18 +585,21 @@ describe('iframe attachment preview guards', () => {
         },
     );
 
-    it('renders verified attachment URLs in PersonnelWorkspaceSection table and preview modals', () => {
+    it('renders verified attachment URLs in PersonnelWorkspaceSection table and preview modals', async () => {
+        const users = [
+            makePersonnelUser(
+                '/operations/attachments/501/download',
+                'application/pdf',
+            ),
+        ];
+        stubRosterFetch(users);
         render(
             <PersonnelWorkspaceSection
-                users={[
-                    makePersonnelUser(
-                        '/operations/attachments/501/download',
-                        'application/pdf',
-                    ),
-                ]}
+                users={users}
                 capabilities={baseCapabilities}
             />,
         );
+        await rosterLoaded();
 
         expect(screen.getByTestId('download-credential-10')).toHaveAttribute(
             'href',

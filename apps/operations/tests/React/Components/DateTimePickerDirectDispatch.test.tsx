@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { DirectDispatchView } from '@/components/workspace/direct-dispatch/direct-dispatch-view';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 
 describe('DateTimePicker inside DirectDispatchView', () => {
     beforeEach(() => {
+        discardDrafts('');
         (router as unknown as { on?: unknown }).on = vi.fn(() => vi.fn());
     });
 
@@ -135,6 +137,25 @@ describe('DateTimePicker inside DirectDispatchView', () => {
             ).not.toBeInTheDocument();
         });
         expect(onClose).not.toHaveBeenCalled();
+    });
+});
+
+describe('DirectDispatchView layout', () => {
+    beforeEach(() => {
+        discardDrafts('');
+        (router as unknown as { on?: unknown }).on = vi.fn(() => vi.fn());
+    });
+
+    it('shows availability where the workflow guide was', () => {
+        render(<DirectDispatchView clients={[]} onClose={vi.fn()} />);
+
+        expect(
+            screen.queryByText('How dispatches progress'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getAllByRole('region', { name: 'Availability' })[0],
+        ).toHaveTextContent('Choose a start and end time to see what is free.');
+        expect(screen.getAllByRole('status')).toHaveLength(1);
     });
 });
 

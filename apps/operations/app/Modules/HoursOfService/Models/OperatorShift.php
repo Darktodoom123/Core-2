@@ -117,6 +117,12 @@ class OperatorShift extends Model
             ->latestOfMany('started_at');
     }
 
+    /** The duty still running; a closed shift has none. */
+    public function runningDutyLog(): ?OperatorDutyLog
+    {
+        return $this->status->isOpen() ? $this->activeDutyLog : null;
+    }
+
     /**
      * @param  Builder<OperatorShift>  $query
      * @return Builder<OperatorShift>

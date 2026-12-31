@@ -3,12 +3,15 @@ import type { LucideIcon } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
 import { Button, InlineNotice } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
+import { FleetChecklistSummary } from '@/components/workspace/fleet/fleet-checklist-summary';
 import { FleetEmptyState } from '@/components/workspace/fleet/fleet-detail-primitives';
+import { setHistoryDays } from '@/components/workspace/fleet/use-fleet-dvir-log';
 import type {
     FleetDvirAssetRef,
     FleetDvirCategory,
     FleetDvirRange,
     FleetDvirScope,
+    FleetHistoryPeriod,
 } from '@/components/workspace/fleet/use-fleet-dvir-log';
 import { useCursorFeed } from '@/hooks/use-cursor-feed';
 import { formatDateTime, humanize } from '@/lib/formatters';
@@ -59,6 +62,7 @@ interface RecordQuery<TState extends string> {
 export function fleetRecordParams<TState extends string>(
     query: RecordQuery<TState>,
     stateParam: string,
+    period?: FleetHistoryPeriod,
 ): URLSearchParams {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
     const search = query.search.trim();
@@ -66,8 +70,6 @@ export function fleetRecordParams<TState extends string>(
         ['scope', query.scope, query.scope !== 'all'],
         [stateParam, query.state, query.state !== 'all'],
         ['category', query.category, query.category !== 'all'],
-        ['days', query.range, query.range !== 'all'],
-        ['search', search, search !== ''],
     ];
 
     entries.forEach(([key, value, keep]) => {
@@ -75,6 +77,11 @@ export function fleetRecordParams<TState extends string>(
             params.set(key, value);
         }
     });
+    setHistoryDays(params, query.range, period);
+
+    if (search !== '') {
+        params.set('search', search);
+    }
 
     return params;
 }
@@ -92,6 +99,7 @@ interface RecordLogProps<
     emptyIcon: LucideIcon;
     emptyTitle: string;
     itemLabel: string;
+    period?: FleetHistoryPeriod;
     initialScope: FleetDvirScope;
     renderRecord: (record: TRecord) => React.ReactNode;
 }
@@ -108,6 +116,7 @@ function FleetRecordLog<TRecord extends { id: number }, TState extends string>({
     emptyTitle,
     itemLabel,
     initialScope,
+    period,
     renderRecord,
 }: RecordLogProps<TRecord, TState>) {
     const id = useId();
@@ -118,9 +127,17 @@ function FleetRecordLog<TRecord extends { id: number }, TState extends string>({
         range: 'all',
         search: '',
     });
+    const everyDate = period === null;
+    const from = period?.from;
+    const to = period?.to;
     const params = useMemo(
-        () => fleetRecordParams(query, stateParam),
-        [query, stateParam],
+        () =>
+            fleetRecordParams(
+                query,
+                stateParam,
+                from && to ? { from, to } : everyDate ? null : undefined,
+            ),
+        [query, stateParam, everyDate, from, to],
     );
     const feed = useCursorFeed<TRecord>(
         endpoint,
@@ -216,7 +233,12 @@ function FleetRecordLog<TRecord extends { id: number }, TState extends string>({
                 <form
                     onSubmit={handleSubmit}
                     aria-label={`Filter ${title.toLowerCase()}`}
-                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end"
+                    className={cn(
+                        'grid gap-3 sm:grid-cols-2 lg:items-end',
+                        period === undefined
+                            ? 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]'
+                            : 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]',
+                    )}
                 >
                     <div className="flex flex-col gap-1">
                         <label
@@ -259,26 +281,28 @@ function FleetRecordLog<TRecord extends { id: number }, TState extends string>({
                             ))}
                         </select>
                     </div>
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor={`${id}-range`}
-                            className="text-xs font-medium text-ink-soft"
-                        >
-                            Period
-                        </label>
-                        <select
-                            id={`${id}-range`}
-                            name="range"
-                            defaultValue={query.range}
-                            className={fieldClass}
-                        >
-                            {RANGE_OPTIONS.map(([value, label]) => (
-                                <option key={value} value={value}>
-                                    {label}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    {period === undefined && (
+                        <div className="flex flex-col gap-1">
+                            <label
+                                htmlFor={`${id}-range`}
+                                className="text-xs font-medium text-ink-soft"
+                            >
+                                Period
+                            </label>
+                            <select
+                                id={`${id}-range`}
+                                name="range"
+                                defaultValue={query.range}
+                                className={fieldClass}
+                            >
+                                {RANGE_OPTIONS.map(([value, label]) => (
+                                    <option key={value} value={value}>
+                                        {label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <Button type="submit" variant="secondary" size="sm">
                         Apply filters
                     </Button>
@@ -407,6 +431,8 @@ const RESULT_TONE: Record<string, string> = {
 };
 
 export interface FleetHistoryLogProps {
+    /** Given by Reports; the log then has no range of its own. */
+    period?: FleetHistoryPeriod;
     initialScope?: FleetDvirScope;
     onOpenAsset?: (assetId: number) => void;
 }
@@ -414,6 +440,7 @@ export interface FleetHistoryLogProps {
 /** Fleet-wide workshop inspection log (FR-AST-003). */
 export function FleetInspectionLog({
     initialScope = 'all',
+    period,
     onOpenAsset,
 }: FleetHistoryLogProps) {
     return (
@@ -433,6 +460,7 @@ export function FleetInspectionLog({
             emptyTitle="No workshop inspections match these filters."
             itemLabel="inspections"
             initialScope={initialScope}
+            period={period}
             renderRecord={(inspection) => (
                 <AssetRecordHeader
                     asset={inspection.asset}
@@ -459,6 +487,7 @@ export function FleetInspectionLog({
                         {inspection.technician_name &&
                             ` · Recorded by ${inspection.technician_name}`}
                     </p>
+                    <FleetChecklistSummary inspection={inspection} />
                     {inspection.findings && (
                         <p className="mt-1.5 rounded-md bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
                             {inspection.findings}
@@ -479,6 +508,7 @@ export interface FleetMaintenanceRecord extends MaintenanceWorkOrderViewModel {
 /** Fleet-wide maintenance work order log (FR-AST-004). */
 export function FleetMaintenanceLog({
     initialScope = 'all',
+    period,
     onOpenAsset,
 }: FleetHistoryLogProps) {
     return (
@@ -499,6 +529,7 @@ export function FleetMaintenanceLog({
             emptyTitle="No work orders match these filters."
             itemLabel="work orders"
             initialScope={initialScope}
+            period={period}
             renderRecord={(order) => (
                 <AssetRecordHeader
                     asset={order.asset}
@@ -531,6 +562,11 @@ export function FleetMaintenanceLog({
                                 ? ` · Released ${formatDateTime(order.released_at, '')}${order.release_verified_by_name ? ` by ${order.release_verified_by_name}` : ''}`
                                 : ' · Still open'}
                         </span>
+                        {order.released_at && !order.completed_at && (
+                            <span className="font-semibold text-warning-strong">
+                                {' · No repair recorded'}
+                            </span>
+                        )}
                     </p>
                     {order.release_override_reason && (
                         <p className="mt-1.5 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-ink">

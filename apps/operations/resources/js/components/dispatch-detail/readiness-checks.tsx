@@ -16,8 +16,21 @@ const TARGETS: Record<ReadinessCheck['id'], string> = {
     before: '#assignment-summary',
 };
 
-function StateIcon({ state }: { state: CheckState }) {
+function stateText({ state, danger }: ReadinessCheck): string {
+    return danger ? `${STATE_TEXT[state]}, with a danger` : STATE_TEXT[state];
+}
+
+function StateIcon({ state, danger }: { state: CheckState; danger: boolean }) {
     const className = 'mt-0.5 size-4 shrink-0';
+
+    if (danger) {
+        return (
+            <AlertTriangle
+                className={cn(className, 'text-danger')}
+                aria-hidden="true"
+            />
+        );
+    }
 
     switch (state) {
         case 'done':
@@ -61,6 +74,7 @@ export function ReadinessChecks({
     pageHref = '',
     stacked = false,
     interactive = true,
+    idPrefix,
 }: {
     checks: ReadinessCheck[];
     pageHref?: string;
@@ -72,6 +86,8 @@ export function ReadinessChecks({
      * `#equipment-candidates` anchors while keeping external `check.fix` links.
      */
     interactive?: boolean;
+    /** Gives each line an id (`{prefix}-{check}`) a disabled button can point to. */
+    idPrefix?: string;
 }) {
     return (
         // v3 M14 "Ready to activate?": one grey box, one line per check.
@@ -87,11 +103,15 @@ export function ReadinessChecks({
                 {checks.map((check) => (
                     <li
                         key={check.id}
+                        id={idPrefix ? `${idPrefix}-${check.id}` : undefined}
                         data-check={check.id}
                         data-state={check.state}
                         className="flex min-w-0 items-start gap-2.5"
                     >
-                        <StateIcon state={check.state} />
+                        <StateIcon
+                            state={check.state}
+                            danger={check.danger !== undefined}
+                        />
                         <div className="min-w-0">
                             {interactive ? (
                                 <a
@@ -100,17 +120,26 @@ export function ReadinessChecks({
                                 >
                                     {check.title}
                                     <span className="sr-only">
-                                        : {STATE_TEXT[check.state]}
+                                        : {stateText(check)}
                                     </span>
                                 </a>
                             ) : (
                                 <span className="inline-flex items-center text-sm leading-[17px] font-semibold text-ink">
                                     {check.title}
                                     <span className="sr-only">
-                                        : {STATE_TEXT[check.state]}
+                                        : {stateText(check)}
                                     </span>
                                 </span>
                             )}
+                            {check.danger?.map((line) => (
+                                <p
+                                    key={line}
+                                    data-check-danger
+                                    className="mt-0.5 text-xs leading-[15px] font-semibold text-danger-strong"
+                                >
+                                    {line}
+                                </p>
+                            ))}
                             <p
                                 className={cn(
                                     'mt-0.5 text-xs leading-[15px]',
@@ -122,6 +151,22 @@ export function ReadinessChecks({
                             >
                                 {check.detail}
                             </p>
+                            {check.notes?.map((note) => (
+                                <p
+                                    key={note}
+                                    className="mt-1 text-xs leading-[15px] font-semibold break-words text-warning-strong"
+                                >
+                                    {note}
+                                </p>
+                            ))}
+                            {check.more?.map((blocker) => (
+                                <p
+                                    key={blocker}
+                                    className="mt-1 text-xs leading-[15px] text-warning"
+                                >
+                                    {blocker}
+                                </p>
+                            ))}
                             {check.fix && (
                                 <Link
                                     href={check.fix.href}

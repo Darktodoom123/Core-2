@@ -610,7 +610,8 @@ final class TransitionFuelRequest
         }
 
         try {
-            return Carbon::parse($dispensedAtInput);
+            // The column holds UTC wall time, so an offset must be applied before saving.
+            return Carbon::parse($dispensedAtInput)->utc();
         } catch (\Throwable) {
             return null;
         }

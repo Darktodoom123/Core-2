@@ -30,7 +30,7 @@ class AssetWeeklyReportController extends Controller
         $report = null;
         if (isset($validated['asset_id'])) {
             $asset = $this->resolveAsset($request, (int) $validated['asset_id']);
-            $report = $builder->build($actor, $asset, AssetWeeklyReportBuilder::weekStart($validated['week'] ?? null));
+            $report = $builder->build($actor, $asset, AssetWeeklyReportBuilder::weekStart($validated['from'] ?? $validated['week'] ?? null));
         }
 
         return response()->json(['assets' => $assets, 'report' => $report]);
@@ -46,7 +46,7 @@ class AssetWeeklyReportController extends Controller
     ): Response {
         $validated = $this->validated($request, requireFormat: true);
         $asset = $this->resolveAsset($request, $asset->id);
-        $report = $builder->build($request->user(), $asset, AssetWeeklyReportBuilder::weekStart($validated['week'] ?? null));
+        $report = $builder->build($request->user(), $asset, AssetWeeklyReportBuilder::weekStart($validated['from'] ?? $validated['week'] ?? null));
         $format = $validated['format'];
         $filename = sprintf('asset-%s-week-%s.%s', Str::slug($asset->code) ?: $asset->id, $report['week']['start'], $format);
 
@@ -86,6 +86,7 @@ class AssetWeeklyReportController extends Controller
         return $request->validate([
             'asset_id' => ['sometimes', 'nullable', 'integer'],
             'week' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'format' => [$requireFormat ? 'required' : 'sometimes', 'string', 'in:pdf,csv'],
         ]);
     }

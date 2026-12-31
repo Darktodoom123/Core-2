@@ -76,6 +76,7 @@ export {
     nowMarkerPercent,
     upcomingJobs,
     dispatchDetailHref,
+    TODAY_URL,
 } from './manager-dashboard-model.schedule';
 
 /**
@@ -161,7 +162,7 @@ export function buildManagerQueue(
             fuelRequestItem(request, nextStep, now),
         );
 
-    const anomalies = fuelAnomalyItem(input.fuelRequests);
+    const anomalies = fuelAnomalyItem(input.fuelRequests, input.flaggedRefuels);
 
     return [
         ...sos,

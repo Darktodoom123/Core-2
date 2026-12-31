@@ -4,6 +4,7 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Support\InspectionChecklist;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -21,7 +22,7 @@ it('requires post-repair passing inspection before a blocking work order can rel
     $workId = $response->json('data.id');
     $this->actingAs($technician)->postJson("/operations/maintenance/{$workId}/release", ['work_performed' => ['Replaced hose']])->assertUnprocessable();
     $this->actingAs($technician)->postJson("/operations/maintenance/{$workId}/complete", ['work_performed' => ['Replaced hose']])->assertOk();
-    $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", ['type' => 'post_repair', 'result' => 'passed', 'checklist' => ['hydraulics' => true]])->assertCreated();
+    $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", ['type' => 'post_repair', 'result' => 'passed', 'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), "work_order_{$workId}" => true]])->assertCreated();
     $this->actingAs($technician)->postJson("/operations/maintenance/{$workId}/release", ['work_performed' => ['Replaced hose'], 'parts' => ['H-100']])->assertOk();
     expect($asset->refresh()->status)->toBe(AssetStatus::ReadyForService);
 });
@@ -41,8 +42,9 @@ it('requires dedicated post-repair verification instead of a routine or workshop
     $this->postJson("{$prefix}/maintenance/{$workId}/complete", [
         'work_performed' => ['Replaced brakes'],
     ])->assertOk();
+    $checklist = array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true);
     $this->postJson("{$prefix}/assets/{$asset->id}/inspections", [
-        'type' => $type, 'result' => 'passed', 'checklist' => ['brakes' => true],
+        'type' => $type, 'result' => 'passed', 'checklist' => $checklist,
     ])->assertCreated();
 
     $this->postJson("{$prefix}/maintenance/{$workId}/release", [
@@ -52,7 +54,7 @@ it('requires dedicated post-repair verification instead of a routine or workshop
     expect($asset->maintenanceWorkOrders()->findOrFail($workId)->released_at)->toBeNull();
 
     $this->postJson("{$prefix}/assets/{$asset->id}/inspections", [
-        'type' => 'post_repair', 'result' => 'passed', 'checklist' => ['brakes' => true],
+        'type' => 'post_repair', 'result' => 'passed', 'checklist' => [...$checklist, "work_order_{$workId}" => true],
     ])->assertCreated();
     $this->postJson("{$prefix}/maintenance/{$workId}/release", [
         'work_performed' => ['Replaced brakes'],
@@ -74,7 +76,7 @@ it('rejects web release of blocking work order when persisted repair completion 
     $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", [
         'type' => 'post_repair',
         'result' => 'passed',
-        'checklist' => ['cable' => true],
+        'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), 'cable' => true],
     ])->assertCreated();
 
     // Release must be rejected with completed_at validation error
@@ -109,7 +111,7 @@ it('rejects web release request attempting to substitute an earlier completed_at
     $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", [
         'type' => 'post_repair',
         'result' => 'passed',
-        'checklist' => ['motor' => true],
+        'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), 'motor' => true, "work_order_{$workId}" => true],
     ])->assertCreated();
 
     // Release attempts to substitute earlier completed_at 08:30 (before 09:00)
@@ -142,7 +144,7 @@ it('rejects web release when passing inspection completed before recorded repair
     $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", [
         'type' => 'post_repair',
         'result' => 'passed',
-        'checklist' => ['seals' => true],
+        'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), 'seals' => true],
     ])->assertCreated();
 
     // Repair completed at 08:30
@@ -187,7 +189,7 @@ it('permits web release when passing inspection completed after recorded repair 
     $this->actingAs($technician)->postJson("/operations/assets/{$asset->id}/inspections", [
         'type' => 'post_repair',
         'result' => 'passed',
-        'checklist' => ['cylinder' => true],
+        'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), 'cylinder' => true, "work_order_{$workId}" => true],
     ])->assertCreated();
 
     // Release at 08:40 succeeds

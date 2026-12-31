@@ -10,6 +10,7 @@ use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Models\UnitLink;
+use App\Shared\Assets\Support\InspectionChecklist;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Broadcasting\Broadcasters\Broadcaster;
 use Illuminate\Broadcasting\BroadcastException;
@@ -303,7 +304,7 @@ it('requires post-repair verification to release a lockout even after a passing 
     $this->actingAs($manager)->postJson("/operations/assets/{$asset->id}/inspections", [
         'type' => 'post_repair',
         'result' => 'passed',
-        'checklist' => ['brakes' => true],
+        'checklist' => [...array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true), "work_order_{$workOrder->id}" => true],
     ])->assertCreated();
 
     // Release after dedicated post-repair verification succeeds.

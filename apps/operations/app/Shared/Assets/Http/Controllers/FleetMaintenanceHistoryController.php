@@ -34,7 +34,7 @@ final class FleetMaintenanceHistoryController extends Controller
             'override' => $query->whereNotNull('release_override_reason'),
             default => null,
         };
-        FleetHistoryAssetFilter::applyDays($query, $request, 'created_at');
+        FleetHistoryAssetFilter::applyDays($query, $request, 'created_at', FleetHistoryAssetFilter::MAINTENANCE_DAY);
 
         return response()->json(KeysetPage::respond(
             $query,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { notificationTarget } from '@/components/workspace/notification-center-popover';
+import { presentNotification } from '@/components/workspace/notification-center-popover.helpers';
 import type { NotificationViewModel } from '@/types/workspace';
 
 function notification(
@@ -70,15 +71,21 @@ describe('notificationTarget', () => {
         ).toEqual({ section: 'fuel' });
     });
 
-    it('opens Assign hours history for an HoS cap alert', () => {
+    it('opens that operator in the Reports hours log for an HoS cap alert', () => {
         expect(
             notificationTarget(
                 notification('safety.hos_cap_reached', { operator_id: 5 }),
             ),
-        ).toEqual({ section: 'assign', params: { assign_tab: 'hours' } });
+        ).toEqual({
+            section: 'reports',
+            params: { report: 'hours', operator_id: '5' },
+        });
+        expect(
+            notificationTarget(notification('safety.hos_cap_reached')),
+        ).toEqual({ section: 'reports', params: { report: 'hours' } });
     });
 
-    it('avoids hidden assign section for HoS cap alerts when user lacks assign navigation', () => {
+    it('avoids hidden sections for HoS cap alerts when user lacks reports navigation', () => {
         expect(
             notificationTarget(
                 notification('safety.hos_cap_reached', { operator_id: 5 }),
@@ -120,9 +127,53 @@ describe('notificationTarget', () => {
             params: { asset_search: 'CRN-LOCK-01' },
         });
     });
+
+    it('opens the exact unit a maintenance or permit alert names', () => {
+        expect(
+            notificationTarget(
+                notification('maintenance.permit_expiring', {
+                    asset_code: 'CRN-07',
+                    operational_asset_id: 7,
+                    due_on: '2027-01-10',
+                }),
+            ),
+        ).toEqual({ section: 'assets', params: { asset: '7' } });
+    });
+
+    it('falls back to a code search when the unit id is unusable', () => {
+        expect(
+            notificationTarget(
+                notification('maintenance.pm_overdue', {
+                    asset_code: 'CRN-07',
+                    operational_asset_id: 'x',
+                }),
+            ),
+        ).toEqual({ section: 'assets', params: { asset_search: 'CRN-07' } });
+    });
+
     it('returns null for notifications with no destination', () => {
         expect(
             notificationTarget(notification('system.maintenance')),
         ).toBeNull();
+    });
+});
+
+describe('presentNotification for fleet due dates', () => {
+    it.each([
+        ['maintenance.pm_due_soon', 'Maintenance due soon', 'warning'],
+        ['maintenance.pm_overdue', 'Maintenance overdue', 'critical'],
+        ['maintenance.permit_expiring', 'Permit expires soon', 'warning'],
+        ['maintenance.permit_expired', 'Permit expired', 'critical'],
+    ])('titles %s in plain words', (event, title, tone) => {
+        expect(
+            presentNotification(
+                notification(event, { message: 'CRN-07 needs a look.' }),
+            ),
+        ).toMatchObject({
+            title,
+            tone,
+            message: 'CRN-07 needs a look.',
+            category: 'safety',
+        });
     });
 });

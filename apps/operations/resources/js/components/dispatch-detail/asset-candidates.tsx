@@ -1,7 +1,7 @@
-import type { CancelToken } from '@inertiajs/core';
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { Search } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -14,7 +14,28 @@ import {
     EmptyCategories,
     RowTag,
 } from './candidate-list';
+import { CandidateSearchFailed } from './candidate-search-failed';
+import { ASSET_KINDS } from './crew-need';
+import type { AssetKind } from './crew-need';
 import { ConflictDetails } from './dispatch-detail-helpers';
+import {
+    EQUIPMENT_SEARCH_ID,
+    focusCardHeading,
+    focusPrimaryAction,
+} from './focus-targets';
+import { KeyboardSkipLink } from './keyboard-skip-link';
+import type { ReviewCandidates } from './use-assignment-draft';
+import { CANDIDATE_SEARCH_MAX } from './use-candidate-search';
+import { useListSearch } from './use-list-search';
+
+const KIND_LABELS: Record<AssetKind, string> = {
+    truck: 'Trucks',
+    vehicle: 'Vehicles',
+    crane: 'Cranes',
+    mobile_crane: 'Mobile cranes',
+    tower_crane: 'Tower cranes',
+    equipment: 'Equipment',
+};
 
 export function AssetCandidates({
     candidates,
@@ -24,6 +45,10 @@ export function AssetCandidates({
     onToggle,
     assetCatalogAccess,
     page,
+    onFreshList,
+    kindOrder = ASSET_KINDS,
+    initialKind = null,
+    draftKey,
 }: {
     candidates: AssetCandidateViewModel[];
     onCandidatesSeen: (candidates: AssetCandidateViewModel[]) => void;
@@ -35,91 +60,40 @@ export function AssetCandidates({
         equipment: boolean;
     };
     page?: CandidatePageViewModel<AssetCandidateViewModel>;
+    /** Set after choices came back: asks for a fresh list once and hands it over. */
+    onFreshList?: ReviewCandidates<AssetCandidateViewModel>;
+    /** The kinds the job still needs come first. */
+    kindOrder?: readonly AssetKind[];
+    /** The one kind the job still needs; the list opens filtered to it. */
+    initialKind?: AssetKind | null;
+    /** Keeps the filters while the list is loaded anew. */
+    draftKey?: string;
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [showEligibleOnly, setShowEligibleOnly] = useState(false);
-    const [typeFilter, setTypeFilter] = useState<
-        'all' | AssetCandidateViewModel['assignment_type']
-    >('all');
-    const [currentPage, setCurrentPage] = useState(1);
-    const initialLoad = useRef(true);
-    const candidateVisit = useRef<{
-        id: number;
-        cancel: CancelToken['cancel'];
-    } | null>(null);
-    const candidateVisitSequence = useRef(0);
+    const { filters, change, loading, failed, search } = useListSearch({
+        resource: 'assets',
+        draftKey,
+        initialType: initialKind ?? 'all',
+        candidates,
+        page,
+        onFreshList,
+    });
+    const {
+        type: typeFilter,
+        search: searchQuery,
+        page: currentPage,
+        eligibleOnly: showEligibleOnly,
+    } = filters;
 
-    const cancelCandidateVisit = React.useCallback(() => {
-        candidateVisit.current?.cancel();
-        candidateVisit.current = null;
-    }, []);
-
-    const groups: Array<{
-        type: AssetCandidateViewModel['assignment_type'];
-        label: string;
-    }> = [
-        { type: 'truck', label: 'Trucks' },
-        { type: 'vehicle', label: 'Vehicles' },
-        { type: 'crane', label: 'Cranes' },
-        { type: 'mobile_crane', label: 'Mobile cranes' },
-        { type: 'tower_crane', label: 'Tower cranes' },
-        { type: 'equipment', label: 'Equipment' },
-    ];
+    const groups = kindOrder.map((type) => ({
+        type,
+        label: KIND_LABELS[type],
+    }));
 
     useEffect(() => {
         onCandidatesSeen(candidates);
     }, [candidates, onCandidatesSeen]);
 
     const eligibleCount = candidates.filter((c) => c.eligible).length;
-
-    useEffect(() => {
-        if (initialLoad.current) {
-            initialLoad.current = false;
-
-            return;
-        }
-
-        const timeout = window.setTimeout(() => {
-            cancelCandidateVisit();
-            const visitId = ++candidateVisitSequence.current;
-
-            router.reload({
-                only: ['asset_candidates'],
-                data: {
-                    resource: 'assets',
-                    type: typeFilter === 'all' ? undefined : typeFilter,
-                    search: searchQuery.trim() || undefined,
-                    page: currentPage,
-                    per_page: 25,
-                    eligible_only: showEligibleOnly,
-                },
-                preserveUrl: true,
-                preserveErrors: true,
-                onCancelToken: (cancelToken) => {
-                    candidateVisit.current = {
-                        id: visitId,
-                        cancel: cancelToken.cancel,
-                    };
-                },
-                onFinish: () => {
-                    if (candidateVisit.current?.id === visitId) {
-                        candidateVisit.current = null;
-                    }
-                },
-            });
-        }, 275);
-
-        return () => {
-            window.clearTimeout(timeout);
-            cancelCandidateVisit();
-        };
-    }, [
-        cancelCandidateVisit,
-        currentPage,
-        searchQuery,
-        showEligibleOnly,
-        typeFilter,
-    ]);
 
     const visibleGroups = groups.filter(
         (group) =>
@@ -179,13 +153,12 @@ export function AssetCandidates({
                         aria-hidden="true"
                     />
                     <input
+                        id={EQUIPMENT_SEARCH_ID}
                         type="text"
+                        maxLength={CANDIDATE_SEARCH_MAX}
                         placeholder="Search by code or name"
                         value={searchQuery}
-                        onChange={(e) => {
-                            setCurrentPage(1);
-                            setSearchQuery(e.target.value);
-                        }}
+                        onChange={(e) => change({ search: e.target.value })}
                         className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search asset candidates"
                     />
@@ -196,16 +169,14 @@ export function AssetCandidates({
                 <select
                     id="asset-type-filter"
                     value={typeFilter}
-                    onChange={(event) => {
-                        setCurrentPage(1);
-                        setTypeFilter(event.target.value as typeof typeFilter);
-                    }}
+                    onChange={(event) => change({ type: event.target.value })}
                     className="min-h-9 rounded-lg border border-border-control bg-surface px-2.5 text-sm text-ink focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     <option value="all">All types</option>
                     <option value="truck">Trucks</option>
                     <option value="vehicle">Vehicles</option>
                     <option value="crane">Cranes</option>
+                    <option value="mobile_crane">Mobile cranes</option>
                     <option value="tower_crane">Tower cranes</option>
                     <option value="equipment">Equipment</option>
                 </select>
@@ -213,7 +184,9 @@ export function AssetCandidates({
                     <input
                         type="checkbox"
                         checked={showEligibleOnly}
-                        onChange={(e) => setShowEligibleOnly(e.target.checked)}
+                        onChange={(e) =>
+                            change({ eligibleOnly: e.target.checked })
+                        }
                         className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
@@ -223,6 +196,13 @@ export function AssetCandidates({
                 </label>
             </div>
 
+            {failed && (
+                <CandidateSearchFailed
+                    onRetry={search}
+                    retrying={loading}
+                    className="border-b border-line px-4 py-2"
+                />
+            )}
             <div className="divide-y divide-line">
                 {visibleGroups
                     .filter((group) => !emptyGroups.includes(group))
@@ -265,7 +245,10 @@ export function AssetCandidates({
                         );
                     })}
             </div>
-            <EmptyCategories labels={emptyGroups.map((group) => group.label)} />
+            <EmptyCategories
+                labels={emptyGroups.map((group) => group.label)}
+                filtered={searchQuery.trim() !== '' || showEligibleOnly}
+            />
             {page?.error && (
                 <p
                     className="mx-4 my-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
@@ -274,13 +257,12 @@ export function AssetCandidates({
                     {page.error}
                 </p>
             )}
-            {page && (
+            {page && !failed && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-ink-soft">
                     <p aria-live="polite">
-                        Showing {page.pagination.from ?? 0}–
-                        {page.pagination.to ?? 0} of {page.pagination.total}{' '}
-                        assets · checked{' '}
-                        {clockTime(new Date(page.evaluated_at))}
+                        {loading
+                            ? 'Searching…'
+                            : `Showing ${page.pagination.from ?? 0}–${page.pagination.to ?? 0} of ${page.pagination.total} assets · checked ${clockTime(new Date(page.evaluated_at))}`}
                     </p>
                     {page.pagination.last_page > 1 && (
                         <div className="flex gap-2">
@@ -289,9 +271,7 @@ export function AssetCandidates({
                                 className="min-h-9 rounded-md border border-line px-3 font-medium disabled:opacity-50"
                                 disabled={currentPage <= 1}
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.max(1, current - 1),
-                                    )
+                                    change({ page: currentPage - 1 })
                                 }
                             >
                                 Previous
@@ -303,12 +283,7 @@ export function AssetCandidates({
                                     currentPage >= page.pagination.last_page
                                 }
                                 onClick={() =>
-                                    setCurrentPage((current) =>
-                                        Math.min(
-                                            page.pagination.last_page,
-                                            current + 1,
-                                        ),
-                                    )
+                                    change({ page: currentPage + 1 })
                                 }
                             >
                                 Next
@@ -319,6 +294,15 @@ export function AssetCandidates({
             )}
         </div>
     );
+}
+
+/** The Save button seen at this width, or else the card that holds it. */
+function focusSave(): void {
+    focusPrimaryAction('save');
+
+    if (!document.activeElement?.matches('[data-primary-action="save"]')) {
+        focusCardHeading('assignment-summary');
+    }
 }
 
 export function AssetCandidate({
@@ -335,6 +319,18 @@ export function AssetCandidate({
     const detailsId = `asset-${candidate.id}-details`;
     const inputId = `asset-${candidate.id}-select`;
     const constraints = candidate.activation_constraints ?? [];
+    const blocks = candidate.blocking_maintenance_count;
+    const statusLine = [
+        // "Available" beside "can't go out yet" reads as a contradiction.
+        constraints.length === 0
+            ? `Recorded status: ${candidate.readiness.label}`
+            : null,
+        blocks > 0
+            ? `${blocks} maintenance ${blocks === 1 ? 'block' : 'blocks'}`
+            : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     return (
         <li
@@ -346,14 +342,14 @@ export function AssetCandidate({
                       : 'eligible'
             }
             className={cn(
-                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
+                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch max-sm:flex-wrap',
                 selected
                     ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                     : 'hover:bg-surface-subtle/60',
             )}
         >
             {canAssign && (
-                <span className="flex min-h-6 shrink-0 items-center">
+                <span className="relative flex min-h-6 shrink-0 items-center">
                     <input
                         id={inputId}
                         type="checkbox"
@@ -363,6 +359,14 @@ export function AssetCandidate({
                         aria-describedby={detailsId}
                         className="h-5 w-5 cursor-pointer accent-[var(--color-ink)] disabled:cursor-not-allowed"
                     />
+                    {selected && (
+                        <KeyboardSkipLink
+                            text="Go to save"
+                            after={candidate.code}
+                            targetId="assignment-summary"
+                            onFollow={focusSave}
+                        />
+                    )}
                 </span>
             )}
             <div className="min-w-0 flex-1">
@@ -401,11 +405,7 @@ export function AssetCandidate({
                                 .join(' · ')}
                         </p>
                     )}
-                    <p>
-                        Readiness: {candidate.readiness.label}
-                        {candidate.blocking_maintenance_count > 0 &&
-                            ` · ${candidate.blocking_maintenance_count} maintenance ${candidate.blocking_maintenance_count === 1 ? 'block' : 'blocks'}`}
-                    </p>
+                    {statusLine && <p>{statusLine}</p>}
                     {constraints.map((constraint) => (
                         <p
                             key={constraint}
@@ -422,10 +422,12 @@ export function AssetCandidate({
                     )}
                 </div>
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5 max-sm:w-full max-sm:flex-row max-sm:flex-wrap max-sm:pl-7.5">
+                <ActiveSosMark assetId={candidate.id} />
                 <CandidateStateChip
                     eligible={candidate.eligible}
                     warning={constraints.length > 0}
+                    warningNote="Can't be dispatched yet"
                 />
                 {selected && <RowTag state="selected" />}
                 {candidate.already_assigned && !selected && (

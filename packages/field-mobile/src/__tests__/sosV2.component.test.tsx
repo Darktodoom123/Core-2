@@ -413,6 +413,133 @@ describe('Emergency SOS, UX v2', () => {
         );
     });
 
+    describe('the hold control is always there', () => {
+        const states: [SosDeliveryState, string][] = [
+            ['preparing', 'Hold to send alert'],
+            ['expired', 'Hold to send alert'],
+            ['unresolved', 'Hold to send alert'],
+            ['failed', 'Hold to send alert'],
+            ['resolved', 'Hold to send alert'],
+            ['cancelled', 'Hold to send alert'],
+            ['sending', 'Hold to alert again'],
+            ['retrying', 'Hold to alert again'],
+            ['not_delivered_offline', 'Hold to alert again'],
+            ['delivered', 'Hold to alert again'],
+            ['acknowledged', 'Hold to alert again'],
+            ['escalated', 'Hold to alert again'],
+        ];
+
+        it.each(states)('while the alert is %s', async (state, label) => {
+            const view = await render(sheet(state));
+
+            expect(
+                within(view.getByTestId('activate-emergency-sos')).getByText(
+                    label,
+                ),
+            ).toBeTruthy();
+        });
+
+        it.each(['expired', 'unresolved'] as const)(
+            'keeps the call button beside it when an alert is %s',
+            async (state) => {
+                const view = await render(sheet(state));
+
+                expect(view.getByLabelText('Call 911')).toBeTruthy();
+                expect(view.getByText('Sent with your alert')).toBeTruthy();
+            },
+        );
+
+        it.each(['preparing', 'expired', 'unresolved', 'delivered'] as const)(
+            'but not when operations turned SOS off (%s)',
+            async (state) => {
+                const view = await render(
+                    React.cloneElement(sheet(state), { sosEnabled: false }),
+                );
+
+                expect(view.queryByTestId('activate-emergency-sos')).toBeNull();
+                expect(view.getByLabelText('Call 911')).toBeTruthy();
+            },
+        );
+
+        it('comes back after the cancel window even while the send hangs', async () => {
+            jest.useFakeTimers();
+            const onActivate = jest.fn(() => new Promise<void>(() => {}));
+            const props = {
+                ...sheet('preparing').props,
+                onActivate,
+                onCancelAlert: jest.fn(),
+            };
+            const view = await render(<EmergencySosSheet {...props} />);
+            const press = async () => {
+                await act(async () => {
+                    fireEvent(
+                        view.getByTestId('activate-emergency-sos'),
+                        'pressIn',
+                    );
+                });
+                await act(async () => {
+                    jest.advanceTimersByTime(2_100);
+                });
+            };
+
+            await press();
+            await view.rerender(
+                <EmergencySosSheet {...props} deliveryState="sending" />,
+            );
+            expect(view.getByTestId('sos-cancel-alert-btn')).toBeTruthy();
+            expect(view.queryByTestId('activate-emergency-sos')).toBeNull();
+
+            await act(async () => {
+                jest.advanceTimersByTime(5_300);
+            });
+            await press();
+
+            expect(onActivate).toHaveBeenCalledTimes(2);
+            expect(view.getByText('Cancel this press')).toBeTruthy();
+            expect(
+                view.getByText(/Your first alert stays active/),
+            ).toBeTruthy();
+        });
+    });
+
+    it.each(['expired', 'unresolved', 'failed'] as const)(
+        'does not carry the details of an alert that ended as %s into the next one',
+        async (state) => {
+            const view = await render(sheet('preparing'));
+            await act(async () => {
+                fireEvent.press(view.getByTestId('sos-add-details'));
+            });
+            await act(async () => {
+                fireEvent.press(
+                    view.getByTestId('sos-category-critical_asset_malfunction'),
+                );
+            });
+
+            await view.rerender(sheet('retrying'));
+            await view.rerender(sheet(state));
+            await view.rerender(sheet('preparing'));
+
+            expect(view.queryByText('Details added')).toBeNull();
+        },
+    );
+
+    it('keeps details typed under an expired alert when the new one could not be saved', async () => {
+        const view = await render(sheet('expired'));
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        await act(async () => {
+            fireEvent.press(
+                view.getByTestId('sos-category-critical_asset_malfunction'),
+            );
+        });
+
+        await view.rerender(sheet('sending'));
+        await view.rerender(sheet('expired'));
+
+        expect(view.getByText('Details added')).toBeTruthy();
+    });
+
     it('uses high-contrast hazardRedLight background with textOnDark on SosHoldButton in dark HUD', async () => {
         const view = await render(
             <ThemeProvider initialMode="dark_hud">

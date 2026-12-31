@@ -8,7 +8,7 @@ import {
     waitFor,
     within,
 } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     ActivateConfirmDialog,
     ActivationBlockedBanner,
@@ -19,6 +19,7 @@ import { DispatchDetailHeader } from '@/components/dispatch-detail/dispatch-deta
 import { getSafeReturnTo } from '@/components/dispatch-detail/dispatch-detail-helpers';
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
 import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
+import { discardDrafts } from '@/hooks/use-kept-draft';
 import DispatchDetail from '@/pages/dispatch-detail';
 import type {
     AssetCandidateViewModel,
@@ -49,6 +50,10 @@ function sampleJob(
         ...overrides,
     };
 }
+
+afterEach(() => {
+    discardDrafts('');
+});
 
 describe('getSafeReturnTo', () => {
     beforeEach(() => {
@@ -285,7 +290,9 @@ describe('F34 ActivateConfirmDialog and F34b ActivationBlockedBanner', () => {
             name: 'Activate DSP-2026-0103?',
         });
         expect(
-            within(dialog).getByText(/Rodel Santos \(Operator\)/),
+            within(dialog).getByText(
+                /^Rodel Santos \((?:crane operator|driver)\)$/,
+            ),
         ).toBeInTheDocument();
         expect(
             within(dialog).getByText(/CRN-101 \(Liebherr LTM 1050\)/),

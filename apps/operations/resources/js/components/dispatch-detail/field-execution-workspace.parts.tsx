@@ -1,94 +1,107 @@
-import {
-    Activity,
-    AlertTriangle,
-    CheckCircle2,
-    Clock3,
-    MapPin,
-    Route,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, CircleDot } from 'lucide-react';
 import React from 'react';
 import { MapLibreMap, useMapLibre } from '@/components/maplibre/maplibre-map';
-import { DataPair, EmptyState, Panel } from '@/components/ui';
-import { formatDateTime } from '@/lib/formatters';
+import { Button, Panel } from '@/components/ui';
+import { formatDateTime, formatWhen } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import { usePreciseLocation } from '@/services/reverse-geocoder';
-import type { DispatchDetailPageProps } from '@/types/workspace';
+import type {
+    DispatchDetailPageProps,
+    DispatchExecutionDelayViewModel,
+} from '@/types/workspace';
+import { ageLabel, progressSteps } from './execution-next-step';
+import type { ProgressStep } from './execution-next-step';
+
+type Execution = NonNullable<DispatchDetailPageProps['execution']>;
+type Delay = DispatchExecutionDelayViewModel;
 
 export function RecordedProgress({
+    job,
     execution,
 }: {
-    execution: NonNullable<DispatchDetailPageProps['execution']>;
+    job: DispatchDetailPageProps['job'];
+    execution: Execution;
 }) {
     return (
-        <Panel className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3 sm:px-5">
-                <div className="flex items-center justify-between gap-3">
-                    <div>
-                        <h2 className="font-semibold">Recorded progress</h2>
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                            Milestones appear when a field status update is
-                            recorded.
+        <Panel id="recorded-progress" className="scroll-mt-24 overflow-hidden">
+            <h2 className="border-b border-line px-4 py-3 font-semibold sm:px-5">
+                Progress
+            </h2>
+            <ol className="px-4 py-3 sm:px-5" aria-label="Field progress">
+                {progressSteps(job, execution).map((step) => (
+                    <li
+                        key={step.value}
+                        aria-current={
+                            step.state === 'current' ? 'step' : undefined
+                        }
+                        className="flex items-start gap-3 py-1.5"
+                    >
+                        <ProgressIcon state={step.state} />
+                        <p className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                            <span
+                                className={cn(
+                                    step.state === 'current'
+                                        ? 'font-semibold text-ink'
+                                        : step.state === 'reached'
+                                          ? 'text-ink'
+                                          : 'text-ink-soft',
+                                )}
+                            >
+                                {step.label}
+                            </span>
+                            <span className="text-xs text-ink-soft tabular-nums">
+                                {step.state === 'ahead'
+                                    ? 'Not yet'
+                                    : step.recordedAt
+                                      ? formatWhen(step.recordedAt)
+                                      : 'Time not recorded'}
+                            </span>
                         </p>
-                    </div>
-                    <Route
-                        className="size-5 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                </div>
-            </div>
-            {execution.milestones.length === 0 ? (
-                <div className="flex items-start gap-3 px-4 py-4 sm:px-5">
-                    <Clock3
-                        className="mt-0.5 size-4 shrink-0 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                    <p className="text-sm leading-6 text-ink-soft">
-                        Current status:{' '}
-                        <span className="font-semibold text-ink">
-                            {execution.status.label}
-                        </span>
-                        . No field milestone timestamps are available for this
-                        dispatch yet.
-                    </p>
-                </div>
-            ) : (
-                <ol
-                    className="divide-y divide-line"
-                    aria-label="Recorded field milestones"
-                >
-                    {execution.milestones.map((milestone) => (
-                        <li
-                            key={milestone.id}
-                            className="flex items-start gap-3 px-4 py-3 sm:px-5"
-                        >
-                            <CheckCircle2
-                                className="mt-0.5 size-4 shrink-0 text-success-strong"
-                                aria-hidden="true"
-                            />
-                            <div className="min-w-0">
-                                <p className="text-sm font-medium text-ink">
-                                    {milestone.status.label}
-                                </p>
-                                <p className="mt-0.5 text-xs text-ink-soft">
-                                    {milestone.recorded_at
-                                        ? `Recorded ${formatDateTime(milestone.recorded_at)}`
-                                        : 'Recorded time unavailable'}
-                                </p>
-                            </div>
-                        </li>
-                    ))}
-                </ol>
-            )}
+                    </li>
+                ))}
+            </ol>
         </Panel>
     );
 }
 
+function ProgressIcon({ state }: { state: ProgressStep['state'] }) {
+    const className = 'mt-0.5 size-4 shrink-0';
+
+    switch (state) {
+        case 'reached':
+            return (
+                <CheckCircle2
+                    className={cn(className, 'text-success-strong')}
+                    aria-hidden="true"
+                />
+            );
+        case 'current':
+            return (
+                <CircleDot
+                    className={cn(className, 'text-info')}
+                    aria-hidden="true"
+                />
+            );
+        default:
+            return (
+                <Circle
+                    className={cn(className, 'text-ink-soft')}
+                    aria-hidden="true"
+                />
+            );
+    }
+}
+
 export function SiteEvidence({
     execution,
+    onSetPin,
 }: {
-    execution: NonNullable<DispatchDetailPageProps['execution']>;
+    execution: Execution;
+    onSetPin?: () => void;
 }) {
     const { site } = execution;
     const location = site.latest_location;
+    const siteNotes = site.notes?.trim();
     const plannedLocationName = usePreciseLocation(
         site.planned_coordinates
             ? {
@@ -133,24 +146,10 @@ export function SiteEvidence({
           : null;
 
     return (
-        <Panel className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3 sm:px-5">
-                <div className="flex items-center justify-between gap-3">
-                    <div>
-                        <h2 className="font-semibold">
-                            Site and location evidence
-                        </h2>
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                            Planned site details and authorized shared location
-                            records.
-                        </p>
-                    </div>
-                    <MapPin
-                        className="size-5 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                </div>
-            </div>
+        <Panel id="site-evidence" className="scroll-mt-24 overflow-hidden">
+            <h2 className="border-b border-line px-4 py-3 font-semibold sm:px-5">
+                Site and location
+            </h2>
             <div className="space-y-4 px-4 py-4 sm:px-5">
                 {mapCenter && (
                     <div className="overflow-hidden rounded-lg border border-line bg-surface-subtle">
@@ -195,17 +194,34 @@ export function SiteEvidence({
                     <h3 className="text-xs font-semibold text-ink-soft">
                         Planned site
                     </h3>
-                    <p className="mt-1 font-medium text-ink">{site.name}</p>
-                    <p className="mt-1 text-sm leading-6 text-ink-soft">
-                        {site.notes?.trim() ||
-                            'No additional site instructions were recorded.'}
-                    </p>
                     <p
                         data-testid="planned-location-name"
-                        className="mt-2 text-sm text-ink-soft"
+                        className="mt-1 text-sm font-medium text-ink"
                     >
                         {plannedLocationName}
                     </p>
+                    {siteNotes && (
+                        <p className="mt-1 text-sm leading-6 break-words whitespace-pre-line text-ink-soft">
+                            {siteNotes}
+                        </p>
+                    )}
+                    {!site.planned_coordinates && (
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-sm text-ink-soft">
+                                Site pin not set
+                            </p>
+                            {onSetPin && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="md"
+                                    onClick={onSetPin}
+                                >
+                                    Set site pin
+                                </Button>
+                            )}
+                        </div>
+                    )}
                 </div>
                 <div className="border-t border-line pt-4">
                     <h3 className="text-xs font-semibold text-ink-soft">
@@ -230,11 +246,17 @@ export function SiteEvidence({
                             )}
                             <p className="text-xs text-ink-soft">
                                 Captured on device:{' '}
-                                {formatDateTime(location.captured_at)}
+                                {formatDateTime(
+                                    location.captured_at,
+                                    'Not recorded',
+                                )}
                             </p>
                             <p className="text-xs text-ink-soft">
                                 Received by operations:{' '}
-                                {formatDateTime(location.received_at)}
+                                {formatDateTime(
+                                    location.received_at,
+                                    'Not recorded',
+                                )}
                             </p>
                         </div>
                     ) : (
@@ -274,195 +296,109 @@ function SiteEvidenceViewport({
     return null;
 }
 
+function DelayDetails({ delay }: { delay: Delay }) {
+    const age = ageLabel(delay.reported_at);
+
+    return (
+        <div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-sm font-semibold text-ink">
+                    {delay.reason_label}
+                </span>
+                <span className="inline-flex items-center rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning-strong dark:bg-warning/15 dark:text-warning-on-dark">
+                    {delay.context.label}
+                </span>
+                {delay.estimated_minutes !== null && (
+                    <span className="text-xs font-medium text-warning-strong dark:text-warning-on-dark">
+                        About {delay.estimated_minutes} min
+                    </span>
+                )}
+            </div>
+            {delay.notes && (
+                <p className="mt-1 text-sm leading-6 break-words whitespace-pre-line text-ink-soft">
+                    {delay.notes}
+                </p>
+            )}
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-soft">
+                <span>
+                    Reported {formatWhen(delay.reported_at)}
+                    {age ? ` (${age})` : ''}
+                    {delay.reporter ? ` by ${delay.reporter.name}` : ''}
+                </span>
+                {delay.created_at && delay.created_at !== delay.reported_at && (
+                    <span>Received {formatWhen(delay.created_at)}</span>
+                )}
+                {delay.asset && (
+                    <span>
+                        {delay.asset.code} · {delay.asset.name}
+                    </span>
+                )}
+            </p>
+        </div>
+    );
+}
+
+/** Newest first. While the job runs, the newest report is the current delay. */
 export function ReportedDelays({
     delays,
+    running,
 }: {
-    delays?: NonNullable<DispatchDetailPageProps['execution']>['delays'];
+    delays: Delay[];
+    running: boolean;
 }) {
-    if (!delays || delays.length === 0) {
+    if (delays.length === 0) {
         return null;
     }
+
+    const shown = running ? delays.slice(0, 1) : delays;
+    const earlier = running ? delays.slice(1) : [];
 
     return (
         <Panel
             id="reported-delays"
-            className="overflow-hidden border-warning/40 bg-warning-soft/20 dark:border-warning/30 dark:bg-warning/10"
+            className="scroll-mt-24 overflow-hidden border-warning/40 bg-warning-soft/20 dark:border-warning/30 dark:bg-warning/10"
         >
-            <div className="border-b border-warning/30 px-4 py-3 sm:px-5 dark:border-warning/20">
-                <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                        <AlertTriangle
-                            className="size-5 text-warning-strong dark:text-warning-on-dark"
-                            aria-hidden="true"
-                        />
-                        <div>
-                            <h2 className="font-semibold text-ink">
-                                Reported Delays ({delays.length})
-                            </h2>
-                            <p className="mt-0.5 text-xs text-ink-soft">
-                                Operational delay reports submitted by field
-                                personnel.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <ul
-                className="divide-y divide-warning/20 dark:divide-warning/15"
-                aria-label="Reported delays"
-            >
-                {delays.map((delay) => (
-                    <li key={delay.id} className="p-4 sm:px-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <span className="inline-flex items-center rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning-strong dark:bg-warning/15 dark:text-warning-on-dark">
-                                    {delay.context.label}
-                                </span>
-                                <span className="text-sm font-semibold text-ink">
-                                    {delay.reason_label}
-                                </span>
-                            </div>
-                            {delay.estimated_minutes !== null && (
-                                <span className="text-xs font-medium text-warning-strong dark:text-warning-on-dark">
-                                    +{delay.estimated_minutes}m estimated impact
-                                </span>
-                            )}
-                        </div>
-                        {delay.notes && (
-                            <p className="mt-2 text-sm leading-6 whitespace-pre-line text-ink-soft">
-                                {delay.notes}
-                            </p>
-                        )}
-                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-soft">
-                            {delay.reporter && (
-                                <span>
-                                    Reported by:{' '}
-                                    <strong className="font-medium text-ink">
-                                        {delay.reporter.name}
-                                    </strong>
-                                </span>
-                            )}
-                            {delay.asset && (
-                                <span>
-                                    Asset:{' '}
-                                    <strong className="font-medium text-ink">
-                                        {delay.asset.code}
-                                    </strong>{' '}
-                                    ({delay.asset.name})
-                                </span>
-                            )}
-                            <span>
-                                Reported: {formatDateTime(delay.reported_at)}
-                            </span>
-                            {delay.created_at &&
-                                delay.created_at !== delay.reported_at && (
-                                    <span>
-                                        Synced:{' '}
-                                        {formatDateTime(delay.created_at)}
-                                    </span>
-                                )}
-                        </div>
-                    </li>
-                ))}
-            </ul>
-        </Panel>
-    );
-}
-
-export function ExecutionActivity({
-    activity,
-}: {
-    activity: NonNullable<DispatchDetailPageProps['execution']>['activity'];
-}) {
-    return (
-        <Panel id="execution-activity" className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3 sm:px-5">
-                <div className="flex items-center justify-between gap-3">
-                    <div>
-                        <h2 className="font-semibold">
-                            Recent recorded activity
-                        </h2>
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                            Status, report, delay, and location records
-                            available to you.
-                        </p>
-                    </div>
-                    <Activity
-                        className="size-5 text-ink-soft"
+            <div className="px-4 py-3 sm:px-5">
+                <h2 className="flex items-center gap-2 font-semibold text-ink">
+                    <AlertTriangle
+                        className="size-4 shrink-0 text-warning-strong dark:text-warning-on-dark"
                         aria-hidden="true"
                     />
-                </div>
-            </div>
-            {activity.length === 0 ? (
-                <EmptyState
-                    compact
-                    icon={Activity}
-                    title="No field activity recorded"
-                    message="Recorded updates will appear here as they arrive."
-                />
-            ) : (
-                <ol
-                    className="divide-y divide-line"
-                    aria-label="Recent recorded activity"
-                >
-                    {activity.map((item) => (
-                        <li
-                            key={item.id}
-                            className="flex items-start gap-3 px-4 py-3 sm:px-5"
-                        >
-                            {item.kind === 'delay' ? (
-                                <AlertTriangle
-                                    className="mt-0.5 size-4 shrink-0 text-warning-strong dark:text-warning-on-dark"
-                                    aria-hidden="true"
-                                />
-                            ) : (
-                                <Activity
-                                    className="mt-0.5 size-4 shrink-0 text-ink-soft"
-                                    aria-hidden="true"
-                                />
-                            )}
-                            <div className="min-w-0">
-                                <p className="text-sm font-medium text-ink">
-                                    {item.title}
-                                </p>
-                                <p className="mt-0.5 text-sm leading-6 text-ink-soft">
-                                    {item.detail}
-                                </p>
-                                <p className="mt-1 text-xs text-ink-soft">
-                                    {formatDateTime(item.recorded_at)}
-                                </p>
-                            </div>
+                    {running
+                        ? 'Current delay'
+                        : `Reported delays (${delays.length})`}
+                </h2>
+                <ul className="mt-1.5 space-y-3" aria-label="Reported delays">
+                    {shown.map((delay) => (
+                        <li key={delay.id}>
+                            <DelayDetails delay={delay} />
                         </li>
                     ))}
-                </ol>
-            )}
-        </Panel>
-    );
-}
-
-export function ExecutionContext({
-    job,
-}: {
-    job: DispatchDetailPageProps['job'];
-}) {
-    return (
-        <Panel className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3">
-                <h2 className="font-semibold">Execution context</h2>
-                <p className="mt-0.5 text-xs text-ink-soft">
-                    Resource scope for this dispatch.
-                </p>
+                </ul>
+                {earlier.length > 0 && (
+                    <details className="mt-2">
+                        <summary className="flex min-h-9 w-fit cursor-pointer items-center text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11">
+                            {earlier.length} earlier{' '}
+                            {earlier.length === 1 ? 'delay' : 'delays'}
+                        </summary>
+                        <ul
+                            className="mt-1 space-y-3"
+                            aria-label="Earlier delays"
+                        >
+                            {earlier.map((delay) => (
+                                <li key={delay.id}>
+                                    <DelayDetails delay={delay} />
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
             </div>
-            <dl className="divide-y divide-line px-4">
-                <DataPair
-                    label="Resources"
-                    value={`${job.personnel_assignments.length + job.asset_assignments.length} assigned`}
-                />
-            </dl>
         </Panel>
     );
 }
 
+/** Every record in time order, closed by default: the cards above hold the facts. */
 function SiteEvidenceMarker({
     position,
     color,

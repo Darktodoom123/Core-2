@@ -5,14 +5,19 @@ namespace App\Platform\Reporting\AssetWeekly;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
+use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Support\BurnRateComparison;
 use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Modules\HoursOfService\Support\ShiftMinutes;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Reporting\Fuel\AssetBurnRate;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Time\ManilaWeek;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -25,11 +30,10 @@ use Illuminate\Support\Collection;
  */
 final class AssetWeeklyReportBuilder
 {
-    public const TIMEZONE = 'Asia/Manila';
+    public const TIMEZONE = ManilaWeek::TIMEZONE;
 
     public function __construct(
         private readonly AssetUtilizationQuery $utilization,
-        private readonly AssetUtilizationCalculator $calculator,
     ) {}
 
     public static function canView(User $actor): bool
@@ -42,11 +46,7 @@ final class AssetWeeklyReportBuilder
     /** Monday 00:00 (report timezone) of the week containing $date, or of the current week. */
     public static function weekStart(?string $date): CarbonImmutable
     {
-        $day = $date !== null && $date !== ''
-            ? CarbonImmutable::parse($date, self::TIMEZONE)
-            : CarbonImmutable::now(self::TIMEZONE);
-
-        return $day->startOfWeek(CarbonInterface::MONDAY)->startOfDay();
+        return ManilaWeek::fromDate($date)->start;
     }
 
     /** @return array<string, mixed> */
@@ -57,7 +57,7 @@ final class AssetWeeklyReportBuilder
         $toUtc = $weekEnd->utc();
 
         $shiftsOnAsset = OperatorShift::query()
-            ->with(['user', 'dispatchJob'])
+            ->with(['user', 'dispatchJob', 'activeDutyLog'])
             ->where('operational_asset_id', $asset->id)
             ->where('started_at', '<=', $toUtc)
             ->where(fn ($q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc))
@@ -102,6 +102,7 @@ final class AssetWeeklyReportBuilder
 
         // Full-week shifts for everyone on this asset, on any asset.
         $weekShifts = OperatorShift::query()
+            ->with('activeDutyLog')
             ->whereIn('user_id', $personnelIds)
             ->where('started_at', '<=', $toUtc)
             ->where(fn ($q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $fromUtc))
@@ -130,14 +131,21 @@ final class AssetWeeklyReportBuilder
             ->where(function ($q) use ($fromUtc, $toUtc): void {
                 $q->whereBetween('created_at', [$fromUtc, $toUtc])
                     ->orWhereBetween('scheduled_at', [$fromUtc, $toUtc])
-                    ->orWhereBetween('completed_at', [$fromUtc, $toUtc]);
+                    ->orWhereBetween('completed_at', [$fromUtc, $toUtc])
+                    ->orWhereBetween('released_at', [$fromUtc, $toUtc]);
             })
             ->orderBy('id')
             ->get();
 
+        // BR-FUL-031: road vehicles read in km/L, as on Fleet and the weekly fuel summary.
+        $rate = AssetBurnRate::summarize($asset, $fuelLogs);
+        $isDistanceRate = $rate['burn_rate_unit'] === FuelBurnRateUnit::KmPerLitre->value;
+
         $fuelRows = $fuelLogs->map(fn (FuelLog $log): array => [
             'id' => $log->id,
             'recorded_at' => $this->iso($log->recorded_at),
+            'pumped_at' => $this->iso($log->pumpedAt()),
+            'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
             'request_reference' => $log->request->reference,
             'po_number' => $log->request->po_number,
             'external_po_number' => $log->request->external_po_number,
@@ -151,8 +159,7 @@ final class AssetWeeklyReportBuilder
             'variance_litres' => $this->num($log->variance_litres),
             'price_per_litre' => $this->num($log->price_per_litre),
             'total_cost' => $this->num($log->total_cost),
-            'burn_rate' => $this->num($log->effective_burn_rate),
-            'burn_rate_unit' => $this->unitLabel($log->burn_rate_unit),
+            ...$this->shownRate($log),
             'is_anomaly' => (bool) $log->is_anomaly,
             'anomaly_reason' => $log->anomaly_reason,
             'station' => $log->fuel_station,
@@ -169,10 +176,7 @@ final class AssetWeeklyReportBuilder
             'started_at' => $this->iso($shift->started_at),
             'ended_at' => $this->iso($shift->ended_at),
             'on_duty_minutes' => $this->minutesWithin($shift->started_at, $shift->ended_at, $fromUtc, $toUtc),
-            'operating_minutes' => (int) $shift->operating_minutes,
-            'driving_minutes' => (int) $shift->driving_minutes,
-            'standby_minutes' => (int) $shift->standby_minutes,
-            'break_minutes' => (int) $shift->break_minutes,
+            ...$this->dutyMinutes($shift, $fromUtc, $toUtc),
             'is_certified' => (bool) $shift->is_certified,
         ])->values();
 
@@ -203,13 +207,7 @@ final class AssetWeeklyReportBuilder
         $burnRates = $fuelLogs->pluck('effective_burn_rate')->filter(fn ($v) => $v !== null)->map(fn ($v) => (float) $v);
         $costs = $fuelLogs->pluck('total_cost')->filter(fn ($v) => $v !== null);
 
-        $utilization = $this->calculator->calculate(
-            (int) $shiftRows->sum('operating_minutes') + (int) $shiftRows->sum('driving_minutes'),
-            AssetUtilizationQuery::windows($assetAssignments),
-            $fromUtc,
-            $weekStart->addWeek()->utc(),
-            CarbonImmutable::now(),
-        );
+        $utilization = $this->utilization->forWeek($asset, $weekStart);
 
         return [
             'asset' => [
@@ -219,17 +217,10 @@ final class AssetWeeklyReportBuilder
                 'kind' => $asset->kind,
                 'registration_number' => $asset->registration_number,
                 'status' => $this->enumLabel($asset->status),
-                'baseline_burn_rate' => $this->num($asset->baseline_burn_rate),
-                'burn_rate_unit' => $this->unitLabel($asset->burn_rate_unit),
+                'baseline_burn_rate' => $isDistanceRate ? $rate['baseline_burn_rate'] : $this->num($asset->baseline_burn_rate),
+                'burn_rate_unit' => $this->unitLabel($isDistanceRate ? $rate['burn_rate_unit'] : $asset->burn_rate_unit),
             ],
-            'week' => [
-                'start' => $weekStart->toDateString(),
-                'end' => $weekEnd->toDateString(),
-                'previous' => $weekStart->subWeek()->toDateString(),
-                'next' => $weekStart->addWeek()->toDateString(),
-                'label' => $weekStart->format('M j').' – '.$weekEnd->format('M j, Y'),
-                'timezone' => self::TIMEZONE,
-            ],
+            'week' => ManilaWeek::containing($weekStart)->toArray(),
             'generated_at' => CarbonImmutable::now(self::TIMEZONE)->toIso8601String(),
             'currency' => 'PHP',
             'summary' => [
@@ -243,13 +234,18 @@ final class AssetWeeklyReportBuilder
                 'utilized_minutes' => $utilization['utilized_minutes'],
                 'utilization_percent' => $utilization['utilization_percent'],
                 'utilization_capped' => $utilization['utilization_capped'],
+                'actual_percent' => $utilization['actual_percent'],
                 'job_reports' => $reportRows->count(),
                 'reported_work_minutes' => $reportRows->sum(fn ($r) => $r['duration_minutes'] ?? 0),
                 'fuel_logs' => $fuelRows->count(),
                 'fuel_litres' => round((float) $fuelLogs->sum(fn ($l) => (float) $l->quantity_litres), 2),
                 // Null when no log carries a cost, so "no data" never reads as ₱0.
                 'fuel_cost' => $costs->isEmpty() ? null : round((float) $costs->sum(fn ($v) => (float) $v), 2),
-                'average_burn_rate' => $burnRates->isEmpty() ? null : round($burnRates->avg(), 2),
+                'average_burn_rate' => match (true) {
+                    $isDistanceRate => $rate['average_burn_rate'],
+                    $burnRates->isEmpty() => null,
+                    default => round($burnRates->avg(), 2),
+                },
                 'fuel_anomalies' => $fuelLogs->where('is_anomaly', true)->count(),
                 'inspections' => $inspections->count(),
                 'inspections_with_defects' => $inspections->where('has_defects', true)->count(),
@@ -288,6 +284,14 @@ final class AssetWeeklyReportBuilder
                 'completed_at' => $this->iso($order->completed_at),
             ])->values()->all(),
         ];
+    }
+
+    /** @return array{burn_rate: float|null, burn_rate_unit: string|null} */
+    private function shownRate(FuelLog $log): array
+    {
+        [$rate, $unit] = BurnRateComparison::shown($this->num($log->effective_burn_rate), $log->burn_rate_unit);
+
+        return ['burn_rate' => $rate, 'burn_rate_unit' => $this->unitLabel($unit)];
     }
 
     /**
@@ -349,6 +353,7 @@ final class AssetWeeklyReportBuilder
             $mine = $assignments->where('user_id', $userId);
             $onAsset = $shiftsOnAsset->where('user_id', $userId);
             $allWeek = $weekShifts->where('user_id', $userId);
+            $weekMinutes = $allWeek->map(fn (OperatorShift $shift): array => $this->dutyMinutes($shift, $fromUtc, $toUtc));
 
             return [
                 'user_id' => $userId,
@@ -362,12 +367,30 @@ final class AssetWeeklyReportBuilder
                 'minutes_on_asset' => $onAsset->sum(fn ($s) => $this->minutesWithin($s->started_at, $s->ended_at, $fromUtc, $toUtc)),
                 'week_shifts' => $allWeek->count(),
                 'week_on_duty_minutes' => $allWeek->sum(fn ($s) => $this->minutesWithin($s->started_at, $s->ended_at, $fromUtc, $toUtc)),
-                'week_operating_minutes' => (int) $allWeek->sum('operating_minutes'),
-                'week_driving_minutes' => (int) $allWeek->sum('driving_minutes'),
-                'week_standby_minutes' => (int) $allWeek->sum('standby_minutes'),
-                'week_break_minutes' => (int) $allWeek->sum('break_minutes'),
+                'week_operating_minutes' => (int) $weekMinutes->sum('operating_minutes'),
+                'week_driving_minutes' => (int) $weekMinutes->sum('driving_minutes'),
+                'week_standby_minutes' => (int) $weekMinutes->sum('standby_minutes'),
+                'week_break_minutes' => (int) $weekMinutes->sum('break_minutes'),
             ];
         })->sortBy('name')->values()->all());
+    }
+
+    /**
+     * Minutes by duty, with a duty still running counted up to now inside the week (FR-AST-006).
+     *
+     * @return array{operating_minutes: int, driving_minutes: int, standby_minutes: int, break_minutes: int}
+     */
+    private function dutyMinutes(OperatorShift $shift, CarbonInterface $fromUtc, CarbonInterface $toUtc): array
+    {
+        $now = CarbonImmutable::now();
+        $minutes = ShiftMinutes::upTo($shift, $shift->runningDutyLog(), $now->lessThan($toUtc) ? $now : $toUtc->copy()->addSecond(), $fromUtc);
+
+        return [
+            'operating_minutes' => $minutes['operating'],
+            'driving_minutes' => $minutes['driving'],
+            'standby_minutes' => $minutes['standby'],
+            'break_minutes' => $minutes['break'],
+        ];
     }
 
     /** Minutes of [start, end ?? now] that fall inside [from, to]. */

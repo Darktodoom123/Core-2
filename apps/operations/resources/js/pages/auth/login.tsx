@@ -174,22 +174,15 @@ export default function Login({ status }: { status?: string }) {
                         )}
                 </div>
 
-                <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                        <label
-                            htmlFor="password"
-                            className="block text-[13px] font-medium text-ink"
-                        >
-                            Password
-                        </label>
-                        <Link
-                            href="/forgot-password"
-                            className="rounded px-0.5 text-xs font-semibold text-brand-link transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        >
-                            Forgot?
-                        </Link>
-                    </div>
-                    <div className="relative">
+                {/* The link sits beside the label but follows the field in the tab order. */}
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5">
+                    <label
+                        htmlFor="password"
+                        className="block text-[13px] font-medium text-ink"
+                    >
+                        Password
+                    </label>
+                    <div className="relative col-span-2">
                         <input
                             ref={passwordInputRef}
                             id="password"
@@ -238,6 +231,12 @@ export default function Login({ status }: { status?: string }) {
                                 {form.errors.password}
                             </span>
                         )}
+                    <Link
+                        href="/forgot-password"
+                        className="col-start-2 row-start-1 rounded px-0.5 text-xs font-semibold text-brand-link transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                        Forgot?
+                    </Link>
                 </div>
 
                 <button

@@ -1,8 +1,10 @@
 import { router } from '@inertiajs/react';
 import { X } from 'lucide-react';
 import React, { useState } from 'react';
+import { CraneTypeNotStated } from '@/components/personnel/crane-type-confirmation';
+import { CredentialLine } from '@/components/personnel/credential-line';
 import { Button, DestructiveDialog, Panel } from '@/components/ui';
-import { humanize } from '@/lib/formatters';
+import { formatWhen, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     AssetCandidateViewModel,
@@ -10,7 +12,7 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
-import { ResourceIcon } from './dispatch-detail-helpers';
+import { ResourceIcon, toCredentialLine } from './dispatch-detail-helpers';
 import { ReassignmentModal } from './reassignment-modal';
 
 export function CurrentAssignments({
@@ -44,6 +46,8 @@ export function CurrentAssignments({
 }) {
     const assignmentCount =
         job.personnel_assignments.length + job.asset_assignments.length;
+    // A finished job lists who and what did it; they are no longer held.
+    const isFinished = job.status.value === 'completed';
 
     const [submittingId, setSubmittingId] = useState<number | null>(null);
     const [endTarget, setEndTarget] = useState<{
@@ -208,6 +212,10 @@ export function CurrentAssignments({
                       id: assignment.id,
                       title: assignment.name,
                       meta: `${humanize(assignment.type)} · ${assignment.response_status.label}`,
+                      credential:
+                          assignment.credential &&
+                          toCredentialLine(assignment.credential),
+                      craneCertificate: assignment.crane_certificate,
                       target: {
                           kind: 'personnel' as const,
                           id: assignment.id,
@@ -219,6 +227,8 @@ export function CurrentAssignments({
                       id: assignment.id,
                       title: assignment.code,
                       meta: assignment.name || humanize(assignment.type),
+                      credential: null,
+                      craneCertificate: null,
                       target: {
                           kind: 'asset' as const,
                           id: assignment.id,
@@ -243,13 +253,22 @@ export function CurrentAssignments({
                                 data-assignment-state="saved"
                                 className="flex min-h-row flex-wrap items-center gap-x-2 gap-y-1 py-1.5"
                             >
-                                <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-sm font-medium text-ink">
+                                {/* Wide enough that the buttons drop to the next line, not the words. */}
+                                <span className="min-w-0 flex-1 basis-44">
+                                    <span className="block text-sm font-medium break-words text-ink">
                                         {row.title}
                                     </span>
-                                    <span className="block truncate text-xs text-ink-soft">
+                                    <span className="block text-xs break-words text-ink-soft">
                                         {row.meta}
                                     </span>
+                                    {row.credential && (
+                                        <CredentialLine
+                                            credential={row.credential}
+                                        />
+                                    )}
+                                    <CraneTypeNotStated
+                                        certificate={row.craneCertificate}
+                                    />
                                 </span>
                                 <span className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-semibold text-ink">
                                     Saved
@@ -299,19 +318,24 @@ export function CurrentAssignments({
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="min-w-0">
                     <h2 className="font-semibold">
-                        Assigned employees and assets
+                        {isFinished
+                            ? 'Crew and units on this job'
+                            : 'Crew and equipment'}
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-soft">
-                        {assignmentCount > 0
-                            ? assignmentCount +
-                              ' active resource' +
-                              (assignmentCount === 1 ? '' : 's')
-                            : hasPendingSelections
-                              ? pendingSelectionCount +
-                                ' selected but not saved'
-                              : capabilities.assign_resources
-                                ? 'No saved resources yet'
-                                : 'No active resources assigned'}
+                        {isFinished
+                            ? assignmentCount > 0 &&
+                              'As recorded when the job ended.'
+                            : assignmentCount > 0
+                              ? assignmentCount +
+                                ' active resource' +
+                                (assignmentCount === 1 ? '' : 's')
+                              : hasPendingSelections
+                                ? pendingSelectionCount +
+                                  ' selected but not saved'
+                                : capabilities.assign_resources
+                                  ? 'No saved resources yet'
+                                  : 'No active resources assigned'}
                     </p>
                 </div>
                 {capabilities.assign_resources && onAssignResources && (
@@ -327,17 +351,19 @@ export function CurrentAssignments({
             </div>
             {assignmentCount === 0 ? (
                 <p className="px-4 py-3 text-sm text-ink-soft">
-                    {hasPendingSelections
-                        ? 'Save your selection to assign these resources.'
-                        : capabilities.assign_resources
-                          ? 'Choose eligible people and equipment, then save your selection.'
-                          : 'No active personnel or equipment is recorded for this dispatch.'}
+                    {isFinished
+                        ? 'No crew or units are recorded for this job.'
+                        : hasPendingSelections
+                          ? 'Save your selection to assign these resources.'
+                          : capabilities.assign_resources
+                            ? 'Choose eligible people and equipment, then save your selection.'
+                            : 'No active personnel or equipment is recorded for this dispatch.'}
                 </p>
             ) : (
                 <div className="divide-y divide-line">
                     {job.personnel_assignments.length > 0 && (
                         <p className="border-b border-line bg-surface-subtle/50 px-4 py-1.5 text-xs font-semibold text-ink-soft">
-                            Employees
+                            Crew
                         </p>
                     )}
                     <ul>
@@ -354,7 +380,7 @@ export function CurrentAssignments({
                                         <div className="flex min-w-0 items-start gap-3 sm:flex-1">
                                             <ResourceIcon icon="personnel" />
                                             <div className="min-w-0 flex-1">
-                                                <p className="truncate text-sm font-medium">
+                                                <p className="text-sm font-medium break-words">
                                                     {assignment.name}
                                                 </p>
                                                 <p className="mt-0.5 text-xs text-ink-soft">
@@ -385,36 +411,23 @@ export function CurrentAssignments({
                                                                 .label
                                                         }
                                                     </span>
+                                                    {assignment.responded_at &&
+                                                        ` ${formatWhen(assignment.responded_at)}`}
                                                 </p>
                                                 {assignment.credential && (
-                                                    <p
-                                                        className={cn(
-                                                            'mt-1 text-xs',
-                                                            assignment
-                                                                .credential
-                                                                .status ===
-                                                                'Valid'
-                                                                ? 'text-success-strong'
-                                                                : 'font-medium text-warning-strong',
-                                                        )}
-                                                    >
-                                                        {
-                                                            assignment
-                                                                .credential
-                                                                .label
-                                                        }
-                                                        :{' '}
-                                                        {
-                                                            assignment
-                                                                .credential
-                                                                .status
-                                                        }
-                                                        {assignment.credential
-                                                            .expires_at
-                                                            ? ` · Expires ${assignment.credential.expires_at}`
-                                                            : ''}
+                                                    <p className="mt-1">
+                                                        <CredentialLine
+                                                            credential={toCredentialLine(
+                                                                assignment.credential,
+                                                            )}
+                                                        />
                                                     </p>
                                                 )}
+                                                <CraneTypeNotStated
+                                                    certificate={
+                                                        assignment.crane_certificate
+                                                    }
+                                                />
                                                 {assignment.response_reason && (
                                                     <p className="mt-1 text-xs text-ink-soft italic">
                                                         Reason:{' '}
@@ -475,7 +488,7 @@ export function CurrentAssignments({
                     </ul>
                     {job.asset_assignments.length > 0 && (
                         <p className="border-b border-line bg-surface-subtle/50 px-4 py-1.5 text-xs font-semibold text-ink-soft">
-                            Assets
+                            Equipment
                         </p>
                     )}
                     <ul>
@@ -491,10 +504,10 @@ export function CurrentAssignments({
                                     <div className="flex min-w-0 items-start gap-3">
                                         <ResourceIcon icon="asset" />
                                         <div className="min-w-0">
-                                            <p className="truncate text-sm font-medium">
+                                            <p className="text-sm font-medium break-words">
                                                 {assignment.code}
                                             </p>
-                                            <p className="mt-0.5 truncate text-xs text-ink-soft">
+                                            <p className="mt-0.5 text-xs break-words text-ink-soft">
                                                 {assignment.name ||
                                                     humanize(assignment.type)}
                                             </p>

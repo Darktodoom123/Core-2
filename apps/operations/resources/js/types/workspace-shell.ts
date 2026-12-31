@@ -1,4 +1,5 @@
 import type {
+    AssetPaginationMeta,
     AssetStatusValue,
     AssetViewModel,
     LocationUpdateViewModel,
@@ -9,6 +10,7 @@ import type {
     DispatchJobViewModel,
     DispatchPriorityValue,
     DispatchResourceUserViewModel,
+    OperatorRosterViewModel,
     DispatchStatusValue,
     GptRecommendationViewModel,
     JobReportViewModel,
@@ -23,7 +25,10 @@ import type {
     FuelRequestViewModel,
 } from './workspace-fuel';
 import type { WorkspaceUserViewModel } from './workspace-personnel';
-import type { ProjectPlanningViewModel } from './workspace-planning';
+import type {
+    CraneTypeKey,
+    ProjectPlanningViewModel,
+} from './workspace-planning';
 import type {
     SosEscalationContactSummary,
     SosIncidentViewModel,
@@ -42,6 +47,15 @@ export type CanonicalStatusValue =
     | AssetStatusValue
     | ApprovalStatusValue
     | ReportExportStatusValue;
+
+export interface DispatchNeedsActionBadge {
+    total: number;
+    incoming: number;
+    declined: number;
+    delayed: number;
+    ready_to_send?: number;
+    plan_missing?: number;
+}
 
 export interface StatusViewModel<TValue extends string> {
     value: TValue;
@@ -91,6 +105,13 @@ export interface ApprovalViewModel {
             name: string;
             assignment_type: string;
         }>;
+        /** Crane certificate mismatches the requester said they checked. */
+        crane_type_confirmations?: Array<{
+            user_id: number;
+            name: string;
+            crane_type: CraneTypeKey;
+            certificate_names: string[];
+        }>;
     };
     requested_version?: number | null;
     is_version_stale?: boolean;
@@ -111,6 +132,8 @@ export interface AuditEventViewModel {
     reason: string | null;
     subject_type?: string | null;
     subject_id?: number | string | null;
+    /** The dispatch reference when the record is a dispatch. */
+    subject_reference?: string | null;
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
     ip_address?: string | null;
@@ -149,6 +172,8 @@ export interface ReportExportViewModel {
         'queued' | 'processing' | 'completed' | 'failed' | 'expired'
     >;
     filters: Record<string, unknown> | null;
+    /** The days the file covers, in words. */
+    period_label?: string;
     file_size_bytes: number | null;
     row_count: number | null;
     error_message: string | null;
@@ -225,6 +250,8 @@ export interface WorkspaceCapabilities {
     };
     view_asset_reports: boolean;
     view_fuel_summary?: boolean;
+    view_dispatch_report?: boolean;
+    view_operator_report?: boolean;
     export_reports: boolean;
     manage_notifications: boolean;
     view_archive: boolean;
@@ -277,9 +304,32 @@ export interface WorkspaceRefreshState {
     tracking: ScopeRefreshState;
 }
 
+export interface NotificationCategoryCounts {
+    safety: number;
+    dispatch: number;
+    fuel: number;
+    system: number;
+}
+
+/** A person just taken off a job whose shift still runs (BR-HOS-007). */
+export interface OpenShiftNotice {
+    user_id: number;
+    name: string;
+    /** Their hours in Reports; null for someone without that report. */
+    hours_url: string | null;
+    /** Whether this user may close the shift there. */
+    can_close: boolean;
+}
+
 export interface WorkspaceFlash {
     tone: 'success' | 'error' | 'warning' | 'info';
     message: string;
+    /** Set by the server on every delivery. */
+    id?: string;
+    /** Only after a replacement, and only when a shift is really open. */
+    open_shifts?: OpenShiftNotice[];
+    /** The file just asked for, new or already being made. */
+    report_export_id?: string;
 }
 
 export interface PaginationMeta {
@@ -287,6 +337,8 @@ export interface PaginationMeta {
     last_page: number;
     per_page: number;
     total: number;
+    /** A row shown because it is open, though the filtered total does not count it. */
+    kept_open_id?: number;
     from?: number | null;
     to?: number | null;
 }
@@ -301,6 +353,17 @@ export interface HandledTodayItemViewModel {
     occurred_at: string | null;
 }
 
+/** Operators nobody can put on a job, by the server's Assign rule. */
+export interface CrewStandingViewModel {
+    total: number;
+    held: Array<{
+        id: number;
+        name: string;
+        state: 'blocked' | 'unavailable';
+        reason: string | null;
+    }>;
+}
+
 export interface WorkspacePageProps {
     jobs?: DispatchJobViewModel[];
     clients?: ClientViewModel[];
@@ -310,10 +373,12 @@ export interface WorkspacePageProps {
     dispatch_desk_counts?: {
         in_progress: number;
         needs_attention: number;
+        /** Every date: drafts and scheduled work without crew or equipment. */
+        needs_assignment?: number;
     };
     assets?: AssetViewModel[];
     assets_total?: number;
-    assets_pagination?: PaginationMeta | null;
+    assets_pagination?: AssetPaginationMeta | null;
     selectedAsset?: AssetViewModel | null;
     fuelRequests?: FuelRequestViewModel[];
     fuelRequests_total?: number;
@@ -324,11 +389,14 @@ export interface WorkspacePageProps {
     approvals?: ApprovalViewModel[];
     users?: WorkspaceUserViewModel[];
     dispatchResourceUsers?: DispatchResourceUserViewModel[];
+    /** Assign's Operator roster; null without permission to see it. */
+    operators?: OperatorRosterViewModel | null;
     auditEvents?: AuditEventViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistory_pagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
     handledToday?: HandledTodayItemViewModel[];
+    crewStanding?: CrewStandingViewModel | null;
     jobReports?: JobReportViewModel[];
     jobReports_total?: number;
     jobReports_pagination?: PaginationMeta;
@@ -336,6 +404,7 @@ export interface WorkspacePageProps {
     notifications?: NotificationViewModel[];
     notifications_total?: number;
     notifications_has_more?: boolean;
+    notifications_category_counts?: NotificationCategoryCounts;
     archivedJobs?: ArchivedJobViewModel[];
     archivedJobs_total?: number;
     archivedJobs_pagination?: PaginationMeta;
@@ -347,6 +416,8 @@ export interface WorkspacePageProps {
     badges?: {
         jobs: number;
         pending_approvals: number;
+        /** Work waiting on the Dispatch page; `total` counts each job once. */
+        dispatch_needs_action?: DispatchNeedsActionBadge;
         unread_notifications: number;
         blocking_assets: number;
         blocking_assets_by_scope?: Record<string, number>;

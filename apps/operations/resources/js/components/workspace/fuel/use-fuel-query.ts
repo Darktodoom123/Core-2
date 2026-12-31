@@ -35,6 +35,8 @@ export function useFuelQuery() {
         hasFilters,
         changeSearch: list.changeSearch,
         selectRequest: list.select,
+        /** Loads and opens a request that may not be in the current list. */
+        openRequest: (selectedId: number) => list.update({ selectedId }),
         jumpToRequest: (selectedId: number, search?: string) =>
             list.update({
                 tab: 'requests',

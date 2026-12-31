@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { useFlash } from '@/hooks/use-flash';
 import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
@@ -15,15 +16,24 @@ import {
     getInitialWsState,
 } from './workspace-freshness';
 
+function sectionInUrl(url: string): WorkspaceSection | null {
+    const params = new URLSearchParams(url.split('?')[1] ?? '');
+
+    return (params.get('view') ??
+        params.get('section')) as WorkspaceSection | null;
+}
+
 export function useWorkspacePageState({
     props,
 }: {
     props: WorkspacePageProps;
 }) {
     const page = usePage();
-    const { flash } = page.props;
+    const flash = useFlash();
+    // Back rebuilds the page from history, where initial_section still names the
+    // first section loaded: the address says which one is meant.
     const [section, setSection] = useState<WorkspaceSection | null>(
-        props.initial_section,
+        () => sectionInUrl(page.url) ?? props.initial_section,
     );
     const [coordinator, dispatchCoordinator] = useReducer(
         workspaceCoordinatorReducer,

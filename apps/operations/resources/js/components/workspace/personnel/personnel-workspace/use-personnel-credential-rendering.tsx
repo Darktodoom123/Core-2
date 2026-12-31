@@ -11,7 +11,6 @@ import {
     Trash2,
     User as UserIcon,
 } from 'lucide-react';
-import { useMemo } from 'react';
 import {
     Button,
     RowActions,
@@ -33,7 +32,6 @@ import type { PersonnelCredentialActions } from './use-personnel-credential-acti
 import type { PersonnelCredentialLocalState } from './use-personnel-credential-state';
 
 export function usePersonnelCredentialRendering({
-    users,
     canManage,
     setPreviewCred,
     setDeletingTarget,
@@ -99,27 +97,6 @@ export function usePersonnelCredentialRendering({
         }
     };
 
-    const personnelOverview = useMemo(() => {
-        const allCredentials = users.flatMap((user) => user.credentials ?? []);
-        const expired = allCredentials.filter(
-            (credential) => credential.validity_status === 'expired',
-        ).length;
-        const expiringSoon = allCredentials.filter(
-            (credential) => credential.validity_status === 'expiring_soon',
-        ).length;
-        const missing = users.filter(
-            (user) => (user.credentials ?? []).length === 0,
-        ).length;
-
-        return {
-            people: users.length,
-            credentials: allCredentials.length,
-            expired,
-            expiringSoon,
-            missing,
-        };
-    }, [users]);
-
     const renderGroupTable = (
         headingId: string,
         title: string,
@@ -132,22 +109,17 @@ export function usePersonnelCredentialRendering({
 
         return (
             <div className="border-t border-line first:border-t-0">
-                <div className="flex items-center justify-between border-b border-line bg-surface-subtle/80 px-4 py-2">
-                    <div className="flex items-center gap-2">
-                        <span
-                            aria-hidden="true"
-                            className={cn('h-2 w-2 rounded-full', dotClassName)}
-                        />
-                        <h4
-                            id={headingId}
-                            className="text-xs font-semibold text-ink"
-                        >
-                            {title}
-                        </h4>
-                    </div>
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-ink-soft tabular-nums ring-1 ring-line">
-                        {entries.length}
-                    </span>
+                <div className="flex items-center gap-2 border-b border-line bg-surface-subtle/80 px-4 py-2">
+                    <span
+                        aria-hidden="true"
+                        className={cn('h-2 w-2 rounded-full', dotClassName)}
+                    />
+                    <h4
+                        id={headingId}
+                        className="text-xs font-semibold text-ink"
+                    >
+                        {title}
+                    </h4>
                 </div>
 
                 <div
@@ -594,7 +566,6 @@ export function usePersonnelCredentialRendering({
 
     return {
         renderValidityBadge,
-        personnelOverview,
         renderGroupTable,
     };
 }

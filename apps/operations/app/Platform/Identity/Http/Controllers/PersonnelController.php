@@ -10,6 +10,7 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\PersonnelCredentialStatus;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
+use App\Platform\Identity\Queries\PersonnelCredentialRosterQuery;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -24,6 +25,22 @@ use Illuminate\Validation\ValidationException;
 
 final class PersonnelController extends Controller
 {
+    public function credentialRoster(Request $request, PersonnelCredentialRosterQuery $roster): JsonResponse
+    {
+        Gate::authorize(PermissionName::UsersManage->value);
+        $filters = $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'status' => ['sometimes', Rule::in(PersonnelCredentialRosterQuery::STATUSES)],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        return response()->json($roster->get(
+            (string) ($filters['search'] ?? ''),
+            (string) ($filters['status'] ?? 'all'),
+            (int) ($filters['page'] ?? 1),
+        ));
+    }
+
     public function updateProfile(Request $request, User $user, RecordAuditEvent $audit): JsonResponse|RedirectResponse
     {
         Gate::authorize(PermissionName::UsersManage->value);

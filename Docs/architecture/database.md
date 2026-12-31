@@ -220,6 +220,7 @@ The Dispatch V2 persistence foundation and monotonic reference sequence generato
 - `dispatch_reference_sequences`: year-scoped atomic counters for monotonic reference generation (`sequence_key`, `year`, `last_value`).
 - `sos_incidents`: high-priority emergency alerts with coordinates (`latitude`, `longitude`), category, escalation timeout, and resolution metadata.
 - `sos_incident_recipients`: designated responders, management escalation targets, and acknowledgement timestamps.
+- `sos_incident_repeats`: every further press of SOS on an open incident (unique `command_id`, job, unit, category, note, coordinates pruned like those of the incident, whether it reopened the incident and alerted the responders); server-only by RLS like the other SOS tables.
 - `sos_emergency_contacts`: prioritized hotline directory with salted SHA-256 phone hashes for fast lookup.
 - `sos_delivery_attempts`: multi-channel delivery tracking (push, SMS, webhook) with idempotency keys and retry counters.
 

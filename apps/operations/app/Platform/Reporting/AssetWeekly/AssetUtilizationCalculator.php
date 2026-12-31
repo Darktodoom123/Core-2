@@ -16,6 +16,7 @@ use Carbon\CarbonInterface;
  *   S = scheduled minutes = length of the union of assignment windows clipped to [week start, M]
  *   utilization_percent = round(min(U, S) / S × 100, 1), or null when S = 0
  *   utilization_capped = U > S (negative inputs are treated as 0)
+ *   actual_percent = round(U / S × 100, 1), or null when S = 0: the same U and S without the cap, for display only
  */
 final class AssetUtilizationCalculator
 {
@@ -25,7 +26,7 @@ final class AssetUtilizationCalculator
 
     /**
      * @param  list<array{0: CarbonInterface, 1: CarbonInterface|null}>  $windows
-     * @return array{utilized_minutes: int, scheduled_minutes: int, utilization_percent: float|null, utilization_capped: bool}
+     * @return array{utilized_minutes: int, scheduled_minutes: int, utilization_percent: float|null, utilization_capped: bool, actual_percent: float|null}
      */
     public function calculate(
         int $usedMinutes,
@@ -34,14 +35,21 @@ final class AssetUtilizationCalculator
         CarbonInterface $periodEnd,
         CarbonInterface $now,
     ): array {
+        return $this->figures($usedMinutes, $this->scheduledMinutes($windows, $periodStart, $periodEnd, $now));
+    }
+
+    /** @return array{utilized_minutes: int, scheduled_minutes: int, utilization_percent: float|null, utilization_capped: bool, actual_percent: float|null} */
+    public function figures(int $usedMinutes, int $scheduledMinutes): array
+    {
         $utilized = max(0, $usedMinutes);
-        $scheduled = $this->scheduledMinutes($windows, $periodStart, $periodEnd, $now);
+        $scheduled = max(0, $scheduledMinutes);
 
         return [
             'utilized_minutes' => $utilized,
             'scheduled_minutes' => $scheduled,
             'utilization_percent' => $this->percent($utilized, $scheduled),
             'utilization_capped' => $scheduled > 0 && $utilized > $scheduled,
+            'actual_percent' => $scheduled > 0 ? round($utilized / $scheduled * self::MAX_PERCENT, self::PRECISION) : null,
         ];
     }
 

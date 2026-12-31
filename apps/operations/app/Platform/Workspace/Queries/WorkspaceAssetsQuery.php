@@ -12,6 +12,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Throwable;
 
@@ -27,6 +29,29 @@ final class WorkspaceAssetsQuery
         'fleet' => ['truck', 'vehicle'],
         'equipment' => ['crane', 'mobile_crane', 'tower_crane', 'equipment'],
     ];
+
+    /** `asset_attention` values the list can be narrowed to. */
+    public const ATTENTION = [
+        'needs_attention',
+        'due_soon',
+        'lockouts',
+        'blocking_orders',
+        'dvir_defects',
+        'permit_expired',
+        'permit_expiring',
+        'permit_missing',
+    ];
+
+    /** Categories the Fleet filter menu counts. */
+    private const COUNTED_CATEGORIES = [
+        'all', 'tower_cranes', 'mobile_cranes', 'heavy_equipment', 'transport', 'other',
+        'available', 'working', 'maintenance', 'inspection',
+    ];
+
+    public static function attention(mixed $value): ?string
+    {
+        return is_string($value) && in_array($value, self::ATTENTION, true) ? $value : null;
+    }
 
     /** The validated `asset_scope` query value, or null for every asset. */
     public static function scope(mixed $value): ?string
@@ -75,6 +100,7 @@ final class WorkspaceAssetsQuery
      *     search?: string|null,
      *     category?: string|null,
      *     scope?: string|null,
+     *     attention?: string|null,
      *     free_from?: string|null,
      *     free_until?: string|null,
      *     page?: int|null,
@@ -82,7 +108,7 @@ final class WorkspaceAssetsQuery
      * }  $filters
      * @return LengthAwarePaginator<int, OperationalAsset>
      */
-    public function paginate(User $user, array $filters = []): LengthAwarePaginator
+    public function paginate(User $user, array $filters = [], ?int $total = null): LengthAwarePaginator
     {
         if (! Gate::forUser($user)->allows('viewAny', OperationalAsset::class)) {
             /** @var LengthAwarePaginator<int, OperationalAsset> $emptyPaginator */
@@ -91,20 +117,7 @@ final class WorkspaceAssetsQuery
             return $emptyPaginator;
         }
 
-        $query = OperationalAsset::query()->visibleTo($user);
-        self::applyScope($query, $filters['scope'] ?? null);
-        self::applyCategoryFilter($query, $filters['category'] ?? 'all');
-        $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
-
-        $search = trim($filters['search'] ?? '');
-        if ($search !== '') {
-            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
-            $query->where(function (Builder $q) use ($pattern): void {
-                foreach (['code', 'name', 'model', 'manufacturer', 'registration_number', 'kind', 'subtype', 'location'] as $col) {
-                    $q->orWhereRaw("LOWER({$col}) LIKE ? ESCAPE '!'", [$pattern]);
-                }
-            });
-        }
+        $query = $this->filtered($user, $filters);
 
         $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 50)));
         $pageNumber = max(1, (int) ($filters['page'] ?? 1));
@@ -113,7 +126,7 @@ final class WorkspaceAssetsQuery
         $paginator = $this->withWorkspaceRelations($query)
             ->orderBy('code')
             ->orderBy('id')
-            ->paginate($perPage, ['*'], 'asset_page', $pageNumber);
+            ->paginate($perPage, ['*'], 'asset_page', $pageNumber, $total);
 
         return $paginator;
     }
@@ -147,7 +160,7 @@ final class WorkspaceAssetsQuery
                 'maintenanceWorkOrders as blocking_work_orders_count' => fn ($q) => $q->where('dispatch_blocking', true)->whereNull('released_at'),
             ]);
 
-        return AssetPreventiveMaintenance::addLatestDueAtSelect($query)
+        return NonDispatchableAssetFilter::addLatestDefectiveDvirSelect(AssetPreventiveMaintenance::addLatestDueAtSelect($query))
             ->with([
                 'documents.latestAttachment',
                 'inspections' => fn ($q) => $q->with('technician:id,name')->latest('completed_at')->limit(10),
@@ -186,9 +199,113 @@ final class WorkspaceAssetsQuery
             return 0;
         }
 
+        return $this->filtered($user, $filters)->toBase()->count();
+    }
+
+    /**
+     * Whole-list counts, never one page. Each facet keeps the other active
+     * filters; `scopes` and the `register_*` pair count the whole register.
+     *
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null}  $filters
+     * @return array{total: int, needs_attention: int, register_total: int, register_needs_attention: int, listed: int, scopes: array<string, int>, by_category: array<string, int>, exceptions: array<string, int>}|null
+     */
+    public function counts(User $user, array $filters = []): ?array
+    {
+        if (! Gate::forUser($user)->allows('viewAny', OperationalAsset::class)) {
+            return null;
+        }
+
+        $scope = self::scope($filters['scope'] ?? null);
+        $attention = self::attention($filters['attention'] ?? null);
+        $rows = $this->flaggedAssets($user, $filters);
+
+        $inScope = static fn (array $row, ?string $of): bool => $of === null || in_array($row['kind'], self::SCOPE_KINDS[$of], true);
+        $attended = static fn (array $row): bool => $attention === null || (bool) $row["is_{$attention}"];
+        $faceted = static fn (array $row): bool => (bool) $row['is_match'] && (bool) $row['in_requested'];
+        $unattended = $rows->filter(static fn (array $row): bool => $inScope($row, $scope) && $faceted($row));
+        $listed = $rows->filter(static fn (array $row): bool => (bool) $row['is_match'] && $attended($row));
+        $register = $rows->filter(static fn (array $row): bool => $inScope($row, $scope));
+
+        $exceptions = [];
+        foreach (self::ATTENTION as $value) {
+            if ($value !== 'needs_attention') {
+                $exceptions[$value] = $unattended->filter(static fn (array $row): bool => (bool) $row["is_{$value}"])->count();
+            }
+        }
+
+        $byCategory = [];
+        foreach (self::COUNTED_CATEGORIES as $value) {
+            $byCategory[$value] = $listed->filter(static fn (array $row): bool => $inScope($row, $scope) && (bool) $row["in_{$value}"])->count();
+        }
+
+        $scopes = [];
+        foreach ([null, ...array_keys(self::SCOPE_KINDS)] as $value) {
+            $scopes[$value ?? 'all'] = $rows->filter(static fn (array $row): bool => $inScope($row, $value))->count();
+        }
+
+        return [
+            'listed' => $unattended->filter($attended)->count(),
+            'total' => $unattended->count(),
+            'needs_attention' => $unattended->filter(static fn (array $row): bool => (bool) $row['is_needs_attention'])->count(),
+            'register_total' => $register->count(),
+            'register_needs_attention' => $register->filter(static fn (array $row): bool => (bool) $row['is_needs_attention'])->count(),
+            'scopes' => $scopes,
+            'by_category' => $byCategory,
+            'exceptions' => $exceptions,
+        ];
+    }
+
+    /**
+     * Every visible asset with one flag per filter, from a single query that
+     * reuses the list's own predicates so counts and rows cannot drift.
+     *
+     * @param  array{search?: string|null, category?: string|null, free_from?: string|null, free_until?: string|null}  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function flaggedAssets(User $user, array $filters): Collection
+    {
+        $query = OperationalAsset::query()->visibleTo($user)->select('operational_assets.kind');
+        $flag = static function (string $name, Builder $matching) use ($query): void {
+            $matching->select('operational_assets.id');
+            // "select 1 where id in (...)" yields 1 for a match and NULL otherwise.
+            $query->selectSub(DB::query()->selectRaw('1')->whereIn('operational_assets.id', $matching->toBase()), $name);
+        };
+
+        $flag('is_match', $this->filtered($user, [
+            'search' => $filters['search'] ?? null,
+            'free_from' => $filters['free_from'] ?? null,
+            'free_until' => $filters['free_until'] ?? null,
+        ]));
+
+        $requested = OperationalAsset::query();
+        self::applyCategoryFilter($requested, $filters['category'] ?? 'all');
+        $flag('in_requested', $requested);
+
+        foreach (self::COUNTED_CATEGORIES as $category) {
+            $matching = OperationalAsset::query();
+            self::applyCategoryFilter($matching, $category);
+            $flag("in_{$category}", $matching);
+        }
+
+        foreach (self::ATTENTION as $attention) {
+            $matching = OperationalAsset::query();
+            self::applyAttentionFilter($matching, $attention);
+            $flag("is_{$attention}", $matching);
+        }
+
+        return $query->toBase()->get()->map(self::flags(...));
+    }
+
+    /**
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null}  $filters
+     * @return Builder<OperationalAsset>
+     */
+    private function filtered(User $user, array $filters): Builder
+    {
         $query = OperationalAsset::query()->visibleTo($user);
         self::applyScope($query, $filters['scope'] ?? null);
         self::applyCategoryFilter($query, $filters['category'] ?? 'all');
+        self::applyAttentionFilter($query, $filters['attention'] ?? null);
         $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
 
         $search = trim($filters['search'] ?? '');
@@ -201,7 +318,82 @@ final class WorkspaceAssetsQuery
             });
         }
 
-        return $query->toBase()->count();
+        return $query;
+    }
+
+    /** @return array<string, mixed> */
+    private static function flags(object $row): array
+    {
+        return get_object_vars($row);
+    }
+
+    /** @param  Builder<OperationalAsset>  $query */
+    private static function applyAttentionFilter(Builder $query, ?string $attention): void
+    {
+        match (self::attention($attention)) {
+            'needs_attention' => NonDispatchableAssetFilter::needsAttention($query),
+            // Maintenance or a required permit runs out inside its warning window (FR-AST-007).
+            'due_soon' => $query->where(static function (Builder $q): void {
+                $q->where(static fn (Builder $due) => NonDispatchableAssetFilter::whereMaintenanceDue($due, now(), AssetPreventiveMaintenance::dueSoonEnds()))
+                    ->orWhere(static fn (Builder $permit) => AssetPermitStateFilter::whereAnyExpiring($permit));
+            }),
+            'lockouts' => $query->where(function (Builder $q): void {
+                $q->whereIn('status', [AssetStatus::UnderMaintenance->value, AssetStatus::Unavailable->value])
+                    ->orWhereHas('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at'));
+            }),
+            'blocking_orders' => $query->whereHas('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at')),
+            // As in BR-AST-007: a clean DVIR does not close a defect, a later workshop pass does.
+            'dvir_defects' => $query->whereHas('dvirInspections', function (Builder $dvir): void {
+                $dvir->where(fn (Builder $defect) => $defect->where('has_defects', true)->orWhere('critical_defects_count', '>', 0))
+                    ->whereNotExists(static function (QueryBuilder $verified): void {
+                        $verified->selectRaw('1')
+                            ->from('inspections as verified_i')
+                            ->whereColumn('verified_i.operational_asset_id', 'operational_assets.id')
+                            ->where('verified_i.result', 'passed')
+                            ->whereColumn('verified_i.completed_at', '>=', 'dvir_inspections.completed_at');
+                    });
+            }),
+            'permit_expired' => AssetPermitStateFilter::whereAnyExpired($query),
+            'permit_missing' => $query
+                ->where(fn (Builder $q) => AssetPermitStateFilter::whereAnyMissing($q))
+                ->whereNot(fn (Builder $q) => AssetPermitStateFilter::whereAnyExpired($q)),
+            'permit_expiring' => $query
+                ->where(fn (Builder $q) => AssetPermitStateFilter::whereAnyExpiring($q))
+                ->whereNot(fn (Builder $q) => AssetPermitStateFilter::whereAnyExpired($q))
+                ->whereNot(fn (Builder $q) => AssetPermitStateFilter::whereAnyMissing($q)),
+            default => null,
+        };
+    }
+
+    /**
+     * A unit that can be dispatched and is not out on a dispatched or live job.
+     *
+     * @param  Builder<OperationalAsset>  $query
+     */
+    private static function applyAvailableFilter(Builder $query): void
+    {
+        NonDispatchableAssetFilter::exclude($query);
+        $query->whereNotExists(function (QueryBuilder $sub): void {
+            $sub->selectRaw('1')
+                ->from('dispatch_asset_assignments')
+                ->join('dispatch_jobs', 'dispatch_jobs.id', '=', 'dispatch_asset_assignments.dispatch_job_id')
+                ->whereColumn('dispatch_asset_assignments.operational_asset_id', 'operational_assets.id')
+                ->where(function (QueryBuilder $open): void {
+                    $open->whereNull('dispatch_asset_assignments.active_until')
+                        ->orWhere('dispatch_asset_assignments.active_until', '>', now());
+                })
+                ->whereIn('dispatch_jobs.status', [
+                    DispatchStatus::Dispatched->value,
+                    DispatchStatus::Accepted->value,
+                    DispatchStatus::EnRoute->value,
+                    DispatchStatus::Arrived->value,
+                    DispatchStatus::Working->value,
+                ])
+                ->whereNull('dispatch_jobs.deleted_at')
+                ->where(function (QueryBuilder $window): void {
+                    $window->whereNull('dispatch_jobs.scheduled_end')->orWhere('dispatch_jobs.scheduled_end', '>', now());
+                });
+        });
     }
 
     /**
@@ -369,8 +561,7 @@ final class WorkspaceAssetsQuery
                         ->whereRaw("LOWER(COALESCE(subtype, '')) NOT LIKE ?", ['%'.$term.'%']);
                 }
             }),
-            'available' => $query->whereIn('status', [AssetStatus::Available->value, AssetStatus::ReadyForService->value])
-                ->whereDoesntHave('maintenanceWorkOrders', fn ($mwo) => $mwo->where('dispatch_blocking', true)->whereNull('released_at')),
+            'available' => self::applyAvailableFilter($query),
             'working' => $query->whereIn('status', [
                 AssetStatus::Working->value,
                 AssetStatus::Assigned->value,

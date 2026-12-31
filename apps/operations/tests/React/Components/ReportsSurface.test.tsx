@@ -1,14 +1,19 @@
 import { router } from '@inertiajs/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React, { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
     AttachmentViewModel,
     JobReportViewModel,
-    ReportExportViewModel,
     WorkspaceCapabilities,
+    SosIncidentViewModel,
 } from '@/types/workspace';
+import {
+    jsonResponse,
+    weeklyFuelSummary,
+} from '../fixtures/weekly-fuel-summary';
+import { stubSosHistory } from '../support/sos-history-fetch';
 
 let mockPageErrors: Record<string, string> = {};
 
@@ -118,6 +123,8 @@ function createCapabilities(
         },
         view_asset_reports: true,
         view_fuel_summary: true,
+        view_dispatch_report: true,
+        view_operator_report: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -202,10 +209,94 @@ const SAMPLE = [
     }),
 ];
 
+describe('Reports hub', () => {
+    beforeEach(() => {
+        window.history.replaceState({}, '', '/?view=reports');
+        vi.clearAllMocks();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(JSON.stringify({ data: {} }))),
+        );
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('opens on the overview, with one grouped report list for narrow screens', async () => {
+        renderReports([]);
+
+        expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
+        const list = screen.getByLabelText('Report');
+        expect(list).toHaveValue('overview');
+        expect(
+            within(list)
+                .getAllByRole('group')
+                .map((group) => group.getAttribute('label')),
+        ).toEqual(['Dispatch', 'Assignment', 'Fleet', 'Cranes & equipment']);
+        await act(async () => {});
+
+        fireEvent.change(list, { target: { value: 'dispatch' } });
+        expect(window.location.search).toBe('?view=reports&report=dispatch');
+    });
+
+    it('stays on the fuel report while the address is still catching up', async () => {
+        // The real router writes the address after the screen has already changed.
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=reports&report=utilization&scope=equipment&from=2026-01-05&to=2026-01-11',
+        );
+        // The reports' own figures are not what this is about.
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => new Promise<Response>(() => {})),
+        );
+        renderReports([]);
+        await act(async () => {});
+        const write = vi.mocked(router.replace).getMockImplementation()!;
+        vi.mocked(router.replace).mockImplementation(() => {});
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Fuel summary' }));
+        await act(async () => {});
+
+        const visited = vi
+            .mocked(router.replace)
+            .mock.calls.map(([visit]) => String(visit.url));
+        expect(visited).toHaveLength(1);
+        expect(visited[0]).toContain('report=fuel');
+        expect(visited[0]).toContain('fuel_week=2026-01-05');
+        vi.mocked(router.replace).mockImplementation(write);
+    });
+
+    it('opens the asset week on the chosen days and says one week is shown', async () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=reports&report=asset&from=2026-12-01&to=2026-12-31',
+        );
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => new Promise<Response>(() => {})),
+        );
+        renderReports([]);
+        await act(async () => {});
+
+        expect(fetch).toHaveBeenCalledWith(
+            '/operations/reports/asset-weekly?week=2026-12-01',
+            expect.anything(),
+        );
+        expect(
+            screen.getByText(/^You chose Dec 1 – Dec 31, 2026\./),
+        ).toBeInTheDocument();
+    });
+});
+
 describe('Completion records workbench', () => {
     beforeEach(() => {
         mockPageErrors = {};
-        window.history.replaceState({}, '', '/?view=reports');
+        window.history.replaceState({}, '', '/?view=reports&report=jobs');
         vi.clearAllMocks();
     });
 
@@ -447,32 +538,22 @@ describe('Completion records workbench', () => {
         ).toBeInTheDocument();
     });
 
-    it('opens the export dialog from the toolbar', () => {
-        renderReports(SAMPLE, {
-            exports: [
-                {
-                    id: 1,
-                    export_type: 'job_reports',
-                    status: { value: 'completed', label: 'Ready' },
-                    is_expired: false,
-                    date_range: 'Past 30 Days',
-                    download_url: '/storage/exports/1.csv',
-                    row_count: 50,
-                    file_size_bytes: 1024,
-                    created_at: '2026-09-01T10:00:00Z',
-                    expires_at: '2026-09-08T10:00:00Z',
-                } as unknown as ReportExportViewModel,
-            ],
-        });
-
-        fireEvent.click(
-            within(
-                screen.getByRole('group', { name: 'Report filters' }),
-            ).getByRole('button', { name: 'Export records (1 ready)' }),
+    it('opens the one export form on the open report and its days', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=reports&report=jobs&from=2026-12-21&to=2026-12-27',
         );
-        expect(
-            screen.getByRole('dialog', { name: 'Export records' }),
-        ).toBeInTheDocument();
+        renderReports(SAMPLE);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export report' }));
+
+        const dialog = screen.getByRole('dialog', { name: 'Export report' });
+        expect(within(dialog).getByLabelText('Report')).toHaveValue(
+            'job_reports',
+        );
+        expect(within(dialog).getByLabelText('From')).toHaveValue('2026-12-21');
+        expect(within(dialog).getByLabelText('To')).toHaveValue('2026-12-27');
     });
 
     it('hides export from people who cannot export', () => {
@@ -480,8 +561,9 @@ describe('Completion records workbench', () => {
             capabilities: createCapabilities({ export_reports: false }),
         });
 
+        expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
         expect(
-            screen.queryByRole('button', { name: /Export records/ }),
+            screen.queryByRole('tab', { name: /Generated files/ }),
         ).toBeNull();
     });
 
@@ -501,12 +583,28 @@ describe('Completion records workbench', () => {
         });
         expect(screen.queryByRole('tab', { name: 'Asset weekly' })).toBeNull();
         expect(
-            screen.getByRole('group', { name: 'Report filters' }),
-        ).toBeInTheDocument();
-        window.history.replaceState({}, '', '/?view=reports');
+            screen.queryByRole('tab', { name: 'Cranes & equipment' }),
+        ).toBeNull();
+        expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
     });
 
     it('gives each empty list one cause and one way on', () => {
+        const thisWeek = renderReports([]);
+        expect(
+            screen.getByText(/^No completion record from /),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Show all dates' }));
+        expect(lastVisitUrl().searchParams.get('days')).toBe('all');
+        thisWeek.unmount();
+
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=reports&report=jobs&days=all',
+        );
         const { unmount } = renderReports([]);
         expect(
             screen.getByText('No completion records yet'),
@@ -520,6 +618,43 @@ describe('Completion records workbench', () => {
         ).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
         expect(lastVisitUrl().searchParams.has('report_search')).toBe(false);
+    });
+
+    it('asks the server for the records of the chosen days', () => {
+        vi.useFakeTimers({
+            toFake: ['Date'],
+            now: new Date('2026-12-30T04:00:00Z'),
+        });
+
+        try {
+            renderReports(SAMPLE);
+            fireEvent.change(screen.getByLabelText('Period'), {
+                target: { value: 'last_week' },
+            });
+
+            expect(lastVisitUrl().searchParams.get('from')).toBe('2026-12-21');
+            expect(lastVisitUrl().searchParams.get('to')).toBe('2026-12-27');
+            expect(screen.getByText('Dec 21 – Dec 27, 2026')).toBeVisible();
+
+            fireEvent.change(screen.getByLabelText('Period'), {
+                target: { value: 'own' },
+            });
+            fireEvent.change(screen.getByLabelText('First day'), {
+                target: { value: '2026-12-10' },
+            });
+            fireEvent.change(screen.getByLabelText('Last day'), {
+                target: { value: '2026-12-01' },
+            });
+            vi.mocked(router.get).mockClear();
+            fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                'The last day must be the first day or later.',
+            );
+            expect(router.get).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('moves between pages on the server', () => {
@@ -564,89 +699,85 @@ describe('Completion records workbench', () => {
         expect(list.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\//);
     });
 
-    it('renders a calm Penpot empty state without legacy SVG illustrations and keeps Export records secondary', () => {
-        const { container: emptyContainer, unmount } = render(
-            <ReportsSurface
-                reports={[]}
-                exports={[]}
-                capabilities={createCapabilities()}
-            />,
-        );
+    it('renders a calm empty state and keeps Export report secondary', () => {
+        const { container: emptyContainer, unmount } = renderReports([]);
 
         expect(
             emptyContainer.querySelector('img[src*="/images/illustrations/"]'),
         ).toBeNull();
-        expect(
-            screen.getByText('No completion records yet'),
-        ).toBeInTheDocument();
         unmount();
 
         renderReports(SAMPLE);
 
-        const exportBtn = within(
-            screen.getByRole('group', { name: 'Report filters' }),
-        ).getByRole('button', { name: 'Export records' });
+        const exportBtn = screen.getByRole('button', {
+            name: 'Export report',
+        });
         expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);
 
         openReport('JOB-1001');
         expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);
     });
 
-    it('exposes Inspections & maintenance, Hours, and read-only SOS incidents operational log tabs', () => {
-        renderReports(SAMPLE, {
-            sosHistory: [
-                {
-                    id: 'sos-9001-resolved',
-                    category: {
-                        value: 'vehicular_accident',
-                        label: 'Vehicular accident',
-                    },
-                    status: { value: 'resolved', label: 'Resolved' },
-                    note: 'Boom sensor fault.',
-                    worker: { id: 12, name: 'Rodel Santos', phone: null },
-                    received_at: '2026-11-10T08:00:00Z',
-                    device_activated_at: '2026-11-10T07:59:55Z',
-                    escalation_due_at: null,
-                    escalated_at: null,
-                    acknowledged_at: '2026-11-10T08:01:00Z',
-                    acknowledged_by: {
-                        id: 1,
-                        name: 'Elena Morales',
-                        phone: null,
-                    },
-                    resolved_at: '2026-11-10T08:15:00Z',
-                    resolved_by: { id: 1, name: 'Elena Morales', phone: null },
-                    resolution_code: 'worker_safe',
-                    resolution_code_label: 'Worker safe',
-                    resolution_notes: 'Area secured and unit locked out.',
-                    cancelled_at: null,
-                    cancellation_reason: null,
-                    dispatch: {
-                        id: 44,
-                        reference: 'DSP-0044',
-                        title: 'Pier 4 Lift',
-                        site: 'Manila North Harbor',
-                    },
-                    asset: { id: 5, code: 'CRN-101', name: 'Tadano 50T' },
-                    location: null,
-                    delivery_attempts: [],
-                    can_acknowledge: false,
-                    can_resolve: false,
-                    can_cancel: false,
+    it('exposes Inspections & maintenance, Hours, and read-only SOS incidents operational log tabs', async () => {
+        const sosHistory: NonNullable<
+            Parameters<typeof ReportsSurface>[0]
+        >['sosHistory'] = [
+            {
+                id: 'sos-9001-resolved',
+                category: {
+                    value: 'vehicular_accident',
+                    label: 'Vehicular accident',
                 },
-            ],
-        });
+                status: { value: 'resolved', label: 'Resolved' },
+                note: 'Boom sensor fault.',
+                worker: { id: 12, name: 'Rodel Santos', phone: null },
+                received_at: '2026-11-10T08:00:00Z',
+                device_activated_at: '2026-11-10T07:59:55Z',
+                escalation_due_at: null,
+                escalated_at: null,
+                acknowledged_at: '2026-11-10T08:01:00Z',
+                acknowledged_by: {
+                    id: 1,
+                    name: 'Elena Morales',
+                    phone: null,
+                },
+                resolved_at: '2026-11-10T08:15:00Z',
+                resolved_by: { id: 1, name: 'Elena Morales', phone: null },
+                resolution_code: 'worker_safe',
+                resolution_code_label: 'Worker safe',
+                resolution_notes: 'Area secured and unit locked out.',
+                cancelled_at: null,
+                cancellation_reason: null,
+                dispatch: {
+                    id: 44,
+                    reference: 'DSP-0044',
+                    title: 'Pier 4 Lift',
+                    site: 'Manila North Harbor',
+                },
+                asset: { id: 5, code: 'CRN-101', name: 'Tadano 50T' },
+                location: null,
+                delivery_attempts: [],
+                can_acknowledge: false,
+                can_resolve: false,
+                can_cancel: false,
+            },
+        ];
+        stubSosHistory(sosHistory ?? []);
+        renderReports(SAMPLE, { sosHistory });
 
-        expect(
-            screen.getByRole('tab', { name: 'Inspections & maintenance' }),
-        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: 'Assignment' }));
         expect(screen.getByRole('tab', { name: 'Hours' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: 'Fleet' }));
+        expect(screen.getByRole('tab', { name: 'Fleet use' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
 
         fireEvent.click(screen.getByRole('tab', { name: /SOS incidents/i }));
 
         const log = screen.getByRole('region', { name: 'SOS incident log' });
-        expect(within(log).getByText('Rodel Santos')).toBeInTheDocument();
-        fireEvent.click(within(log).getByText('Rodel Santos'));
+        fireEvent.click(await within(log).findByText('Rodel Santos'));
+        vi.unstubAllGlobals();
 
         const detail = screen.getByRole('region', {
             name: 'SOS incident record details',
@@ -655,6 +786,44 @@ describe('Completion records workbench', () => {
         expect(
             within(detail).getByRole('link', { name: /Open full SOS record/i }),
         ).toHaveAttribute('href', '/?view=sos&sos_incident=sos-9001-resolved');
+    });
+
+    it('says in the SOS log that SOS was pressed again and which units were on the job', async () => {
+        const incident = {
+            id: 'sos-9002',
+            category: { value: 'medical', label: 'Medical' },
+            status: { value: 'resolved', label: 'Resolved' },
+            worker: { id: 12, name: 'Rodel Santos', phone: null },
+            received_at: '2026-11-10T08:00:00Z',
+            last_repeat_at: '2026-11-10T08:05:00Z',
+            repeat_count: 2,
+            resolved_at: '2026-11-10T08:15:00Z',
+            dispatch: {
+                id: 44,
+                reference: 'DSP-0044',
+                title: 'Pier 4 Lift',
+                site: 'Manila North Harbor',
+                units: [{ id: 5, code: 'CRN-101', name: 'Tadano 50T' }],
+            },
+            asset: null,
+        } as unknown as SosIncidentViewModel;
+        stubSosHistory([incident]);
+        renderReports(SAMPLE, { sosHistory: [incident] });
+        fireEvent.click(screen.getByRole('tab', { name: /SOS incidents/i }));
+
+        const log = screen.getByRole('region', { name: 'SOS incident log' });
+        const worker = await within(log).findByText('Rodel Santos');
+        const row = worker.closest('tr');
+        expect(row).toHaveTextContent(/Pressed again/);
+        expect(row).toHaveTextContent('CRN-101 on the job · DSP-0044');
+        fireEvent.click(worker);
+        vi.unstubAllGlobals();
+
+        const detail = screen.getByRole('region', {
+            name: 'SOS incident record details',
+        });
+        expect(detail).toHaveTextContent(/Pressed again2×, last/);
+        expect(detail).toHaveTextContent('the phone named no unit');
     });
 
     it('links Fleet assets from Inspections & maintenance using the ?asset= query parameter', async () => {
@@ -691,6 +860,7 @@ describe('Completion records workbench', () => {
 
         try {
             renderReports(SAMPLE);
+            fireEvent.click(screen.getByRole('tab', { name: 'Fleet' }));
             fireEvent.click(
                 screen.getByRole('tab', { name: 'Inspections & maintenance' }),
             );
@@ -765,20 +935,53 @@ describe('Completion records workbench', () => {
         expect(
             screen.queryByRole('tab', { name: /Fuel summary/i }),
         ).not.toBeInTheDocument();
-        expect(
-            screen.getByRole('tab', { name: /Job reports/i }),
-        ).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
     });
 
-    it('defaults to Exports tab when ?view=exports without ?report=', () => {
+    it('shows the same weekly fuel report as Fuel, and opens a refuel on Fuel', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValue(jsonResponse(weeklyFuelSummary()));
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=reports&report=fuel&fuel_week=2026-11-18',
+            );
+            renderReports([]);
+
+            const refuel = await screen.findByRole('link', {
+                name: /18.*FUEL-REQ-105/,
+            });
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/reports/weekly-fuel-summary?date=2026-11-18',
+                expect.objectContaining({ credentials: 'same-origin' }),
+            );
+            expect(refuel).toHaveAttribute(
+                'href',
+                '/?view=fuel&fuel_tab=consumption&fuel_week=2026-11-18&fuel_request=105',
+            );
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('opens Generated files for ?view=exports without ?report=', () => {
         window.history.replaceState({}, '', '/?view=exports');
         renderReports([], {
             capabilities: createCapabilities({ export_reports: true }),
         });
 
-        expect(screen.getByRole('tab', { name: /Exports/i })).toHaveAttribute(
-            'aria-selected',
-            'true',
-        );
+        expect(
+            screen.getByRole('tab', { name: 'Generated files' }),
+        ).toHaveAttribute('aria-selected', 'true');
+        expect(
+            screen.getByRole('button', { name: 'New export' }),
+        ).toBeInTheDocument();
     });
 });

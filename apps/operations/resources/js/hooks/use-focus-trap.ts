@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { isSosVisitUnderWay } from '@/lib/sos-visit';
 
 const FOCUSABLE_SELECTOR =
     'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -192,7 +193,10 @@ export function useFocusTrap(
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
 
-            const previouslyFocused = previouslyFocusedRef.current;
+            // On the way to an SOS the page takes focus, not the old trigger.
+            const previouslyFocused = isSosVisitUnderWay()
+                ? null
+                : previouslyFocusedRef.current;
             previouslyFocusedRef.current = null;
 
             if (previouslyFocused?.isConnected) {
@@ -204,6 +208,17 @@ export function useFocusTrap(
             // Re-run after the closing render: the trigger may only become
             // focusable again once background `inert` is lifted.
             window.requestAnimationFrame?.(() => {
+                // A dialog that replaced this one has the focus by now; leave it there.
+                const next = document.activeElement?.closest('[role="dialog"]');
+
+                if (
+                    next &&
+                    next !== container?.closest('[role="dialog"]') &&
+                    !(previouslyFocused && next.contains(previouslyFocused))
+                ) {
+                    return;
+                }
+
                 if (previouslyFocused?.isConnected) {
                     previouslyFocused.focus({ preventScroll: true });
                 } else if (

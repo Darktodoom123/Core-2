@@ -2,12 +2,7 @@ import { router } from '@inertiajs/react';
 import { Check, LoaderCircle } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import {
-    Button,
-    DestructiveDialog,
-    InlineNotice,
-    Modal,
-} from '@/components/ui';
+import { Button, DestructiveDialog, Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { SosIncidentViewModel } from '@/types/workspace';
 
@@ -21,6 +16,23 @@ const RESOLUTION_OPTIONS = [
     { value: 'asset_secured', label: 'Asset secured' },
     { value: 'other', label: 'Other outcome' },
 ] as const;
+
+/**
+ * The number of repeated presses on the screen when the dialog was opened. The
+ * server refuses to close an incident that was pressed again since (BR-SOS-009).
+ */
+function useRepeatsSeen(incident: SosIncidentViewModel, open: boolean): number {
+    const current = incident.repeat_count ?? 0;
+    const [wasOpen, setWasOpen] = useState(open);
+    const [seen, setSeen] = useState(current);
+
+    if (open !== wasOpen) {
+        setWasOpen(open);
+        setSeen(current);
+    }
+
+    return seen;
+}
 
 export interface SosFalseAlarmDialogProps {
     incident: SosIncidentViewModel;
@@ -40,6 +52,7 @@ export function SosFalseAlarmDialog({
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const repeatsSeen = useRepeatsSeen(incident, open);
     const formId = useId();
     const reasonId = useId();
     const hintId = useId();
@@ -69,7 +82,10 @@ export function SosFalseAlarmDialog({
         setError(null);
         router.post(
             `/operations/sos-incidents/${incident.id}/cancel`,
-            { cancellation_reason: cancellationReason.trim() },
+            {
+                cancellation_reason: cancellationReason.trim(),
+                repeat_count: repeatsSeen,
+            },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -77,9 +93,10 @@ export function SosFalseAlarmDialog({
                     setError(null);
                     onClose();
                 },
-                onError: () =>
+                onError: (errors) =>
                     setError(
-                        'The server rejected this cancellation. The entered reason was preserved.',
+                        errors.repeat_count ??
+                            'The server rejected this cancellation. The entered reason was preserved.',
                     ),
                 onFinish: () => setSubmitting(false),
             },
@@ -179,6 +196,7 @@ export function SosResolveModal({
     const [resolutionNotes, setResolutionNotes] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const repeatsSeen = useRepeatsSeen(incident, open);
     const formId = useId();
     const notesId = useId();
     const radioGroupName = useId();
@@ -212,6 +230,7 @@ export function SosResolveModal({
             {
                 resolution_code: resolutionCode,
                 resolution_notes: resolutionNotes.trim(),
+                repeat_count: repeatsSeen,
             },
             {
                 preserveScroll: true,
@@ -221,9 +240,10 @@ export function SosResolveModal({
                     setError(null);
                     onClose();
                 },
-                onError: () =>
+                onError: (errors) =>
                     setError(
-                        'The server rejected this resolution. The entered outcome was preserved.',
+                        errors.repeat_count ??
+                            'The server rejected this resolution. The entered outcome was preserved.',
                     ),
                 onFinish: () => setSubmitting(false),
             },
@@ -362,129 +382,5 @@ export function SosResolveModal({
                 )}
             </form>
         </Modal>
-    );
-}
-
-interface SosResolutionFormProps {
-    incident: SosIncidentViewModel;
-}
-
-export function SosResolutionForm({ incident }: SosResolutionFormProps) {
-    const [resolutionCode, setResolutionCode] = useState('');
-    const [resolutionNotes, setResolutionNotes] = useState('');
-    const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    if (!incident.can_resolve) {
-        return null;
-    }
-
-    if (!incident.acknowledged_at) {
-        return (
-            <InlineNotice tone="info" title="Resolve after you acknowledge." />
-        );
-    }
-
-    const submitResolution = (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-
-        if (!resolutionCode || resolutionNotes.trim().length < 1) {
-            setError(
-                'Choose an outcome and enter a closure note before resolving.',
-            );
-
-            return;
-        }
-
-        setSubmitting(true);
-        setError(null);
-        router.post(
-            `/operations/sos-incidents/${incident.id}/resolve`,
-            {
-                resolution_code: resolutionCode,
-                resolution_notes: resolutionNotes.trim(),
-            },
-            {
-                preserveScroll: true,
-                onError: () =>
-                    setError(
-                        'The server rejected this resolution. The entered outcome was preserved.',
-                    ),
-                onFinish: () => setSubmitting(false),
-            },
-        );
-    };
-
-    return (
-        <div className="space-y-4">
-            <form className="space-y-4" onSubmit={submitResolution}>
-                <div>
-                    <h3 className="text-base font-semibold text-ink">
-                        Resolve emergency
-                    </h3>
-                    <p className="mt-1 text-sm leading-5 text-ink-soft">
-                        Resolution is a separate audited action. Record what
-                        happened and the safe outcome.
-                    </p>
-                </div>
-                <div className="grid gap-4 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-                    <label className="text-sm font-medium text-ink">
-                        Outcome code
-                        <select
-                            value={resolutionCode}
-                            onChange={(event) =>
-                                setResolutionCode(event.target.value)
-                            }
-                            className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
-                            required
-                        >
-                            <option value="">Select an outcome</option>
-                            {RESOLUTION_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="text-sm font-medium text-ink">
-                        Closure note
-                        <textarea
-                            value={resolutionNotes}
-                            onChange={(event) =>
-                                setResolutionNotes(event.target.value)
-                            }
-                            className="mt-1 min-h-24 w-full resize-y rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
-                            maxLength={2000}
-                            required
-                            aria-describedby="sos-resolution-note-help"
-                        />
-                        <span
-                            id="sos-resolution-note-help"
-                            className="mt-1 block text-xs font-normal text-ink-soft"
-                        >
-                            Keep the operational outcome concise. Do not add
-                            private medical details.
-                        </span>
-                    </label>
-                </div>
-                <Button type="submit" variant="primary" disabled={submitting}>
-                    {submitting ? (
-                        <LoaderCircle
-                            className="h-4 w-4 animate-spin"
-                            aria-hidden="true"
-                        />
-                    ) : (
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    {submitting ? 'Recording resolution…' : 'Resolve emergency'}
-                </Button>
-            </form>
-
-            {error && (
-                <p className="text-sm text-danger" role="alert">
-                    {error}
-                </p>
-            )}
-        </div>
     );
 }

@@ -1,3 +1,5 @@
+{{-- "Laravel" is the framework's default name, never the product's. --}}
+@php($appName = config('app.name', 'Laravel') === 'Laravel' ? 'Core-2' : config('app.name'))
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') == 'dark'])>
     <head>
@@ -5,7 +7,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light dark">
         <meta name="csrf-token" content="{{ csrf_token() }}">
-        <meta name="app-name" content="{{ config('app.name', 'Core-2') }}">
+        <meta name="app-name" content="{{ $appName }}">
         <meta name="broadcasting-enabled" content="{{ config('broadcasting.default') === 'reverb' ? 'true' : 'false' }}">
         @if (config('broadcasting.default') === 'reverb')
             <meta name="reverb-key" content="{{ config('broadcasting.connections.reverb.key') }}">
@@ -38,7 +40,7 @@
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         <x-inertia::head>
-            <title>{{ config('app.name', 'Laravel') }}</title>
+            <title>{{ $appName }}</title>
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">

@@ -1,16 +1,19 @@
 import type { UserRound } from 'lucide-react';
 import { AlarmClock, MapPin } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type {
     PlaceViewModel,
     SosEscalationContactSummary,
     SosIncidentViewModel,
 } from '@/types/workspace';
+import type { SosPressViewModel } from '@/types/workspace-sos';
+import { useSosNow } from './sos-clock';
 import {
+    describeSosRepeat,
     escalationSecondsUntilDue,
     formatSosAge,
     formatSosClock,
+    formatSosPressTime,
 } from './sos-helpers';
 import { useSosPlaceName } from './use-sos-place-name';
 
@@ -77,22 +80,84 @@ export function firstName(name: string): string {
     return name.trim().split(/\s+/)[0] || 'worker';
 }
 
-function useNow(intervalMs = 1000): number {
-    const [now, setNow] = useState(() => Date.now());
-
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), intervalMs);
-
-        return () => clearInterval(timer);
-    }, [intervalMs]);
-
-    return now;
-}
-
 export function LiveAge({ value }: { value: string }) {
-    const now = useNow();
+    const now = useSosNow();
 
     return <span>{formatSosAge(value, now)}</span>;
+}
+
+export function PressedAgain({
+    incident,
+    className,
+}: {
+    incident: Pick<SosIncidentViewModel, 'last_repeat_at'>;
+    className?: string;
+}) {
+    const now = useSosNow();
+    const text = describeSosRepeat(incident, now);
+
+    return text ? <p className={className}>{text}</p> : null;
+}
+
+/** What the operator sent with each press, newest first (BR-SOS-009). */
+export function SosPresses({
+    presses,
+    repeatCount,
+}: {
+    presses: SosPressViewModel[];
+    repeatCount: number;
+}) {
+    const now = useSosNow();
+    const unlisted = repeatCount + 1 - presses.length;
+
+    return (
+        <div className="border-b border-line px-4 py-3 md:px-5">
+            <h3
+                id="sos-presses-heading"
+                className="text-xs font-semibold text-ink-soft"
+            >
+                SOS presses
+            </h3>
+            <ol
+                aria-labelledby="sos-presses-heading"
+                className="mt-1 divide-y divide-line"
+            >
+                {presses
+                    .map((press, index) => (
+                        <li key={`${press.at}-${index}`} className="py-2">
+                            <p className="text-sm text-ink">
+                                <span className="font-semibold tabular-nums">
+                                    {formatSosPressTime(press.at, now)}
+                                    {index === 0 && ' First alert'}
+                                </span>
+                                <span className="text-ink-soft">
+                                    {' · '}
+                                    {[
+                                        press.category,
+                                        press.dispatch_reference,
+                                        press.unit_code,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </span>
+                            </p>
+                            {press.note && (
+                                <p className="mt-0.5 text-sm leading-6 break-words whitespace-pre-wrap text-ink">
+                                    {press.note}
+                                </p>
+                            )}
+                        </li>
+                    ))
+                    .reverse()}
+            </ol>
+            {unlisted > 0 && (
+                <p className="mt-1 text-xs text-ink-soft">
+                    {unlisted} more{' '}
+                    {unlisted === 1 ? 'press is' : 'presses are'} saved.
+                </p>
+            )}
+        </div>
+    );
 }
 
 export function AcknowledgementCountdown({
@@ -102,7 +167,7 @@ export function AcknowledgementCountdown({
     dueAt: string | null;
     escalatedAt: string | null;
 }) {
-    const now = useNow();
+    const now = useSosNow();
     const due = dueAt ? new Date(dueAt).getTime() : Number.NaN;
 
     if (Number.isNaN(due)) {

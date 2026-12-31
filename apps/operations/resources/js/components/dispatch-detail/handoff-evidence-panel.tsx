@@ -89,7 +89,7 @@ export function HandoffEvidencePanel({
             <div className="space-y-4 p-4 sm:p-5">
                 {/* Signee Information */}
                 <div className="rounded-lg border border-line bg-surface p-3 sm:p-4">
-                    <h3 className="text-xs font-semibold tracking-wider text-ink-soft uppercase">
+                    <h3 className="text-xs font-semibold text-ink-soft">
                         Customer Acceptance &amp; Sign-off
                     </h3>
                     <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -124,7 +124,7 @@ export function HandoffEvidencePanel({
 
                 {/* Rental Metrics */}
                 <div className="rounded-lg border border-line bg-surface p-3 sm:p-4">
-                    <h3 className="text-xs font-semibold tracking-wider text-ink-soft uppercase">
+                    <h3 className="text-xs font-semibold text-ink-soft">
                         Asset Condition &amp; Telemetry at Handover
                     </h3>
                     <dl className="mt-2 grid gap-3 sm:grid-cols-3">
@@ -190,7 +190,7 @@ export function HandoffEvidencePanel({
                 {/* Photos */}
                 {evidence.photos && evidence.photos.length > 0 && (
                     <div className="rounded-lg border border-line bg-surface p-3 sm:p-4">
-                        <h3 className="text-xs font-semibold tracking-wider text-ink-soft uppercase">
+                        <h3 className="text-xs font-semibold text-ink-soft">
                             Inspection &amp; Handover Photos (
                             {evidence.photos.length})
                         </h3>
@@ -225,7 +225,7 @@ export function HandoffEvidencePanel({
                                         />
                                     ) : null}
                                     <div
-                                        className="photo-fallback flex h-20 w-24 items-center justify-center bg-surface-subtle p-1 text-center text-[10px] text-ink-soft"
+                                        className="photo-fallback flex h-20 w-24 items-center justify-center bg-surface-subtle p-1 text-center text-xs text-ink-soft"
                                         style={{
                                             display: photo.url
                                                 ? 'none'

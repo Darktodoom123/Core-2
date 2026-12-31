@@ -5,15 +5,19 @@ import type {
     ScheduleSummary,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import {
+    fleetBucket,
     FLEET_BUCKET_LABELS,
     FLEET_BUCKET_ORDER,
     SCHEDULE_STATE_LABELS,
     SCHEDULE_STATE_ORDER,
 } from '@/components/dashboards/manager/manager-dashboard-model';
+import { getFleetReadiness } from '@/components/workspace/fleet/fleet-readiness';
 import type {
     AssetViewModel,
+    CrewStandingViewModel,
     LocationUpdateViewModel,
 } from '@/types/workspace';
+import { CRANE_KINDS } from './today-model.cranes';
 
 const FLEET_TONE: Record<FleetBucket, string> = {
     available: 'bg-success',
@@ -57,6 +61,81 @@ export function scheduleBars(schedule: ScheduleSummary): ReadinessBar[] {
     }));
 }
 
+const HELD_ROWS = 2;
+const BLOCKED_PREFIX = /^Can't be dispatched: /;
+
+interface HeldItem {
+    key: number;
+    name: string;
+    reason: string;
+}
+
+function sentenceCase(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Units nobody can send out, cranes first, with the reason Fleet gives. */
+function heldUnits(assets: AssetViewModel[]): HeldItem[] {
+    const isCrane = (asset: AssetViewModel) => CRANE_KINDS.includes(asset.kind);
+
+    return assets
+        .map((asset) => ({ asset, readiness: getFleetReadiness(asset) }))
+        .filter(({ readiness }) => readiness.state === 'blocked')
+        .sort(
+            (left, right) =>
+                Number(isCrane(right.asset)) - Number(isCrane(left.asset)),
+        )
+        .map(({ asset, readiness }) => ({
+            key: asset.id,
+            name: asset.code,
+            reason: sentenceCase(readiness.label.replace(BLOCKED_PREFIX, '')),
+        }));
+}
+
+function HeldList({
+    title,
+    items,
+    total,
+    linkLabel,
+    onOpen,
+}: {
+    title: string;
+    items: HeldItem[];
+    total: number;
+    linkLabel: string;
+    onOpen?: () => void;
+}) {
+    const hidden = total - Math.min(items.length, HELD_ROWS);
+
+    return (
+        <div className="mt-3 border-t border-divider pt-3 text-xs">
+            <div className="flex items-center justify-between gap-3">
+                <h3 className="font-semibold text-ink tabular-nums">{title}</h3>
+                {onOpen && (
+                    <button
+                        type="button"
+                        onClick={onOpen}
+                        className="inline-flex min-h-7 shrink-0 items-center rounded-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                    >
+                        {linkLabel}
+                    </button>
+                )}
+            </div>
+            <ul className="mt-1 space-y-1 text-ink-soft">
+                {items.slice(0, HELD_ROWS).map((item) => (
+                    <li key={item.key}>
+                        <span className="font-medium text-ink">
+                            {item.name}
+                        </span>
+                        : {item.reason}
+                    </li>
+                ))}
+                {hidden > 0 && <li>and {hidden} more</li>}
+            </ul>
+        </div>
+    );
+}
+
 const HOS_WARNING_STATUSES = new Set(['warning', 'critical', 'violation']);
 
 /**
@@ -69,7 +148,11 @@ export function ReadinessPanel({
     schedule,
     locations,
     canOpenAssets,
+    heldUnitTotal,
+    crew,
     onOpenFleet,
+    onOpenHeldUnits,
+    onOpenCrew,
     onOpenMap,
     focusNote,
 }: {
@@ -79,7 +162,12 @@ export function ReadinessPanel({
     schedule: ScheduleSummary | null;
     locations: LocationUpdateViewModel[];
     canOpenAssets: boolean;
+    /** Every unit that needs attention, from the server. */
+    heldUnitTotal?: number;
+    crew?: CrewStandingViewModel | null;
     onOpenFleet?: () => void;
+    onOpenHeldUnits?: () => void;
+    onOpenCrew?: () => void;
     onOpenMap: () => void;
     focusNote?: string | null;
 }) {
@@ -92,13 +180,9 @@ export function ReadinessPanel({
     const readyTotal = fleet.counts.available + fleet.counts.on_job;
     const fleetDenominator = Math.max(fleet.loaded, 1);
 
-    const cranes = assets.filter((asset) => asset.kind === 'crane');
-    const clearedCranes = cranes.filter(
-        (asset) =>
-            (asset.blocking_work_orders_count ?? 0) === 0 &&
-            asset.status.value !== 'under_maintenance' &&
-            asset.status.value !== 'out_of_service' &&
-            asset.status.value !== 'unavailable',
+    const cranes = assets.filter((asset) => CRANE_KINDS.includes(asset.kind));
+    const clearedCranes = cranes.filter((asset) =>
+        ['available', 'on_job'].includes(fleetBucket(asset)),
     ).length;
 
     const hosWarningCount = assets.filter(
@@ -118,6 +202,15 @@ export function ReadinessPanel({
     ]
         .filter(Boolean)
         .join(' · ');
+
+    const units = heldUnits(assets);
+    // Only part of a large register is loaded; the server counts all of it.
+    const unitTotal = heldUnitTotal ?? units.length;
+    const people = (crew?.held ?? []).map((person) => ({
+        key: person.id,
+        name: person.name,
+        reason: person.reason ?? 'Reason not recorded',
+    }));
 
     // v3 M01 readiness: one line of numbers, one bar, one footnote.
     return (
@@ -141,7 +234,7 @@ export function ReadinessPanel({
                 aria-valuemin={0}
                 aria-valuemax={fleet.loaded}
                 aria-valuenow={readyTotal}
-                className="mt-[31px] h-1.5 w-full overflow-hidden rounded-[3px] bg-divider"
+                className="mt-3 h-1.5 w-full overflow-hidden rounded-[3px] bg-divider"
             >
                 <div
                     className="h-full rounded-[3px] bg-success"
@@ -149,7 +242,7 @@ export function ReadinessPanel({
                 />
             </div>
             <div className="mt-[14px] flex items-center justify-between gap-3 text-xs">
-                <p className="truncate text-muted">{footnote}</p>
+                <p className="min-w-0 text-muted">{footnote}</p>
                 {canOpenAssets && onOpenFleet && (
                     <button
                         type="button"
@@ -160,6 +253,24 @@ export function ReadinessPanel({
                     </button>
                 )}
             </div>
+            {unitTotal > 0 && (
+                <HeldList
+                    title={`${unitTotal} ${unitTotal === 1 ? 'unit' : 'units'} can't go out`}
+                    items={units}
+                    total={unitTotal}
+                    linkLabel="See units"
+                    onOpen={canOpenAssets ? onOpenHeldUnits : undefined}
+                />
+            )}
+            {people.length > 0 && (
+                <HeldList
+                    title={`${people.length} of ${crew?.total} operators can't be assigned`}
+                    items={people}
+                    total={people.length}
+                    linkLabel="See operators"
+                    onOpen={onOpenCrew}
+                />
+            )}
         </section>
     );
 }

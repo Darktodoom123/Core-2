@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui';
+import { keepPageOnFailure } from '@/lib/background-check';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { ReportExportViewModel } from '@/types/workspace';
@@ -37,7 +38,7 @@ export function RecentFuelExportsPanel({
         }
 
         const interval = window.setInterval(() => {
-            router.reload({ only: ['reportExports'] });
+            router.reload({ only: ['reportExports'], ...keepPageOnFailure });
         }, 4000);
 
         return () => window.clearInterval(interval);
@@ -120,8 +121,8 @@ export function RecentFuelExportsPanel({
 
             {fuelExports.length === 0 ? (
                 <p className="px-4 py-3 text-xs text-ink-soft">
-                    Fuel logs and weekly consumption exports you queue appear
-                    here when ready to download.
+                    Your fuel log and weekly summary exports appear here when
+                    they are ready to download.
                 </p>
             ) : (
                 <ul className="divide-y divide-line">
@@ -152,6 +153,11 @@ export function RecentFuelExportsPanel({
                                             {item.status.label}
                                         </span>
                                     </p>
+                                    {item.period_label && (
+                                        <p className="text-xs text-ink">
+                                            {`Period: ${item.period_label}`}
+                                        </p>
+                                    )}
                                     <p className="text-xs text-ink-soft">
                                         {item.error_message ??
                                             (item.created_at

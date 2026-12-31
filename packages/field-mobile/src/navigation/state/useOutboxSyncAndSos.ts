@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { AppState, BackHandler } from 'react-native';
 import { isSuspendedAccountError } from '../../auth/AuthContext';
 import { useSosCancel } from '../../hooks/useSosCancel';
@@ -6,9 +6,11 @@ import { ApiClientError } from '../../services/apiClient';
 import { createCommandId } from '../../services/commandOutbox';
 import type {
     ActivateSosIncidentPayload,
+    OutboxCommand,
     SosIncidentCategory,
 } from '../../types/index';
 import { captureBoundedEmergencyLocation } from '../emergencyLocation';
+import { isSosIncidentOpen, isSosOnItsWay } from '../sosDeliveryState';
 import type { FieldStatusRefreshState } from './useFieldStatusRefresh';
 import type { JobsAndPushState } from './useJobsAndPush';
 import type { NavigatorCoreState } from './useNavigatorCore';
@@ -147,17 +149,37 @@ export function useOutboxSyncAndSos({
         ],
     );
 
+    // Set while the newest press only adds to an alert that is already out, so
+    // calling that press off never cancels the first alert (BR-SOS-009).
+    const repeatPressRef = useRef<Promise<OutboxCommand | null> | null>(null);
+
     const handleActivateSos = useCallback(
         async (payload: ActivateSosIncidentPayload) => {
             if (sosConfiguration?.enabled === false) {
                 return;
             }
 
-            setSosResolvedPendingAck(false);
             setIsSosActivating(true);
 
             try {
-                const command = await commandOutbox.enqueueActivateSos(payload);
+                const isRepeatPress =
+                    isSosIncidentOpen(activeSosIncident) ||
+                    commandOutbox.getCommands().some(isSosOnItsWay);
+                const saving = commandOutbox.enqueueActivateSos(payload);
+                repeatPressRef.current = isRepeatPress
+                    ? saving.catch(() => null)
+                    : null;
+                const command = await saving;
+
+                // The new alert is saved: the finished one can leave the sheet.
+                setSosResolvedPendingAck(false);
+
+                if (
+                    activeSosIncident &&
+                    !isSosIncidentOpen(activeSosIncident)
+                ) {
+                    setActiveSosIncident(null);
+                }
 
                 // Start the server attempt before location enrichment. GPS is
                 // useful context, never a prerequisite for an emergency alert.
@@ -208,6 +230,7 @@ export function useOutboxSyncAndSos({
             }
         },
         [
+            activeSosIncident,
             apiClient,
             commandOutbox,
             getSosLocation,
@@ -225,6 +248,7 @@ export function useOutboxSyncAndSos({
         apiClient,
         commandOutbox,
         activeIncident: activeSosIncident,
+        repeatPressRef,
         onIncident: setActiveSosIncident,
         onError: handleRequestFailure,
     });
@@ -354,6 +378,27 @@ export function useOutboxSyncAndSos({
 
         return () => clearTimeout(timeout);
     }, [commandOutbox, isOnline, isOutboxReady, outboxCommands, syncQueue]);
+
+    // Runs without a network too: an SOS that ran out of time is never sent,
+    // so the sheet must stop saying that it will be.
+    useEffect(() => {
+        const expiresAt = isOutboxReady
+            ? commandOutbox.getNextSosExpiryAt()
+            : null;
+
+        if (!expiresAt) {
+            return;
+        }
+
+        const delay = Math.max(0, Date.parse(expiresAt) - Date.now());
+        const timeout = setTimeout(() => {
+            void commandOutbox.expireOverdueSos().catch((error: unknown) => {
+                console.warn('Failed to mark an overdue SOS:', error);
+            });
+        }, delay);
+
+        return () => clearTimeout(timeout);
+    }, [commandOutbox, isOutboxReady, outboxCommands]);
 
     useEffect(() => {
         const subscription = AppState.addEventListener('change', (state) => {

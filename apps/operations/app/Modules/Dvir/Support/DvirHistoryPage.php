@@ -29,8 +29,8 @@ final class DvirHistoryPage
      */
     public static function respond(Builder $query, Request $request, bool $withAsset = false): array
     {
-        $filter = (string) $request->query('filter', 'all');
-        abort_unless(in_array($filter, self::FILTERS, true), 422);
+        $filter = $request->query('filter', 'all');
+        abort_unless(is_string($filter) && in_array($filter, self::FILTERS, true), 422);
 
         $query->with(['photos', 'checks'])
             ->whereNotNull('completed_at')

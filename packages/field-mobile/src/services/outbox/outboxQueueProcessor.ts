@@ -3,7 +3,7 @@ import type { FieldApiClient } from '../apiClient';
 import {
     isLocationPing,
     pingCanBeResent,
-    pingIsSettledAside,
+    isSettledAside,
 } from '../outboxDependencies';
 import { collectPingBatch } from '../outboxPingBatch';
 import { isCommandRetryable } from '../outboxProjection';
@@ -59,7 +59,7 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
                 }
 
                 if (command.state !== 'queued') {
-                    if (pingIsSettledAside(command)) {
+                    if (isSettledAside(command)) {
                         continue;
                     }
 
@@ -142,7 +142,7 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
 
                         return (
                             state?.state !== 'completed' &&
-                            !(state && pingIsSettledAside(state))
+                            !(state && isSettledAside(state))
                         );
                     })
                 ) {
@@ -192,6 +192,33 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
         }
 
         return result;
+    }
+
+    /**
+     * Marks SOS alerts that ran out of time without sending anything, so a
+     * phone with no signal stops saying that they will still go out.
+     */
+    public async expireOverdueSos(): Promise<void> {
+        const actorId = this.activeActorId;
+
+        // A run that is busy checks the time limit itself before it sends.
+        if (actorId === null || this.processingActors.has(actorId)) {
+            return;
+        }
+
+        this.processingActors.add(actorId);
+
+        try {
+            await this.mergeFromStore();
+
+            for (const command of this.getCommands()) {
+                if (command.state === 'queued') {
+                    await this.expireStaleSos(command, emptyResult());
+                }
+            }
+        } finally {
+            this.processingActors.delete(actorId);
+        }
     }
 
     private async expireStaleSos(

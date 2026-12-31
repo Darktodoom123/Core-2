@@ -1,4 +1,5 @@
 import { UserMinus, UserPlus } from 'lucide-react';
+import { craneTypeWords } from '@/lib/crane-type';
 import { humanize } from '@/lib/formatters';
 import type { ApprovalViewModel } from '@/types/workspace';
 
@@ -9,8 +10,13 @@ interface ApprovalResourceDeltaProps {
 export function ApprovalResourceDelta({
     requestedChanges,
 }: ApprovalResourceDeltaProps) {
-    const { personnel, assets, ended_personnel, ended_assets } =
-        requestedChanges;
+    const {
+        personnel,
+        assets,
+        ended_personnel,
+        ended_assets,
+        crane_type_confirmations: craneChecks = [],
+    } = requestedChanges;
 
     const hasEnded = ended_personnel.length > 0 || ended_assets.length > 0;
     const hasAdded = personnel.length > 0 || assets.length > 0;
@@ -37,6 +43,20 @@ export function ApprovalResourceDelta({
                     {hasAdded && `${personnel.length + assets.length} proposed`}
                 </span>
             </div>
+
+            {craneChecks.length > 0 && (
+                <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-sm text-warning-strong">
+                    {craneChecks.map((check) => (
+                        <li key={`${check.user_id}-${check.crane_type}`}>
+                            {check.name}&apos;s certificate (
+                            {check.certificate_names.join(', ') ||
+                                'not recorded'}
+                            ) does not name {craneTypeWords(check.crane_type)}.
+                            The requester confirmed they may operate it.
+                        </li>
+                    ))}
+                </ul>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
                 {/* Ending Active Assignments */}

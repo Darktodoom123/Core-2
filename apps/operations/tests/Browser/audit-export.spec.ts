@@ -34,7 +34,7 @@ async function queueExport(page: Page, format: ExportFormat): Promise<void> {
     await expect(dialog).toBeVisible();
 
     await dialog.locator(`input[name="format"][value="${format}"]`).check();
-    await dialog.getByRole('button', { name: 'Queue export' }).click();
+    await dialog.getByRole('button', { name: 'Prepare file' }).click();
 
     await expect(page.getByText(/Export task requested/i)).toBeVisible();
 }

@@ -1,6 +1,7 @@
+import { isOnlyInUse } from '@/components/workspace/fleet/fleet-readiness';
 import { isUnreviewedAnomaly } from '@/components/workspace/fuel/fuel-helpers';
 import { parseScheduleDate } from '@/lib/date-utils';
-import { humanize } from '@/lib/formatters';
+import { clockTime, formatDay, humanize } from '@/lib/formatters';
 import type {
     ApprovalViewModel,
     AssetViewModel,
@@ -115,10 +116,7 @@ export function formatClockTime(value: string | Date | null): string {
         return '';
     }
 
-    return new Intl.DateTimeFormat(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date);
+    return clockTime(date);
 }
 
 function formatStartLabel(value: string | null, now: number): string | null {
@@ -132,12 +130,7 @@ function formatStartLabel(value: string | null, now: number): string | null {
         return `starts ${formatClockTime(date)}`;
     }
 
-    return `starts ${new Intl.DateTimeFormat(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date)}`;
+    return `starts ${formatDay(date)}, ${clockTime(date)}`;
 }
 
 function plural(count: number, singular: string, pluralForm?: string): string {
@@ -213,7 +206,7 @@ export function fuelNextStep(
         case 'forwarded':
             return capabilities.approve_fuel ? 'Approve or reject' : null;
         case 'approved':
-            return capabilities.verify_fuel ? 'Verify allocation' : null;
+            return capabilities.verify_fuel ? 'Release fuel' : null;
         default:
             return null;
     }
@@ -265,13 +258,36 @@ export function criticalDefectCount(asset: AssetViewModel): number {
     );
 }
 
+const DEFECT_HEADING = /^Critical DVIR Defect Flagged \([^)]*\):\s*/i;
+
+/** The defects of an automatic lockout in plain words, without the record text. */
+function plainReason(reason: string, isCritical: boolean): string {
+    const text = reason
+        .replace(DEFECT_HEADING, '')
+        .split(/\n|•/)
+        .map((line) => line.replace(/^\s*\[[A-Z_ ]+\]\s*/, '').trim())
+        .filter(Boolean)
+        // A line that already ends a sentence needs no separator of its own.
+        .reduce(
+            (joined, line) =>
+                joined === ''
+                    ? line
+                    : `${joined}${/[.!?;:]$/.test(joined) ? ' ' : '; '}${line}`,
+            '',
+        );
+
+    return isCritical && !/^critical/i.test(text)
+        ? `Critical defect: ${text}`
+        : text;
+}
+
 export function blockedAssetItem(asset: AssetViewModel): ManagerQueueItem {
     const order = blockingOrderFor(asset);
     const critical = criticalDefectCount(asset) > 0;
     const reason =
         asset.lockout?.lockout_reason ??
         order?.defect ??
-        'Dispatch-blocking maintenance is open';
+        'Repair work is still open';
     const since =
         order?.created_at ??
         (critical ? (asset.latest_dvir?.completed_at ?? null) : null) ??
@@ -285,9 +301,9 @@ export function blockedAssetItem(asset: AssetViewModel): ManagerQueueItem {
         group: 'act_now',
         asset,
         title: `${asset.code} blocked from dispatch`,
-        detail: critical ? `Critical DVIR defect · ${reason}` : reason,
+        detail: plainReason(reason, critical),
         subject: `${asset.code} · ${asset.name}`,
-        subjectDetail: `${plural(asset.blocking_work_orders_count, 'dispatch-blocking work order')} open`,
+        subjectDetail: `${plural(asset.blocking_work_orders_count, 'blocking work order')} open`,
         since,
         sinceLabel: 'since reported',
     };
@@ -403,8 +419,53 @@ export function fuelRequestItem(
     };
 }
 
+const REASONS_IN_ONE_LINE = 2;
+
+interface FlaggedRefuel {
+    log: { anomaly_reason?: string | null };
+    request: FuelRequestViewModel;
+}
+
+/** A reason belongs to one refuel: two units never share one figure. */
+function flaggedReasons(
+    refuels: FlaggedRefuel[],
+    assetCodes: string[],
+    count: number,
+): { subject: string; detail: string } {
+    const units =
+        assetCodes.length > 0
+            ? assetCodes.slice(0, 3).join(', ') +
+              (assetCodes.length > 3 ? ` +${assetCodes.length - 3}` : '')
+            : 'Fuel logs';
+
+    if (count === 1 || refuels.length === 0) {
+        return {
+            subject: units,
+            detail:
+                refuels[0]?.log.anomaly_reason ??
+                'Variance or burn rate outside the expected range needs review.',
+        };
+    }
+
+    if (
+        count > REASONS_IN_ONE_LINE ||
+        refuels.length !== count ||
+        refuels.some(({ log }) => !log.anomaly_reason)
+    ) {
+        return { subject: units, detail: '' };
+    }
+
+    const [subject, ...others] = refuels.map(
+        ({ log, request }) =>
+            `${request.asset?.code ?? request.reference}: ${log.anomaly_reason}`,
+    );
+
+    return { subject, detail: others.join(' · ') };
+}
+
 export function fuelAnomalyItem(
     fuelRequests: FuelRequestViewModel[],
+    flaggedRefuels?: number,
 ): ManagerQueueItem | null {
     const anomalies = fuelRequests.flatMap((request) =>
         (request.logs ?? [])
@@ -412,13 +473,17 @@ export function fuelAnomalyItem(
             .map((log) => ({ log, request })),
     );
 
-    if (anomalies.length === 0) {
+    // Only the newest requests are loaded; the server counts every flagged one.
+    const count = flaggedRefuels ?? anomalies.length;
+
+    if (count === 0) {
         return null;
     }
 
-    const latest = [...anomalies].sort((left, right) =>
+    const newestFirst = [...anomalies].sort((left, right) =>
         compareNullableTimestamps(right.log.recorded_at, left.log.recorded_at),
-    )[0];
+    );
+    const latest = newestFirst[0];
     const assetCodes = [
         ...new Set(
             anomalies
@@ -432,18 +497,11 @@ export function fuelAnomalyItem(
         key: 'fuel-anomalies',
         category: 'fuel',
         group: 'decision',
-        count: anomalies.length,
-        title: `${plural(anomalies.length, 'fuel consumption anomaly', 'fuel consumption anomalies')} flagged`,
-        detail:
-            latest.log.anomaly_reason ??
-            'Variance or burn rate outside the expected range needs review.',
-        subject:
-            assetCodes.length > 0
-                ? assetCodes.slice(0, 3).join(', ') +
-                  (assetCodes.length > 3 ? ` +${assetCodes.length - 3}` : '')
-                : 'Fuel logs',
+        count,
+        title: `${plural(count, 'flagged refuel', 'flagged refuels')} to review`,
+        ...flaggedReasons(newestFirst, assetCodes, count),
         subjectDetail: 'Review fuel logs',
-        since: latest.log.recorded_at,
+        since: latest?.log.recorded_at ?? null,
         sinceLabel: 'latest flagged',
     };
 }
@@ -564,7 +622,6 @@ export const FLEET_BUCKET_LABELS: Record<FleetBucket, string> = {
     not_cleared: 'Not cleared',
 };
 
-const ON_JOB_STATUSES = ['assigned', 'working', 'in_transit', 'on_site'];
 const MAINTENANCE_STATUSES = [
     'under_inspection',
     'under_maintenance',
@@ -578,7 +635,8 @@ export function fleetBucket(asset: AssetViewModel): FleetBucket {
         return 'blocked';
     }
 
-    if (ON_JOB_STATUSES.includes(asset.status.value)) {
+    // Same rule as Fleet: a working unit with, say, an expired permit is a problem.
+    if (isOnlyInUse(asset)) {
         return 'on_job';
     }
 

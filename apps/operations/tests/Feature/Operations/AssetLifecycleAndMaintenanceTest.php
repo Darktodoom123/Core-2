@@ -197,6 +197,8 @@ it('handles maintenance order creation and verified release after post-repair pa
         'work_performed' => ['Replaced winch motor bearing'],
     ])->assertRedirect()->assertSessionHas('flash');
 
+    $workOrder->update(['parts' => ['BRG-900']]);
+
     // Inspection AFTER repair allows successful release
     $asset->inspections()->create([
         'technician_id' => $technician->id,
@@ -208,11 +210,12 @@ it('handles maintenance order creation and verified release after post-repair pa
 
     $this->withHeader('Referer', '/?view=assets')->actingAs($technician)->post("/operations/maintenance/{$workOrder->id}/release", [
         'work_performed' => ['Replaced winch motor bearing'],
-        'parts' => ['BRG-900'],
         'remarks' => 'Tested under load, fully operational.',
     ])->assertRedirect('/?view=assets')->assertSessionHas('flash');
 
     expect($workOrder->refresh()->released_at)->not->toBeNull();
+    // A release that sends no parts keeps the ones recorded with the repair.
+    expect($workOrder->parts)->toBe(['BRG-900']);
     expect($workOrder->release_verified_by)->toBe($technician->id);
     expect($asset->refresh()->status)->toBe(AssetStatus::ReadyForService);
     $this->assertDatabaseHas('audit_events', [
@@ -248,7 +251,7 @@ it('prevents unsafe assets from being assessed as eligible for dispatch assignme
 
     $assessment1 = $eligibility->asset($asset1, 'truck', $job);
     expect($assessment1['eligible'])->toBeFalse();
-    expect($assessment1['reasons'])->toContain('Readiness is Under maintenance.');
+    expect($assessment1['reasons'])->toContain('Out of service: under maintenance.');
 });
 
 it('computes is_dispatchable strictly requiring passing inspection, available status, and zero blocking work orders', function (): void {

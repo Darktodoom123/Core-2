@@ -24,7 +24,7 @@ import type {
     DoNowStatusTone,
     DoNowTone,
 } from './today-model';
-import { handledTodayTarget, requirementsSentence } from './today-model';
+import { handledTodayTarget } from './today-model';
 
 const STATUS_PILL: Record<DoNowStatusTone, string> = {
     info: 'bg-info-soft text-info',
@@ -149,7 +149,8 @@ export function TodayHero({
 }: {
     item: DoNowItem;
     position: number;
-    total: number;
+    /** Null until every source is checked: the number would jump. */
+    total: number | null;
     /** "Wed 11 Nov, 14:00" for the dispatch the decision is about. */
     whenLabel: string | null;
     nextFreeCrane: string | null;
@@ -158,17 +159,11 @@ export function TodayHero({
     onOpenHos?: (assetId: number) => void;
 }) {
     const job = item.job;
-    const why = job ? requirementsSentence(job.requirements) : null;
     const facts = job
-        ? [job.title, job.site, whenLabel].filter(Boolean).join(' · ')
-        : item.facts;
-    const missing = job
-        ? job.personnel_assignments.length === 0
-            ? 'Needs crew'
-            : job.asset_assignments.length === 0
-              ? 'Needs equipment'
-              : null
-        : null;
+        ? [item.folded, job.title, job.site, whenLabel]
+              .filter(Boolean)
+              .join(' · ')
+        : [item.facts, item.when].filter(Boolean).join(' · ');
 
     return (
         <section
@@ -177,27 +172,24 @@ export function TodayHero({
         >
             <div className="flex items-start justify-between gap-4">
                 <p className="text-xs font-bold text-warning">
-                    Next decision · {position} of {total}
+                    {total === null
+                        ? 'Next decision'
+                        : `Next decision · ${position} of ${total}`}
                 </p>
                 <div className="-mt-1 flex shrink-0 items-center gap-[3px]">
                     {job && <CanonicalStatusBadge status={job.status} />}
-                    {missing && (
-                        <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
-                            {missing}
-                        </span>
-                    )}
                     {!job && item.status && <StatusPill status={item.status} />}
                 </div>
             </div>
 
             <h2
                 id="today-hero-title"
-                className="mt-[9px] text-2xl leading-[29px] font-bold text-ink"
+                className="mt-[9px] text-2xl leading-[29px] font-bold break-words text-ink"
             >
                 {item.title}
             </h2>
             {facts && (
-                <p className="mt-[7px] truncate text-sm leading-[17px] text-ink-soft">
+                <p className="mt-[7px] text-sm leading-5 break-words text-ink-soft">
                     {facts}
                 </p>
             )}
@@ -241,17 +233,17 @@ export function TodayHero({
                 )}
             </div>
 
-            {why && (
-                <p className="mt-5 flex h-10 items-center gap-2.5 px-3 text-[13px] text-ink">
+            {item.needs && (
+                <p className="mt-5 flex min-h-10 items-center gap-2.5 px-3 text-[13px] text-ink">
                     <TriangleAlert
                         className="h-4 w-4 shrink-0 text-warning"
                         aria-hidden="true"
                     />
-                    Can&apos;t be activated until {why} are assigned.
+                    Can&apos;t be activated yet. {item.needs}
                 </p>
             )}
             {nextFreeCrane && (
-                <p className="mt-2 flex h-11 w-[576px] max-w-full items-center gap-2.5 rounded-lg bg-surface-subtle px-3.5 text-[13px] font-semibold text-ink">
+                <p className="mt-2 flex min-h-11 w-[576px] max-w-full items-center gap-2.5 rounded-lg bg-surface-subtle px-3.5 py-2 text-[13px] font-semibold text-ink">
                     <Construction
                         className="h-4 w-4 shrink-0 text-ink-soft"
                         aria-hidden="true"
@@ -287,13 +279,18 @@ function StatusPill({
     );
 }
 
-/** v3 M01 "Also waiting": everything after the hero, one 68 px row each. */
+/** v3 M01 "Also waiting": everything after the hero, 68 px rows that
+ * grow when the text needs a second line. On a phone the state and the action
+ * sit under the text. */
 export function AlsoWaiting({
     items,
+    isChecking = false,
     onNavigate,
     onOpenHos,
 }: {
     items: DoNowItem[];
+    /** Today's jobs are still being checked, so more rows may follow. */
+    isChecking?: boolean;
     onNavigate: DoNowNavigate;
     onOpenHos?: (assetId: number) => void;
 }) {
@@ -312,7 +309,7 @@ export function AlsoWaiting({
             >
                 Also waiting
                 <span className="text-[13px] font-semibold text-muted tabular-nums">
-                    {items.length}
+                    {isChecking ? 'Still checking…' : items.length}
                 </span>
             </h2>
             <ol aria-label="Also waiting" className="divide-y divide-divider">
@@ -322,7 +319,7 @@ export function AlsoWaiting({
                     return (
                         <li
                             key={item.key}
-                            className="flex min-h-[68px] items-center gap-3 px-4 py-2 sm:gap-4 sm:px-6 sm:py-0"
+                            className="flex min-h-[68px] items-start gap-3 px-4 py-3 sm:items-center sm:gap-4 sm:px-6"
                         >
                             <span
                                 className={cn(
@@ -333,26 +330,33 @@ export function AlsoWaiting({
                             >
                                 <Icon className="h-4 w-4" />
                             </span>
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm leading-[17px] font-semibold text-ink">
-                                    {item.title}
-                                </p>
-                                <p className="mt-[5px] truncate text-[13px] leading-4 text-muted">
-                                    {item.facts}
-                                    {item.when && <span> · {item.when}</span>}
-                                </p>
+                            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                                <div className="min-w-0 sm:flex-1">
+                                    <p className="text-sm leading-[18px] font-semibold break-words text-ink">
+                                        {item.title}
+                                    </p>
+                                    <p className="mt-1 text-[13px] leading-[18px] break-words text-muted">
+                                        {[item.facts, item.when]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </p>
+                                </div>
+                                {item.status && (
+                                    <span className="flex shrink-0">
+                                        <StatusPill status={item.status} />
+                                    </span>
+                                )}
+                                <ActionButton
+                                    item={item}
+                                    variant="secondary"
+                                    size="md"
+                                    className="min-w-[84px] self-start sm:self-center"
+                                    onNavigate={onNavigate}
+                                    onOpenHos={onOpenHos}
+                                >
+                                    {item.action?.label}
+                                </ActionButton>
                             </div>
-                            {item.status && <StatusPill status={item.status} />}
-                            <ActionButton
-                                item={item}
-                                variant="secondary"
-                                size="md"
-                                className="min-w-[84px] sm:ml-[25px]"
-                                onNavigate={onNavigate}
-                                onOpenHos={onOpenHos}
-                            >
-                                {item.action?.label}
-                            </ActionButton>
                         </li>
                     );
                 })}
@@ -370,6 +374,17 @@ function formatHistoryTime(value: string | null | undefined): string | null {
 }
 
 /** v3 M01 "Handled today · N done": a closed summary that opens in place. */
+/** The server sends the signed-in person's newest actions, up to this many. */
+const HANDLED_LIMIT = 12;
+
+function handledCount(count: number): string {
+    if (count >= HANDLED_LIMIT) {
+        return `your latest ${count} actions`;
+    }
+
+    return `${count} ${count === 1 ? 'action' : 'actions'} by you`;
+}
+
 export function HandledToday({
     entries,
     availableSections,
@@ -395,7 +410,7 @@ export function HandledToday({
                     aria-hidden="true"
                 />
                 <span className="flex-1">
-                    Handled today · {entries.length} done
+                    Handled today · {handledCount(entries.length)}
                 </span>
                 <ChevronDown
                     className={cn(
@@ -429,7 +444,7 @@ export function HandledToday({
                                 key={entry.id}
                                 className="flex items-center justify-between gap-3 px-5 py-2.5 text-[13px]"
                             >
-                                <p className="min-w-0 truncate text-ink-soft">
+                                <p className="min-w-0 break-words text-ink-soft">
                                     <span className="font-semibold text-ink">
                                         {entry.label}
                                     </span>

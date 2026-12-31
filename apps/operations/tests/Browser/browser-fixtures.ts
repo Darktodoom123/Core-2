@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
 export type BrowserFixtures = {
@@ -37,12 +37,16 @@ export type BrowserFixtures = {
 };
 
 export function resolveBrowserFixturePath(): string {
-    const fixturePath = resolve(
-        import.meta.dirname,
-        '../../storage/framework/testing/browser-fixtures.json',
+    // One file per browser database, so two runs can work side by side.
+    const databaseName = basename(
+        process.env.BROWSER_DATABASE_NAME ?? 'browser.sqlite',
+        '.sqlite',
     );
 
-    return fixturePath;
+    return resolve(
+        import.meta.dirname,
+        `../../storage/framework/testing/${databaseName}-fixtures.json`,
+    );
 }
 
 export function browserFixtures(): BrowserFixtures {
@@ -167,4 +171,34 @@ export async function browserFetch(
         disposition: headers['content-disposition'] ?? '',
         body: await response.text(),
     };
+}
+
+/** A quiet live-updates socket, so pages settle without a Reverb server. */
+export async function mockWorkspaceRealtime(page: Page) {
+    await page.routeWebSocket(/\/app\//, (socket) => {
+        socket.onMessage((message) => {
+            if (typeof message !== 'string') {
+                return;
+            }
+
+            try {
+                const event = JSON.parse(message) as { event?: string };
+
+                if (event.event === 'pusher:ping') {
+                    socket.send(JSON.stringify({ event: 'pusher:pong' }));
+                }
+            } catch {
+                // Layout assertions do not depend on realtime payloads.
+            }
+        });
+        socket.send(
+            JSON.stringify({
+                event: 'pusher:connection_established',
+                data: JSON.stringify({
+                    socket_id: '1.1',
+                    activity_timeout: 120,
+                }),
+            }),
+        );
+    });
 }

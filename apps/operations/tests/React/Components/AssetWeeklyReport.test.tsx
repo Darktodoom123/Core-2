@@ -194,3 +194,33 @@ describe('AssetWeeklyReportView', () => {
         ).toBeInTheDocument();
     });
 });
+
+describe('AssetWeeklyReportView and the chosen days', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('opens on the given week, and says when the chosen days are longer', async () => {
+        const fetchMock = mockFetch(makeReport());
+        render(
+            <AssetWeeklyReportView
+                initialAssetId={7}
+                initialWeek="2026-09-21"
+                longerDays="Sep 21 – Oct 4, 2026"
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'You chose Sep 21 – Oct 4, 2026. This report covers one week, so it opened on the first week of those days.',
+            ),
+        ).toBeInTheDocument();
+        await screen.findByText(/Week of Sep 21/);
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/operations/reports/asset-weekly?asset_id=7&week=2026-09-21',
+            expect.anything(),
+        );
+
+        // Once another week is picked the note no longer describes the screen.
+        fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+        expect(screen.queryByText(/You chose/)).toBeNull();
+    });
+});

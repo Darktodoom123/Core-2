@@ -1,7 +1,15 @@
-import { AlertTriangle, Check } from 'lucide-react';
-import React from 'react';
+import { AlertTriangle, CircleAlert, CircleCheck, Info } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import type { WorkspaceFlash } from '@/types/workspace';
+
+const FLASH_ICONS: Record<WorkspaceFlash['tone'], LucideIcon> = {
+    success: CircleCheck,
+    info: Info,
+    warning: AlertTriangle,
+    error: CircleAlert,
+};
 
 export function DispatchAlertBanners({
     flash,
@@ -10,12 +18,31 @@ export function DispatchAlertBanners({
     flash: WorkspaceFlash | null;
     conflictMessage: string | null;
 }) {
+    const FlashIcon = flash ? (FLASH_ICONS[flash.tone] ?? Info) : Info;
+    const flashIsError = flash?.tone === 'error';
+    const flashRef = useRef<HTMLDivElement>(null);
+
+    // An action near the bottom keeps the page's scroll, so its result would
+    // be said above the screen. Waits a frame for a closing dialog.
+    useEffect(() => {
+        if (flash?.tone !== 'success') {
+            return;
+        }
+
+        const frame = window.requestAnimationFrame(() =>
+            flashRef.current?.scrollIntoView?.({ block: 'nearest' }),
+        );
+
+        return () => window.cancelAnimationFrame(frame);
+    }, [flash]);
+
     return (
         <>
             {flash && (
                 <div
+                    ref={flashRef}
                     className={cn(
-                        'flex items-start gap-3 rounded-lg border px-4 py-3 text-sm',
+                        'flex scroll-mt-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+5rem)] items-start gap-3 rounded-lg border px-4 py-3 text-sm',
                         flash.tone === 'success' &&
                             'border-toast-success-border bg-toast-success-bg text-toast-success-fg',
                         flash.tone === 'warning' &&
@@ -25,11 +52,11 @@ export function DispatchAlertBanners({
                         flash.tone === 'info' &&
                             'border-info bg-info-soft text-info-strong',
                     )}
-                    role="status"
-                    aria-live="polite"
+                    role={flashIsError ? 'alert' : 'status'}
+                    aria-live={flashIsError ? 'assertive' : 'polite'}
                     aria-atomic="true"
                 >
-                    <Check
+                    <FlashIcon
                         className="mt-0.5 h-4 w-4 shrink-0"
                         aria-hidden="true"
                     />

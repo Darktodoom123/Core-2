@@ -32,6 +32,9 @@ export interface DirectDispatchIntakeProps {
     onBack?: () => void;
     onClose?: () => void;
     onDirtyChange?: (isDirty: boolean) => void;
+    /** Core 1 requests waiting in Incoming; named with a link when any. */
+    waitingCount?: number;
+    onShowWaiting?: () => void;
     onEntryFocus?: (heading: HTMLHeadingElement) => void;
     onExitFocus?: (reason: DirectDispatchExitReason) => void;
 }

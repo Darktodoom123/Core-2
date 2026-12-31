@@ -1,9 +1,11 @@
-import { router, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { emptyResourceRequirements } from '@/components/dispatch-resource-requirements/requirement-fields';
+import { useCommandId } from '@/hooks/use-command-id';
 import { localDateTimeToIso } from '@/lib/date-utils';
-import { isSosNavigationUrl } from '@/lib/workspace-navigation';
+import { remainingErrors, validateBooking } from './booking-validation';
+import { focusSavedDraft } from './focus-saved-draft';
 import {
     deriveDirectDispatchIntakeData,
     getRecommendedRequirements,
@@ -15,6 +17,12 @@ import type {
     DirectDispatchFormErrors,
     DirectDispatchWorkStream,
 } from './types';
+import {
+    discardBookingDraft,
+    useBookingDraft,
+    useKeepBookingDraft,
+} from './use-booking-draft';
+import { useBookingLeaveGuard } from './use-booking-leave-guard';
 
 export const DIRECT_DISPATCH_FIELD_IDS: Record<string, string> = {
     client: 'direct-dispatch-client',
@@ -56,9 +64,31 @@ const DEFAULT_FORM_DATA: DirectDispatchFormData = {
     resource_requirements: emptyResourceRequirements(),
 };
 
+/** What was typed or chosen: blank text, zero counts and list order do not count. */
+function typedContent(data: DirectDispatchFormData): string {
+    const counts = (group: Partial<Record<string, number>>) =>
+        Object.entries(group)
+            .filter(([, count]) => count)
+            .sort();
+
+    return JSON.stringify({
+        ...data,
+        client: data.client.trim(),
+        title: data.title.trim(),
+        site: data.site.trim(),
+        site_notes: data.site_notes.trim(),
+        requirements: [...data.requirements].sort(),
+        resource_requirements: [
+            counts(data.resource_requirements.personnel),
+            counts(data.resource_requirements.assets),
+        ],
+    });
+}
+
+const EMPTY_BOOKING = typedContent(DEFAULT_FORM_DATA);
+
 export const DIRECT_DISPATCH_DISCARD_MESSAGE =
     'Discard this direct dispatch draft? Unsaved details will be lost.';
-export const DIRECT_DISPATCH_DISCARD_EVENT = 'direct-dispatch:discard';
 
 function hasErrorForField(errors: DirectDispatchFormErrors, field: string) {
     return Boolean(
@@ -68,46 +98,48 @@ function hasErrorForField(errors: DirectDispatchFormErrors, field: string) {
 }
 
 export interface UseDirectDispatchFormOptions {
-    initialData?: Partial<DirectDispatchFormData>;
     onDirtyChange?: (isDirty: boolean) => void;
-    onSubmitted?: () => void;
 }
 
 export function useDirectDispatchForm({
-    initialData,
     onDirtyChange,
-    onSubmitted,
 }: UseDirectDispatchFormOptions = {}) {
-    const form = useForm<DirectDispatchFormData>({
-        ...DEFAULT_FORM_DATA,
-        ...initialData,
-        requirements:
-            initialData?.requirements ?? DEFAULT_FORM_DATA.requirements,
-        resource_requirements:
-            initialData?.resource_requirements ??
-            DEFAULT_FORM_DATA.resource_requirements,
-    });
-    const [customRequirements, setCustomRequirements] = useState<string[]>(
-        () => {
-            const recommendedRequirements = getRecommendedRequirements(
-                form.data.work_stream,
-                form.data.equipment_subtype,
-            );
-
-            return form.data.requirements.filter(
-                (requirement) => !recommendedRequirements.includes(requirement),
-            );
-        },
+    const { restoredDraft, keep } = useBookingDraft();
+    const [isRestored, setIsRestored] = useState(restoredDraft !== null);
+    const form = useForm<DirectDispatchFormData>(
+        restoredDraft?.data ?? DEFAULT_FORM_DATA,
     );
-    const [customRequirement, setCustomRequirement] = useState('');
+    const [customRequirements, setCustomRequirements] = useState<string[]>(
+        restoredDraft?.customRequirements ?? [],
+    );
+    const [customRequirement, setCustomRequirement] = useState(
+        restoredDraft?.customRequirement ?? '',
+    );
+    const {
+        commandId,
+        hold: holdCommandId,
+        renew: renewCommandId,
+    } = useCommandId('direct-dispatch:booking:command');
     const submittingRef = useRef(false);
+    const focusErrorsRef = useRef(false);
 
     const intakeData = useMemo(
         () => deriveDirectDispatchIntakeData(form.data, customRequirements),
         [customRequirements, form.data],
     );
 
-    const isDirty = form.isDirty || customRequirement.trim() !== '';
+    // Compared with the empty form, not with what this visit started from: a
+    // booking that came back is still unsaved.
+    const isDirty =
+        typedContent(form.data) !== EMPTY_BOOKING ||
+        customRequirements.length > 0 ||
+        customRequirement.trim() !== '';
+
+    useKeepBookingDraft(
+        keep,
+        { data: form.data, customRequirements, customRequirement },
+        isDirty,
+    );
 
     const focusFirstError = useCallback(
         (errors: DirectDispatchFormErrors = form.errors) => {
@@ -267,10 +299,14 @@ export function useDirectDispatchForm({
     );
 
     const resetDraft = useCallback(() => {
-        form.reset();
+        discardBookingDraft();
+        renewCommandId();
+        form.setData(DEFAULT_FORM_DATA);
+        form.clearErrors();
         setCustomRequirements([]);
         setCustomRequirement('');
-    }, [form]);
+        setIsRestored(false);
+    }, [form, renewCommandId]);
 
     const submit = useCallback(
         (event: FormEvent<HTMLFormElement>) => {
@@ -280,65 +316,69 @@ export function useDirectDispatchForm({
                 return;
             }
 
-            const clientErrors: DirectDispatchFormErrors = {};
+            const problems = validateBooking(form.data);
+            form.clearErrors();
 
-            if (!form.data.client.trim()) {
-                clientErrors.client = 'Choose a client';
-            }
-
-            if (!form.data.title.trim()) {
-                clientErrors.title = 'Enter a job title';
-            }
-
-            if (!form.data.site.trim()) {
-                clientErrors.site = 'Enter the site address';
-            }
-
-            if (!form.data.scheduled_start) {
-                clientErrors.scheduled_start = 'Pick when the work starts';
-            }
-
-            if (!form.data.scheduled_end) {
-                clientErrors.scheduled_end = 'Pick when the work ends';
-            }
-
-            if (Object.keys(clientErrors).length > 0) {
-                form.setError(
-                    clientErrors as Parameters<typeof form.setError>[0],
-                );
-                window.requestAnimationFrame(() => {
-                    focusFirstError(clientErrors);
-                });
+            if (Object.keys(problems).length > 0) {
+                focusErrorsRef.current = true;
+                form.setError(problems as Parameters<typeof form.setError>[0]);
 
                 return;
             }
 
             submittingRef.current = true;
             // Send times with the browser's offset so the server stores the
-            // hour the dispatcher picked.
+            // hour the manager picked, and open the Schedule on that local day
+            // with the new draft selected.
             form.transform((data) => ({
                 ...data,
+                command_id: commandId,
                 scheduled_start: localDateTimeToIso(data.scheduled_start),
                 scheduled_end: localDateTimeToIso(data.scheduled_end),
+                open_schedule: true,
+                schedule_date: data.scheduled_start.slice(0, 10),
             }));
+            // Dropped before sending, so a booking that is saved while the
+            // user is on another screen is not offered to them again. The id goes
+            // and comes back with it: the server may have saved it already.
+            holdCommandId();
+            const putBack = discardBookingDraft();
             form.post('/operations/dispatch-jobs', {
                 preserveState: true,
                 preserveScroll: true,
-                onSuccess: () => {
+                onSuccess: (page) => {
                     resetDraft();
-                    onSubmitted?.();
+                    // The landing page replaces this form before it can say so.
+                    onDirtyChange?.(false);
+                    focusSavedDraft(
+                        new URL(
+                            page?.url ?? '/',
+                            window.location.origin,
+                        ).searchParams.get('dispatch_job'),
+                    );
                 },
                 onError: (errors) => {
-                    window.requestAnimationFrame(() => {
-                        focusFirstError(errors as DirectDispatchFormErrors);
-                    });
+                    focusErrorsRef.current = true;
+                    putBack();
+
+                    // Saved earlier: offer the way to a new booking.
+                    if ('command_id' in errors) {
+                        setIsRestored(true);
+                    }
                 },
+                onHttpException: () => {
+                    putBack();
+                },
+                onNetworkError: () => {
+                    putBack();
+                },
+                onCancel: putBack,
                 onFinish: () => {
                     submittingRef.current = false;
                 },
             });
         },
-        [focusFirstError, form, onSubmitted, resetDraft],
+        [commandId, form, holdCommandId, onDirtyChange, resetDraft],
     );
 
     useEffect(() => {
@@ -346,91 +386,52 @@ export function useDirectDispatchForm({
     }, [isDirty, onDirtyChange]);
 
     useEffect(() => {
-        const handleDiscard = () => {
-            if (isDirty) {
-                resetDraft();
-            }
-        };
-
-        window.addEventListener(DIRECT_DISPATCH_DISCARD_EVENT, handleDiscard);
-
-        return () =>
-            window.removeEventListener(
-                DIRECT_DISPATCH_DISCARD_EVENT,
-                handleDiscard,
-            );
-    }, [isDirty, resetDraft]);
-
-    useEffect(() => {
-        if (Object.keys(form.errors).length === 0) {
+        // Only a refused save moves focus; correcting a field must not.
+        if (!focusErrorsRef.current || Object.keys(form.errors).length === 0) {
             return;
         }
 
         const frame = window.requestAnimationFrame(() => {
+            focusErrorsRef.current = false;
             focusFirstError();
         });
 
         return () => window.cancelAnimationFrame(frame);
     }, [focusFirstError, form.errors]);
 
+    const checkedDataRef = useRef(form.data);
+
     useEffect(() => {
-        if (typeof window === 'undefined') {
+        const before = checkedDataRef.current;
+        checkedDataRef.current = form.data;
+
+        if (before === form.data || Object.keys(form.errors).length === 0) {
             return;
         }
 
-        const removeInertiaListener = router.on('before', (event) => {
-            if (!isDirty || submittingRef.current) {
-                return;
-            }
+        const left = remainingErrors(form.errors, before, form.data);
 
-            const visit = event.detail.visit;
-            const visitUrl = visit.url.toString();
+        if (JSON.stringify(left) !== JSON.stringify(form.errors)) {
+            form.clearErrors();
+            form.setError(left as Parameters<typeof form.setError>[0]);
+        }
+    }, [form]);
 
-            // Ignore background partial reloads (e.g. workspace polling/Reverb),
-            // SOS emergency navigation, and other in-place partial visits.
-            if (
-                isSosNavigationUrl(visit.url) ||
-                visit.preserveUrl ||
-                (visit.method === 'get' &&
-                    visit.only.length > 0 &&
-                    visit.url.pathname === window.location.pathname) ||
-                /\/operations\/clients(?:\?|$)/.test(visitUrl)
-            ) {
-                return;
-            }
-
-            if (!window.confirm(DIRECT_DISPATCH_DISCARD_MESSAGE)) {
-                event.preventDefault();
-
-                return;
-            }
-
-            resetDraft();
-        });
-
-        const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-            if (!isDirty) {
-                return;
-            }
-
-            event.preventDefault();
-            event.returnValue = DIRECT_DISPATCH_DISCARD_MESSAGE;
-        };
-
-        window.addEventListener('beforeunload', handleBeforeUnload);
-
-        return () => {
-            removeInertiaListener();
-            window.removeEventListener('beforeunload', handleBeforeUnload);
-        };
-    }, [isDirty, resetDraft]);
+    const leaveQuestion = useBookingLeaveGuard({
+        isDirty,
+        submittingRef,
+        message: DIRECT_DISPATCH_DISCARD_MESSAGE,
+        onDiscard: resetDraft,
+    });
 
     return {
+        leaveQuestion,
         form,
         intakeData,
         customRequirement,
         customRequirements,
         isDirty,
+        isRestored,
         setCustomRequirement,
         setEquipmentSubtype,
         setWorkStream,

@@ -28,7 +28,9 @@ export function AuditEventDetail({
     }
 
     const changes = auditChanges(event.before, event.after);
-    const subject = auditSubjectLabel(event.subject_type, event.subject_id);
+    const subject =
+        event.subject_reference ??
+        auditSubjectLabel(event.subject_type, event.subject_id);
     const hasState = Boolean(event.before || event.after);
 
     const copyRequestId = () => {
@@ -70,7 +72,7 @@ export function AuditEventDetail({
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                 <Detail label="When">
                     {event.occurred_at
-                        ? formatDateTime(event.occurred_at)
+                        ? formatDateTime(event.occurred_at, '', 'Asia/Manila')
                         : 'Not recorded'}
                 </Detail>
                 <Detail label="Who">
@@ -130,7 +132,10 @@ export function AuditEventDetail({
                     </p>
                 ) : (
                     <div className="mt-2 overflow-x-auto rounded-lg border border-line">
-                        <table className="w-full text-left text-sm">
+                        <table
+                            aria-label="Values changed by this event"
+                            className="w-full text-left text-sm"
+                        >
                             <thead className="bg-surface-subtle text-xs text-ink-soft">
                                 <tr>
                                     <th
@@ -162,10 +167,10 @@ export function AuditEventDetail({
                                         >
                                             {change.field}
                                         </th>
-                                        <td className="px-3 py-2 break-all text-ink-soft line-through decoration-danger/50">
+                                        <td className="px-3 py-2 wrap-break-word text-ink-soft line-through decoration-danger/50">
                                             {change.before}
                                         </td>
-                                        <td className="px-3 py-2 break-all text-ink">
+                                        <td className="px-3 py-2 wrap-break-word text-ink">
                                             {change.after}
                                         </td>
                                     </tr>

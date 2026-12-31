@@ -10,6 +10,8 @@ export interface SosHoldButtonProps {
     isHolding: boolean;
     isActivating: boolean;
     secondsLeft: number;
+    /** An alert is already out: this presses SOS again, beside calling. */
+    isRepeat?: boolean;
     onPressIn: () => void;
     onPressOut: () => void;
     onAccessibilityAction: () => void;
@@ -24,6 +26,7 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
     isHolding,
     isActivating,
     secondsLeft,
+    isRepeat = false,
     onPressIn,
     onPressOut,
     onAccessibilityAction,
@@ -31,7 +34,9 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
     const { isDarkHud, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const percent = Math.round(progress * 100);
-    const badgeAccent = isDarkHud ? theme.hazardRedLight : theme.hazardRed;
+    const fill = isDarkHud ? theme.hazardRedLight : theme.hazardRed;
+    const badgeAccent = isRepeat ? theme.textOnDark : fill;
+    const repeatText = isRepeat && styles.repeatText;
 
     return (
         <Pressable
@@ -42,7 +47,11 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
                 },
             ]}
             accessibilityHint="Keep this control pressed for two seconds until the progress reaches 100 percent. A normal tap does not activate SOS."
-            accessibilityLabel="Activate Emergency SOS"
+            accessibilityLabel={
+                isRepeat
+                    ? 'Send the Emergency SOS again'
+                    : 'Activate Emergency SOS'
+            }
             accessibilityRole="button"
             accessibilityState={{ busy: isActivating, disabled: isActivating }}
             accessibilityValue={{
@@ -60,6 +69,7 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
             style={[
                 styles.button,
                 isDarkHud && styles.darkButton,
+                isRepeat && styles.repeatButton,
                 isActivating && styles.busy,
             ]}
             testID="activate-emergency-sos"
@@ -69,7 +79,12 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
                 style={[styles.progress, { width: `${percent}%` }]}
             />
             <View pointerEvents="none" style={styles.inner}>
-                <View style={styles.iconCircle}>
+                <View
+                    style={[
+                        styles.iconCircle,
+                        isRepeat && { backgroundColor: fill },
+                    ]}
+                >
                     {isHolding ? (
                         <Text
                             style={[styles.countdown, { color: badgeAccent }]}
@@ -85,17 +100,21 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
                     )}
                 </View>
                 <View style={styles.copy}>
-                    <Text style={styles.title}>
+                    <Text style={[styles.title, repeatText]}>
                         {isActivating
                             ? 'Sending alert…'
                             : isHolding
                               ? 'Keep holding…'
-                              : 'Hold to send alert'}
+                              : isRepeat
+                                ? 'Hold to alert again'
+                                : 'Hold to send alert'}
                     </Text>
-                    <Text style={styles.subtitle}>
+                    <Text style={[styles.subtitle, repeatText]}>
                         {isHolding
                             ? `Sending in ${secondsLeft} s · let go to stop`
-                            : '2 seconds · goes to operations managers'}
+                            : isRepeat
+                              ? '2 seconds · tells operations managers again'
+                              : '2 seconds · goes to operations managers'}
                     </Text>
                 </View>
             </View>
@@ -119,6 +138,17 @@ const createStyles = (theme: ThemeColors) =>
             borderBottomWidth: 3,
             borderColor: theme.hazardRed,
             borderWidth: 1,
+        },
+        // Outlined, so calling for help stays the main action.
+        repeatButton: {
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.hazardRedText,
+            borderBottomWidth: 2,
+            borderColor: theme.hazardRedText,
+            borderWidth: 2,
+        },
+        repeatText: {
+            color: theme.hazardRedText,
         },
         busy: {
             opacity: 0.8,

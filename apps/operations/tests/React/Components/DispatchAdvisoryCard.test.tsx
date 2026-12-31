@@ -114,6 +114,9 @@ describe('dispatch advisory', () => {
         expect(
             screen.queryByText('Checking resources'),
         ).not.toBeInTheDocument();
+        // Nothing asked for yet: no empty Crew and Equipment rows.
+        expect(screen.queryByText('Crew')).not.toBeInTheDocument();
+        expect(screen.queryByText('Equipment')).not.toBeInTheDocument();
         expect(props.onRequest).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole('button', { name: 'Request now' }));
         expect(props.onRequest).toHaveBeenCalledOnce();
@@ -179,7 +182,7 @@ describe('dispatch advisory', () => {
         expect(props.onReview).toHaveBeenCalledWith([2], [3]);
     });
 
-    it('renders rich crew details including initials, role badges, and user ID tags', () => {
+    it('renders rich crew details including initials and role badges, without ids', () => {
         show({
             recommendation: {
                 ...proposal,
@@ -195,13 +198,13 @@ describe('dispatch advisory', () => {
             },
         });
         expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
-        expect(screen.getByText('#19')).toBeInTheDocument();
+        expect(screen.queryByText('#19')).not.toBeInTheDocument();
         expect(screen.getByText('driver')).toBeInTheDocument();
         expect(screen.getByText('· field foreman')).toBeInTheDocument();
         expect(screen.getByText('SJ')).toBeInTheDocument();
     });
 
-    it('renders rich equipment details including asset code pill, name, capacity, and asset ID', () => {
+    it('renders rich equipment details including asset code pill, name and capacity, without ids', () => {
         show({
             recommendation: {
                 ...proposal,
@@ -219,12 +222,12 @@ describe('dispatch advisory', () => {
         });
         expect(screen.getByText('CR-101')).toBeInTheDocument();
         expect(screen.getByText('Liebherr LTM 1050')).toBeInTheDocument();
-        expect(screen.getByText('#14')).toBeInTheDocument();
+        expect(screen.queryByText('#14')).not.toBeInTheDocument();
         expect(screen.getByText('50 t')).toBeInTheDocument();
         expect(screen.getByText('crane')).toBeInTheDocument();
     });
 
-    it('renders clean fallbacks without duplicate ID badges when personnel names or asset codes are missing', () => {
+    it('renders plain fallbacks, never ids, when personnel names or asset codes are missing', () => {
         show({
             recommendation: {
                 ...proposal,
@@ -242,11 +245,13 @@ describe('dispatch advisory', () => {
                 ],
             },
         });
-        expect(screen.getByText('Crew member #19')).toBeInTheDocument();
-        expect(screen.getByText('Equipment #14')).toBeInTheDocument();
-        // Fallback names should not have redundant adjacent #19 or #14 badges
-        expect(screen.queryByText('#19')).not.toBeInTheDocument();
-        expect(screen.queryByText('#14')).not.toBeInTheDocument();
+        expect(
+            screen.getByText('Crew member (name not recorded)'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Equipment (name not recorded)'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/#(14|19)\b/)).not.toBeInTheDocument();
     });
 
     it('does not duplicate asset code when asset name equals asset code', () => {
@@ -266,7 +271,7 @@ describe('dispatch advisory', () => {
             },
         });
         expect(screen.getAllByText('CR-101')).toHaveLength(1);
-        expect(screen.getByText('#14')).toBeInTheDocument();
+        expect(screen.queryByText('#14')).not.toBeInTheDocument();
     });
 
     it.each(['expired', 'stale', 'failed'])(

@@ -22,8 +22,9 @@ requirements on each boundary.
   the top of the sidebar, also opened with Ctrl K (`CommandPaletteModal`),
   finds dispatches, assets and people by reference or name via
   `GET /operations/search` (`WorkspaceSearchController`) and opens the chosen
-  record. Results are filtered server-side by the signed-in user's permissions;
-  it only navigates and never changes a record.
+  record. Results are filtered server-side by the signed-in user's permissions.
+  It also offers the action New dispatch to a user who may create one, which
+  opens the booking form. It only navigates and never changes a record.
 - **IF-UI-005** · Implemented — **Handled today** on the web home screen (Today):
   a short list of the items the signed-in user closed today (approved,
   rejected, assigned, acknowledged), newest first, each linking to its

@@ -430,7 +430,6 @@ it('records webhook HTTP 503 and transport failures safely without leaking secre
 it('records Skipped attempts without outbound HTTP calls when webhook configuration is missing or insecure', function (): void {
     Http::fake();
 
-    $worker = sosHardeningUser(RoleName::CraneOperator);
     $contact = sosHardeningContact('+15550004001', order: 1);
     $delivery = app(WebhookSosEscalationDelivery::class);
 
@@ -439,7 +438,7 @@ it('records Skipped attempts without outbound HTTP calls when webhook configurat
         'sos.webhook_url' => null,
         'sos.webhook_secret' => 'valid-long-secret-0123456789',
     ]);
-    $incidentMissingUrl = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+    $incidentMissingUrl = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
     $delivery->deliver($incidentMissingUrl);
 
     // 2. Missing webhook_secret
@@ -447,7 +446,7 @@ it('records Skipped attempts without outbound HTTP calls when webhook configurat
         'sos.webhook_url' => 'https://alerts.example.test/hooks/sos',
         'sos.webhook_secret' => '',
     ]);
-    $incidentMissingSecret = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+    $incidentMissingSecret = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
     $delivery->deliver($incidentMissingSecret);
 
     // 3. Non-HTTPS URL or short secret in production
@@ -459,14 +458,14 @@ it('records Skipped attempts without outbound HTTP calls when webhook configurat
             'sos.webhook_url' => 'http://alerts.example.test/hooks/sos',
             'sos.webhook_secret' => 'valid-production-secret-1234',
         ]);
-        $incidentHttpInProd = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+        $incidentHttpInProd = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
         $delivery->deliver($incidentHttpInProd);
 
         config([
             'sos.webhook_url' => 'https://alerts.example.test/hooks/sos',
             'sos.webhook_secret' => 'too-short',
         ]);
-        $incidentShortSecretInProd = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+        $incidentShortSecretInProd = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
         $delivery->deliver($incidentShortSecretInProd);
     } finally {
         app()->detectEnvironment(static fn (): string => $originalEnv);
@@ -603,7 +602,6 @@ it('fails open during implicit SOS context resolution while preserving 404 for e
 it('blocks SSRF targets, embedded credentials, internal hosts, DNS rebinding, and redirects in webhook escalation delivery', function (): void {
     Http::fake();
 
-    $worker = sosHardeningUser(RoleName::CraneOperator);
     $contact = sosHardeningContact('+15550004101', order: 1);
     $delivery = app(WebhookSosEscalationDelivery::class);
 
@@ -625,7 +623,7 @@ it('blocks SSRF targets, embedded credentials, internal hosts, DNS rebinding, an
             'sos.webhook_secret' => 'valid-long-secret-0123456789',
         ]);
 
-        $incident = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+        $incident = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
         $delivery->deliver($incident);
 
         $attempt = SosDeliveryAttempt::query()
@@ -643,7 +641,7 @@ it('blocks SSRF targets, embedded credentials, internal hosts, DNS rebinding, an
         'sos.webhook_url' => 'https://rebind.example.com/hooks/sos',
         'sos.webhook_secret' => 'valid-long-secret-0123456789',
     ]);
-    $rebindIncident = SosIncident::factory()->create(['reporter_id' => $worker->id]);
+    $rebindIncident = SosIncident::factory()->create(['reporter_id' => sosHardeningUser(RoleName::CraneOperator)->id]);
     (new WebhookSosEscalationDelivery(static fn (string $host): array => ['10.20.30.40']))->deliver($rebindIncident);
 
     expect(

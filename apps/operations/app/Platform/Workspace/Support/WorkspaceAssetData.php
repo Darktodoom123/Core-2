@@ -3,6 +3,7 @@
 namespace App\Platform\Workspace\Support;
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Queries\UnitsAtJobSite;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fleet\Services\AssetPreventiveMaintenance;
@@ -10,8 +11,10 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LatestLocationDto;
+use App\Platform\Workspace\Queries\NonDispatchableAssetFilter;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
+use App\Platform\Workspace\ViewModels\WorkspaceAssetsViewModel;
 use App\Shared\Assets\Enums\AssetCategory;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Collection;
@@ -30,9 +33,10 @@ final class WorkspaceAssetData
 
     /**
      * @param  Collection<int, OperationalAsset>|null  $preloadedAssets
+     * @param  array<int, array<string, mixed>>  $preloadedRows  the view model rows of those assets
      * @return Collection<int, LatestLocationDto>
      */
-    public function fetchLocations(User $user, ?Collection $preloadedAssets = null, ?int $preloadedTotal = null): Collection
+    public function fetchLocations(User $user, ?Collection $preloadedAssets = null, ?int $preloadedTotal = null, array $preloadedRows = []): Collection
     {
         if (! $user->can(PermissionName::TrackingViewAll->value) && ! $user->can(PermissionName::TrackingShareOwn->value)) {
             return collect();
@@ -88,11 +92,30 @@ final class WorkspaceAssetData
             ->active()
             ->whereIn('operational_asset_id', $assetIds)
             ->with([
-                'job:id,reference,title,site',
+                'job:id,reference,title,site,status,scheduled_start',
                 'job.personnelAssignments' => fn ($q) => $q->active()->with('user:id,name'),
             ])
             ->get()
+            ->sortBy(static function (DispatchAssetAssignment $assignment): array {
+                $job = $assignment->getRelationValue('job');
+
+                // A unit planned for later jobs still belongs to the one it is on now.
+                return $job instanceof DispatchJob
+                    ? [WorkspaceAssetsViewModel::occupancyRank($job->status), $job->scheduled_start?->getTimestamp() ?? PHP_INT_MAX]
+                    : [PHP_INT_MAX, PHP_INT_MAX];
+            })
+            ->unique('operational_asset_id')
             ->keyBy('operational_asset_id');
+
+        // The section may have worked the answer out already; both come from the same rules.
+        $rowsById = collect($preloadedRows)->keyBy('id');
+        $rowsCoverAll = $authorizedAssets->every(static fn (OperationalAsset $asset): bool => $rowsById->has($asset->id));
+        $blockedAssetIds = $rowsCoverAll
+            ? $rowsById->reject(static fn (array $row): bool => (bool) $row['is_dispatchable'])
+            : NonDispatchableAssetFilter::apply(OperationalAsset::query()->whereIn('id', $assetIds))->pluck('id')->flip();
+        $commitments = $rowsCoverAll
+            ? $rowsById->map(static fn (array $row): ?array => $row['dispatch_occupancy'] ?? null)
+            : collect(WorkspaceAssetsViewModel::dispatchOccupancies($assetIds));
 
         // Deduplicate to show exactly one current telemetry record per asset, keeping the newest valid report.
         $latestByAsset = $telemetryLocations
@@ -108,6 +131,16 @@ final class WorkspaceAssetData
                     })
                     ->first();
             });
+
+        // A position answers where a unit is by itself; only the others need to know if they are at the site.
+        $hasPosition = static function (int $assetId) use ($latestByAsset): bool {
+            $latest = $latestByAsset->get($assetId);
+
+            return $latest instanceof LatestLocationDto && $latest->latitude !== null && $latest->longitude !== null;
+        };
+        $atSite = UnitsAtJobSite::among($activeAssignments->reject(
+            static fn (DispatchAssetAssignment $assignment): bool => $hasPosition((int) $assignment->operational_asset_id),
+        ));
 
         $telemetryUserIds = $latestByAsset->pluck('userId')->filter(static fn (mixed $id): bool => (int) $id > 0)->unique()->values()->all();
         $telemetryUsers = ! empty($telemetryUserIds)
@@ -157,7 +190,7 @@ final class WorkspaceAssetData
             }
         }
 
-        return $authorizedAssets->map(static function (OperationalAsset $asset) use ($activeAssignments, $latestByAsset, $telemetryUsers, $telemetryJobs, $endedAssignments): LatestLocationDto {
+        return $authorizedAssets->map(static function (OperationalAsset $asset) use ($activeAssignments, $hasPosition, $atSite, $blockedAssetIds, $commitments, $latestByAsset, $telemetryUsers, $telemetryJobs, $endedAssignments): LatestLocationDto {
             $assignment = $activeAssignments->get($asset->id);
             $latestDto = $latestByAsset->get($asset->id);
 
@@ -188,6 +221,8 @@ final class WorkspaceAssetData
                 'category' => AssetCategory::fromAsset($asset->kind, $asset->subtype)->value,
                 'status' => $asset->status->value,
                 'status_label' => $asset->status->label(),
+                'cannot_be_dispatched' => $blockedAssetIds->has($asset->id),
+                'commitment_label' => $commitments->get($asset->id)['label'] ?? null,
                 'location' => $asset->location,
             ];
 
@@ -196,6 +231,7 @@ final class WorkspaceAssetData
                 'reference' => $jobModel->reference,
                 'title' => $jobModel->title,
                 'site' => $jobModel->site,
+                ...($hasPosition((int) $asset->id) ? [] : ['at_site' => $assignment !== null && isset($atSite[(int) $assignment->id])]),
             ] : null;
 
             if ($latestDto !== null) {
@@ -270,8 +306,9 @@ final class WorkspaceAssetData
         $assetsQuery = (clone $query)
             ->withCount(['maintenanceWorkOrders as blocking_work_orders_count' => fn ($query) => $query->where('dispatch_blocking', true)->whereNull('released_at')]);
 
-        $assets = AssetPreventiveMaintenance::addLatestDueAtSelect($assetsQuery)
+        $assets = NonDispatchableAssetFilter::addLatestDefectiveDvirSelect(AssetPreventiveMaintenance::addLatestDueAtSelect($assetsQuery))
             ->with([
+                'documents',
                 'inspections' => fn ($query) => $query->with('technician:id,name')->latest('completed_at')->limit(10),
                 'maintenanceWorkOrders' => fn ($query) => $query->with(['technician:id,name', 'releaseVerifier:id,name'])->latest('created_at')->limit(10),
                 'activeOperatorShift.user:id,name',
@@ -320,7 +357,7 @@ final class WorkspaceAssetData
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, attention?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null, selected_id?: int|null}  $assetFilters
      * @param  callable(string): bool  $wants
      * @return array<string, mixed>
      */
@@ -332,7 +369,8 @@ final class WorkspaceAssetData
         $selectedAssetId = $assetFilters['selected_id'] ?? null;
 
         if ($wants('assets') || $wants('assets_pagination') || $wants('selectedAsset')) {
-            $assetPaginator = app(WorkspaceAssetsQuery::class)->paginate($user, $assetFilters);
+            $counts = $wants('assets_pagination') ? app(WorkspaceAssetsQuery::class)->counts($user, $assetFilters) : null;
+            $assetPaginator = app(WorkspaceAssetsQuery::class)->paginate($user, $assetFilters, $counts['listed'] ?? null);
             $total = $assetPaginator->total();
             $assetsCollection = $assetPaginator->getCollection();
             $data['assets_total'] = $total;
@@ -341,12 +379,7 @@ final class WorkspaceAssetData
                 $assets = OperationsWorkspaceViewModel::loadDispatchOccupancies($assetsCollection);
                 $data['assets'] = OperationsWorkspaceViewModel::assets($assets, $user);
 
-                $isUnfiltered = ($assetFilters['scope'] ?? null) === null
-                    && trim((string) ($assetFilters['search'] ?? '')) === ''
-                    && trim((string) ($assetFilters['free_from'] ?? '')) === ''
-                    && trim((string) ($assetFilters['free_until'] ?? '')) === ''
-                    && in_array($assetFilters['category'] ?? 'all', ['all', '', null], true);
-                if ($isUnfiltered) {
+                if (! self::isFiltered($assetFilters)) {
                     $preloadedAssets = $assets;
                     $preloadedTotal = $total;
                 }
@@ -372,6 +405,8 @@ final class WorkspaceAssetData
                     'last_page' => $assetPaginator->lastPage(),
                     'per_page' => $assetPaginator->perPage(),
                     'total' => $total,
+                    'counts' => $counts,
+                    'filtered' => self::isFiltered($assetFilters) || $assetPaginator->currentPage() > 1,
                 ];
             }
         } elseif ($wants('assets_total')) {
@@ -379,9 +414,20 @@ final class WorkspaceAssetData
         }
 
         if ($wants('locations')) {
-            $data['locations'] = OperationsWorkspaceViewModel::locations($this->fetchLocations($user, $preloadedAssets, $preloadedTotal));
+            $data['locations'] = OperationsWorkspaceViewModel::locations($this->fetchLocations($user, $preloadedAssets, $preloadedTotal, $data['assets'] ?? []));
         }
 
         return $data;
+    }
+
+    /** @param  array<string, mixed>  $assetFilters */
+    private static function isFiltered(array $assetFilters): bool
+    {
+        return ($assetFilters['scope'] ?? null) !== null
+            || trim((string) ($assetFilters['search'] ?? '')) !== ''
+            || trim((string) ($assetFilters['free_from'] ?? '')) !== ''
+            || trim((string) ($assetFilters['free_until'] ?? '')) !== ''
+            || ! in_array($assetFilters['category'] ?? 'all', ['all', '', null], true)
+            || ($assetFilters['attention'] ?? null) !== null;
     }
 }

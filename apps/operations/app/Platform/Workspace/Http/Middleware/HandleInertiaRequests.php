@@ -5,6 +5,7 @@ namespace App\Platform\Workspace\Http\Middleware;
 use App\Platform\Identity\Models\User;
 use App\Platform\Workspace\Support\ActiveSosIncidents;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Middleware;
 
@@ -23,6 +24,8 @@ final class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $this->keepUnseenFlash($request);
+
         $user = $request->user();
         $role = $user?->operationalRole();
 
@@ -31,7 +34,7 @@ final class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'flash' => fn (): mixed => $request->session()->get('flash'),
+            'flash' => fn (): mixed => $this->flash($request),
             'auth' => [
                 'user' => $this->serializeUser($user),
                 'role' => $role?->value,
@@ -45,6 +48,35 @@ final class HandleInertiaRequests extends Middleware
                 ? ActiveSosIncidents::for($user)
                 : [],
         ];
+    }
+
+    /** The id lets the browser tell a new message from one its history hands back. */
+    private function flash(Request $request): mixed
+    {
+        $flash = $request->session()->get('flash');
+
+        return is_array($flash) ? [...$flash, 'id' => (string) Str::uuid()] : $flash;
+    }
+
+    /**
+     * A background request (a poll, or a partial reload that does not ask for the
+     * message) can land between a save and the page that follows it. It must not
+     * use up the message that page is about to show.
+     */
+    private function keepUnseenFlash(Request $request): void
+    {
+        if (! $request->isMethod('GET') || ! $request->hasSession() || ! $request->session()->has('flash')) {
+            return;
+        }
+
+        $partial = $request->header('X-Inertia-Partial-Data');
+        $showsFlash = $request->header('X-Inertia') !== null
+            ? $partial === null || in_array('flash', explode(',', $partial), true)
+            : ! $request->expectsJson();
+
+        if (! $showsFlash) {
+            $request->session()->flash('flash', $request->session()->get('flash'));
+        }
     }
 
     /**

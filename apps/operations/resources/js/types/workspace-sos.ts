@@ -38,6 +38,15 @@ export interface SosDeliveryAttemptViewModel {
     failure_code: string | null;
 }
 
+/** One press of SOS on an incident that was pressed more than once. */
+export interface SosPressViewModel {
+    at: string;
+    category: string;
+    note: string | null;
+    dispatch_reference: string | null;
+    unit_code: string | null;
+}
+
 export interface SosIncidentViewModel {
     id: string;
     reference?: string | null;
@@ -46,7 +55,14 @@ export interface SosIncidentViewModel {
     note: string | null;
     worker: SosPersonViewModel;
     received_at: string;
+    /** The server's time when it sent this; open incidents on the web only. */
+    server_now?: string;
     device_activated_at: string | null;
+    /** When SOS was pressed again on this incident; null when it was pressed once. */
+    last_repeat_at?: string | null;
+    repeat_count?: number;
+    /** The first press and the latest repeats, oldest first; empty when pressed once. */
+    presses?: SosPressViewModel[];
     escalation_due_at: string | null;
     escalated_at: string | null;
     acknowledged_at: string | null;
@@ -65,6 +81,8 @@ export interface SosIncidentViewModel {
         reference: string;
         title: string;
         site: string | null;
+        /** Units out on this job; the phone rarely names the one involved. */
+        units?: Array<{ id: number; code: string; name: string }>;
     } | null;
     asset: {
         id: number;

@@ -5,15 +5,19 @@ use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Data\LocationSampleDto;
+use App\Platform\Workspace\Support\WorkspaceAssetData;
+use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -408,4 +412,90 @@ it('rejects offline queued location samples when assignment was not active at ca
 
     $response->assertStatus(422)
         ->assertJsonValidationErrors(['dispatch_job_id']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| At the job site
+|--------------------------------------------------------------------------
+*/
+
+/** @return array{job: DispatchJob, asset: OperationalAsset} */
+function unitOnJob(User $manager, DispatchStatus $status, array $job = []): array
+{
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-SITE-'.Str::random(5), 'name' => 'Site crane', 'kind' => 'crane', 'status' => AssetStatus::Assigned, 'location' => 'North Yard',
+    ]);
+    $dispatch = DispatchJob::query()->create([
+        'reference' => 'DSP-SITE-'.Str::random(5), 'client' => 'Harbor Logistics', 'title' => 'Lift', 'site' => 'Harbor Pier 3',
+        'status' => $status, 'priority' => DispatchPriority::Routine, 'created_by' => $manager->id,
+        'scheduled_start' => now()->subHours(3), 'scheduled_end' => now()->addHours(3), ...$job,
+    ]);
+    assignUnitToJob($manager, $dispatch, $asset);
+
+    return ['job' => $dispatch, 'asset' => $asset];
+}
+
+function assignUnitToJob(User $manager, DispatchJob $job, OperationalAsset $asset): void
+{
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id, 'operational_asset_id' => $asset->id, 'assignment_type' => 'crane',
+        'assigned_by' => $manager->id, 'active_from' => now()->subHours(4),
+    ]);
+}
+
+/** @return array<int, mixed> `at_site` by asset id, as the web pages receive it */
+function siteFlags(User $manager): array
+{
+    $rows = OperationsWorkspaceViewModel::locations(app(WorkspaceAssetData::class)->fetchLocations($manager));
+
+    return collect($rows)->mapWithKeys(fn (array $row): array => [$row['asset']['id'] => $row['job']['at_site'] ?? null])->all();
+}
+
+it('says a unit is at the site only once arrival is recorded, however late the job is', function (DispatchStatus $status, bool $isAtSite): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    ['asset' => $asset] = unitOnJob($manager, $status);
+
+    expect(siteFlags($manager))->toBe([$asset->id => $isAtSite]);
+})->with([
+    'draft' => [DispatchStatus::Draft, false],
+    'scheduled, late' => [DispatchStatus::Scheduled, false],
+    'dispatched' => [DispatchStatus::Dispatched, false],
+    'accepted' => [DispatchStatus::Accepted, false],
+    'on the way' => [DispatchStatus::EnRoute, false],
+    'arrived' => [DispatchStatus::Arrived, true],
+    'working' => [DispatchStatus::Working, true],
+]);
+
+it('does not place a unit at the site when it joined after the arrival', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    ['job' => $job, 'asset' => $first] = unitOnJob($manager, DispatchStatus::Working);
+    $this->travel(5)->minutes();
+    app(RecordAuditEvent::class)->handle($manager, $job, 'dispatch.status_updated', ['status' => 'en_route'], ['status' => 'arrived']);
+    $this->travel(5)->minutes();
+    app(RecordAuditEvent::class)->handle($manager, $job, 'dispatch.status_updated', ['status' => 'arrived'], ['status' => 'working']);
+    $replacement = OperationalAsset::query()->create(['code' => 'CRN-SITE-NEW', 'name' => 'Replacement', 'kind' => 'crane', 'status' => AssetStatus::Assigned]);
+    assignUnitToJob($manager, $job, $replacement);
+
+    expect(siteFlags($manager))->toEqual([$first->id => true, $replacement->id => false]);
+});
+
+it('looks the arrivals up once for all units', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $countQueries = function () use ($manager): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        siteFlags($manager);
+        DB::disableQueryLog();
+
+        return count(array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains($query['query'], 'audit_events')));
+    };
+    unitOnJob($manager, DispatchStatus::Working);
+    $one = $countQueries();
+    collect(range(1, 4))->each(fn () => unitOnJob($manager, DispatchStatus::Arrived));
+
+    expect($one)->toBe(1)->and($countQueries())->toBe(1);
 });

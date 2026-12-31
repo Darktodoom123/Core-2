@@ -1,11 +1,14 @@
-import React from 'react';
 import { SegmentedTabs } from '@/components/ui/surface';
+import { FleetDefectCauses } from '@/components/workspace/fleet/fleet-defect-causes';
 import { FleetDvirLog } from '@/components/workspace/fleet/fleet-dvir-log';
 import {
     FleetInspectionLog,
     FleetMaintenanceLog,
 } from '@/components/workspace/fleet/fleet-record-log';
-import type { FleetDvirScope } from '@/components/workspace/fleet/use-fleet-dvir-log';
+import type {
+    FleetDvirScope,
+    FleetHistoryPeriod,
+} from '@/components/workspace/fleet/use-fleet-dvir-log';
 
 /** The Fleet `asset_view` values that show a fleet-wide history log. */
 export const FLEET_HISTORY_VIEWS = [
@@ -24,6 +27,8 @@ interface FleetHistoryViewProps {
     onTabChange: (tab: FleetHistoryTab) => void;
     initialScope: FleetDvirScope;
     onOpenAsset: (assetId: number) => void;
+    /** Given by Reports: the days every log follows; `null` is every date. */
+    period?: FleetHistoryPeriod;
 }
 
 /**
@@ -36,6 +41,7 @@ export function FleetHistoryView({
     onTabChange,
     initialScope,
     onOpenAsset,
+    period,
 }: FleetHistoryViewProps) {
     return (
         <div className="space-y-4">
@@ -58,16 +64,25 @@ export function FleetHistoryView({
                 {tab === 'dvir' ? (
                     <FleetDvirLog
                         initialScope={initialScope}
+                        period={period}
                         onOpenAsset={onOpenAsset}
+                        summary={(query, refreshKey) => (
+                            <FleetDefectCauses
+                                query={query}
+                                refreshKey={refreshKey}
+                            />
+                        )}
                     />
                 ) : tab === 'inspections' ? (
                     <FleetInspectionLog
                         initialScope={initialScope}
+                        period={period}
                         onOpenAsset={onOpenAsset}
                     />
                 ) : (
                     <FleetMaintenanceLog
                         initialScope={initialScope}
+                        period={period}
                         onOpenAsset={onOpenAsset}
                     />
                 )}

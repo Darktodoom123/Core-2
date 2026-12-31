@@ -1,5 +1,13 @@
-import { AlertTriangle, FileWarning, Radio, ShieldAlert } from 'lucide-react';
+import {
+    Ban,
+    CalendarClock,
+    FileWarning,
+    ShieldAlert,
+    ShieldCheck,
+    Wrench,
+} from 'lucide-react';
 import React from 'react';
+import { ActiveSosMark } from '@/components/sos/active-sos';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DvirStatusBadge } from '@/components/workspace/fleet/dvir-status-badge';
 import { FleetAssetCategoryIcon } from '@/components/workspace/fleet/fleet-asset-category-icon';
@@ -7,12 +15,13 @@ import {
     classifyFleetAsset,
     getFleetAssetCategoryLabel,
 } from '@/components/workspace/fleet/fleet-asset-classification';
-import { getFleetDispatchabilityState } from '@/components/workspace/fleet/fleet-dispatchability';
+import { maintenanceDueLine } from '@/components/workspace/fleet/fleet-asset-facts';
+import { describeAssetLocation } from '@/components/workspace/fleet/fleet-location-labels';
+import { getFleetPermitReminder } from '@/components/workspace/fleet/fleet-permit-status';
 import {
-    getFleetLocationFreshnessLabel,
-    hasLocationCoordinates,
-} from '@/components/workspace/fleet/fleet-location-labels';
-import { getFleetPermitBadge } from '@/components/workspace/fleet/fleet-permit-status';
+    contradictsReadiness,
+    getFleetReadiness,
+} from '@/components/workspace/fleet/fleet-readiness';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import { OperatorBindingChip } from '@/components/workspace/fleet/operator-binding-chip';
 import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
@@ -41,12 +50,21 @@ export function FleetAssetCard({
     className,
     compact = false,
 }: FleetAssetCardProps) {
-    const hasFreshLocation =
-        location &&
-        hasLocationCoordinates(location) &&
-        location.freshness_status === 'fresh';
-    const dispatchabilityState = getFleetDispatchabilityState(asset);
-    const permitBadge = getFleetPermitBadge(asset);
+    const where = describeAssetLocation(asset, location);
+    const isMoving =
+        where.kind === 'position' &&
+        location?.freshness_status === 'fresh' &&
+        (location.speed ?? 0) > 0;
+    const readiness = getFleetReadiness(asset);
+    const ReadinessIcon =
+        readiness.state === 'blocked'
+            ? Ban
+            : readiness.state === 'ready'
+              ? ShieldCheck
+              : CalendarClock;
+    const permitReminder = getFleetPermitReminder(asset);
+    const maintenanceDue = maintenanceDueLine(asset);
+    const displayStatus = resolveAssetDisplayStatus(asset);
     const assetCategory = classifyFleetAsset(asset);
     const categoryLabel = getFleetAssetCategoryLabel(asset);
     const modelSummary = [asset.manufacturer, asset.model]
@@ -57,7 +75,7 @@ export function FleetAssetCard({
         : true;
 
     const cardClasses = cn(
-        'min-h-[68px] w-full px-4 py-3 text-left transition-colors hover:bg-surface-subtle/70 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
+        'min-h-[68px] w-full px-4 py-3 text-left transition-colors hover:bg-surface-subtle/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
         isSelected &&
             'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]',
         className,
@@ -66,12 +84,6 @@ export function FleetAssetCard({
     const capacity = asset.rated_capacity
         ? `${asset.rated_capacity}${asset.capacity_unit ? ` ${asset.capacity_unit}` : ''}`
         : null;
-    const locationLabel =
-        location && hasLocationCoordinates(location)
-            ? null
-            : location
-              ? getFleetLocationFreshnessLabel(location)
-              : (asset.location ?? 'Location not recorded');
     const metaParts = [
         categoryLabel,
         capacity,
@@ -130,74 +142,85 @@ export function FleetAssetCard({
 
             {/* Column 2: Status */}
             <div className="flex flex-wrap items-center gap-1.5 md:flex-col md:items-start md:gap-1">
-                <CanonicalStatusBadge
-                    status={resolveAssetDisplayStatus(asset)}
-                    variant="soft"
-                    size="sm"
-                    presentation="pill"
+                <ActiveSosMark
+                    assetId={asset.id}
+                    jobId={asset.dispatch_occupancy?.job.id}
                 />
-                {hasFreshLocation ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-strong tabular-nums">
-                        <Radio
-                            className="h-2.5 w-2.5 text-success motion-safe:animate-pulse"
-                            aria-hidden="true"
-                        />
-                        Fresh location
-                        {location.speed !== null && location.speed > 0
-                            ? ` (${location.speed} km/h)`
-                            : ''}
-                    </span>
-                ) : location && hasLocationCoordinates(location) ? (
-                    <span className="text-xs text-ink-soft">
-                        {getFleetLocationFreshnessLabel(location)}
-                    </span>
-                ) : (
-                    <span className="max-w-full truncate text-xs text-ink-soft">
-                        {locationLabel}
-                    </span>
+                {!contradictsReadiness(readiness, displayStatus.value) && (
+                    <CanonicalStatusBadge
+                        status={displayStatus}
+                        variant="soft"
+                        size="sm"
+                        presentation="pill"
+                    />
                 )}
+                <p className="max-w-full min-w-0 text-xs text-ink-soft tabular-nums">
+                    {where.kind === 'none' ? (
+                        'Location not recorded'
+                    ) : (
+                        <>
+                            {where.place && (
+                                <span className="block truncate font-medium text-ink">
+                                    {where.place}
+                                </span>
+                            )}
+                            <span className="block">
+                                {where.source}
+                                {isMoving && ` · ${location?.speed} km/h`}
+                            </span>
+                        </>
+                    )}
+                </p>
             </div>
 
             {/* Column 3: Compliance & operator */}
             <div className="min-w-0 space-y-1">
-                {dispatchabilityState === 'blocking_work_orders' ? (
-                    <div className="flex items-center gap-1 text-xs font-semibold text-danger tabular-nums">
-                        <AlertTriangle className="h-3 w-3 shrink-0" />
-                        {asset.blocking_work_orders_count} blocking work order
-                        {asset.blocking_work_orders_count > 1 ? 's' : ''}
-                    </div>
-                ) : dispatchabilityState ===
-                  'preventive_maintenance_overdue' ? (
-                    <div className="text-xs font-medium text-warning-strong">
-                        Preventive maintenance overdue
-                    </div>
-                ) : dispatchabilityState === 'inspection_required' ? (
-                    <div className="text-xs font-medium text-warning-strong">
-                        Inspection required before dispatch
-                    </div>
-                ) : null}
+                <p
+                    className={cn(
+                        'flex items-start gap-1 text-xs font-semibold tabular-nums',
+                        readiness.state === 'blocked'
+                            ? 'text-danger-strong'
+                            : readiness.state === 'ready'
+                              ? 'text-success-strong'
+                              : 'text-ink',
+                    )}
+                >
+                    <ReadinessIcon
+                        className="mt-0.5 h-3 w-3 shrink-0"
+                        aria-hidden="true"
+                    />
+                    <span className="min-w-0">{readiness.label}</span>
+                </p>
 
-                {permitBadge && (
+                {maintenanceDue && (
+                    <p className="flex items-start gap-1 text-xs font-medium text-warning-strong tabular-nums">
+                        <Wrench
+                            className="mt-0.5 h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span className="min-w-0">{maintenanceDue}</span>
+                    </p>
+                )}
+
+                {permitReminder && (
                     <p
                         className={cn(
-                            'flex max-w-full items-center gap-1 text-xs font-medium',
-                            permitBadge.tone === 'danger' &&
-                                'text-danger-strong',
-                            permitBadge.tone === 'warning' &&
-                                'text-warning-strong',
-                            permitBadge.tone === 'neutral' && 'text-ink-soft',
+                            'flex max-w-full items-start gap-1 text-xs font-medium',
+                            permitReminder.tone === 'warning'
+                                ? 'text-warning-strong'
+                                : 'text-ink-soft',
                         )}
                     >
                         <FileWarning
-                            className="h-3 w-3 shrink-0"
+                            className="mt-0.5 h-3 w-3 shrink-0"
                             aria-hidden="true"
                         />
-                        <span className="truncate">{permitBadge.label}</span>
+                        <span className="min-w-0">{permitReminder.label}</span>
                     </p>
                 )}
 
                 {asset.lockout?.is_locked_out && (
-                    <div className="flex items-center gap-1 rounded-md border border-danger/20 bg-danger-soft px-1.5 py-0.5 text-[10px] font-semibold text-danger-strong">
+                    <div className="flex items-center gap-1 rounded-md border border-danger/20 bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger-strong">
                         <ShieldAlert className="h-3 w-3 shrink-0" />
                         <span className="truncate">
                             {asset.lockout.lockout_reason ||
@@ -233,21 +256,12 @@ export function FleetAssetCard({
 
                 {compact && asset.active_operator && (
                     <p className="truncate text-xs text-ink-soft">
-                        Operator:{' '}
+                        On shift:{' '}
                         <span className="font-medium text-ink">
                             {asset.active_operator.name}
                         </span>
                     </p>
                 )}
-
-                {!asset.lockout?.is_locked_out &&
-                    !permitBadge &&
-                    dispatchabilityState === 'ready' &&
-                    !asset.active_operator && (
-                        <p className="text-xs text-ink-soft">
-                            Ready · Unassigned
-                        </p>
-                    )}
             </div>
         </div>
     );

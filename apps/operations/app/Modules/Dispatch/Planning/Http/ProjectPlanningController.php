@@ -5,12 +5,15 @@ namespace App\Modules\Dispatch\Planning\Http;
 use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
+use App\Modules\Assignment\Support\CraneTypeCheck;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use App\Modules\Dispatch\Planning\Services\ProjectPlanService;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftService;
+use App\Modules\Dispatch\Planning\Support\ShiftCraneTypes;
+use App\Modules\HoursOfService\Queries\OpenShiftsAfterReplacement;
 use App\Platform\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -75,11 +78,17 @@ final class ProjectPlanningController extends Controller
         return $this->saved('Shift dispatches created. Fill the required crew coverage.');
     }
 
-    public function roster(PlanningRequest $request, ProjectPlan $projectPlan, int $shift, ProjectShiftService $shifts): RedirectResponse
+    public function roster(PlanningRequest $request, ProjectPlan $projectPlan, int $shift, ProjectShiftService $shifts, OpenShiftsAfterReplacement $openShifts): RedirectResponse
     {
+        $job = ProjectShift::query()->whereRelation('phase', 'project_plan_id', $projectPlan->id)->with('job')->find($shift)?->job;
+        $crewIds = $job !== null && $job->status->isPostActivation()
+            ? array_values($job->personnelAssignments()->whereNull('active_until')->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all())
+            : [];
         $shifts->roster($request->user(), $projectPlan, $shift, $request->validated());
+        // Whoever is still on the crew is left out there.
+        $stillOnShift = $job === null ? [] : $openShifts->for($job, $crewIds, $request->user());
 
-        return $this->saved('Crew change saved.');
+        return $this->saved('Crew change saved.', $stillOnShift === [] ? [] : ['open_shifts' => $stillOnShift]);
     }
 
     public function swapAsset(PlanningRequest $request, ProjectPlan $projectPlan, int $shift, ProjectShiftService $shifts): RedirectResponse
@@ -114,7 +123,8 @@ final class ProjectPlanningController extends Controller
     {
         abort_unless(PlanningAccess::view($request->user()), 403);
         $validated = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'role' => ['required', 'in:driver,crane_operator'], 'page' => ['sometimes', 'integer', 'min:1']]);
-        $model = ProjectShift::query()->whereHas('phase', fn ($q) => $q->where('project_plan_id', $projectPlan->id))->with('job')->findOrFail($shift);
+        $model = ProjectShift::query()->whereHas('phase', fn ($q) => $q->where('project_plan_id', $projectPlan->id))->with(['job', 'phase.allocations.asset'])->findOrFail($shift);
+        $craneTypes = ShiftCraneTypes::afterRosterSave($model->job, $model->phase->allocations);
         $role = $validated['role'];
         $page = User::query()->role($role === 'driver' ? 'crane_operator' : $role)
             ->when($validated['search'] ?? null, function ($q, string $search): void {
@@ -137,17 +147,18 @@ final class ProjectPlanningController extends Controller
                     ->with('reservation:id,reference,status,dispatch_job_id'),
             ])
             ->orderBy('name')->paginate(25);
-        $page->through(function (User $user) use ($role, $model, $eligibility) {
+        $page->through(function (User $user) use ($role, $model, $eligibility, $craneTypes) {
             $assessment = $eligibility->personnel($user, $role, $model->job, true);
 
-            return ['id' => $user->id, 'name' => $user->name, 'role' => $role, 'eligible' => $assessment['eligible'], 'reasons' => $assessment['reasons'], 'credential' => $assessment['credential'], 'commitments' => $user->dispatchAssignments->filter(fn (DispatchPersonnelAssignment $a): bool => $a->job->scheduled_end?->gt(now()) === true)->map(fn ($a) => ['start' => $a->job->scheduled_start?->toIso8601String(), 'end' => $a->job->scheduled_end?->toIso8601String(), 'reference' => $a->job->reference])->values()->all()];
+            return ['id' => $user->id, 'name' => $user->name, 'role' => $role, 'eligible' => $assessment['eligible'], 'reasons' => $assessment['reasons'], 'credential' => $assessment['credential'], ...CraneTypeCheck::row($user, $role, $model->job, $craneTypes), 'commitments' => $user->dispatchAssignments->filter(fn (DispatchPersonnelAssignment $a): bool => $a->job->scheduled_end?->gt(now()) === true)->map(fn ($a) => ['start' => $a->job->scheduled_start?->toIso8601String(), 'end' => $a->job->scheduled_end?->toIso8601String(), 'reference' => $a->job->reference])->values()->all()];
         });
 
         return response()->json($page);
     }
 
-    private function saved(string $message): RedirectResponse
+    /** @param  array<string, mixed>  $more */
+    private function saved(string $message, array $more = []): RedirectResponse
     {
-        return back()->with('flash', ['tone' => 'success', 'message' => $message]);
+        return back()->with('flash', ['tone' => 'success', 'message' => $message, ...$more]);
     }
 }

@@ -31,7 +31,7 @@ final class FuelPoSlipController extends Controller
         abort_unless(
             $isPrintablePetronPo,
             422,
-            'A Petron PO slip is only available for verified or logged Petron partner requests.',
+            'A Petron PO slip is only available for released or logged Petron partner requests.',
         );
 
         // Explicitly project only attributes with no contact/credential PII (display name and plate only).

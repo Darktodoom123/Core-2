@@ -2,6 +2,8 @@ export interface DateTimePickerProps {
     id?: string;
     label?: string;
     value?: string; // YYYY-MM-DDTHH:mm or YYYY-MM-DD HH:mm
+    /** Where an empty picker opens; Apply takes it, Cancel leaves the field empty. */
+    suggestedValue?: string;
     onChange: (value: string) => void;
     error?: string;
     required?: boolean;
@@ -28,7 +30,15 @@ export const MONTH_NAMES = [
     'December',
 ];
 
-export const DAYS_OF_WEEK = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+export const DAYS_OF_WEEK = [
+    { short: 'Su', name: 'Sunday' },
+    { short: 'Mo', name: 'Monday' },
+    { short: 'Tu', name: 'Tuesday' },
+    { short: 'We', name: 'Wednesday' },
+    { short: 'Th', name: 'Thursday' },
+    { short: 'Fr', name: 'Friday' },
+    { short: 'Sa', name: 'Saturday' },
+];
 
 function parseCssPx(value: string): number {
     const parsed = Number.parseFloat(value);
@@ -84,12 +94,9 @@ export function parsePickerValue(value: string): Date | null {
     return isNaN(date.getTime()) ? null : date;
 }
 
-export function formatTimeText(
-    hours: number,
-    minutes: number,
-    period: 'AM' | 'PM',
-): string {
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')} ${period}`;
+/** "14:30", the clock the rest of the app reads. */
+export function formatTimeText(hours: number, minutes: number): string {
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
 }
 
 // Format date into YYYY-MM-DDTHH:mm
@@ -106,7 +113,16 @@ export function toLocalISOString(date: Date, includeTime = true): string {
     return `${y}-${m}-${d}T${hh}:${mm}`;
 }
 
-// Display format string: "Aug 2, 2026, 05:00 PM"
+/** The suggested end of a window that starts at `start`, if there is a start. */
+export function oneHourAfter(start: string): string | undefined {
+    const date = parsePickerValue(start);
+
+    return date
+        ? toLocalISOString(new Date(date.getTime() + 60 * 60 * 1000))
+        : undefined;
+}
+
+// Display format string: "Aug 2, 2026, 17:00"
 export function formatDisplayValue(value: string, includeTime = true): string {
     if (!value) return '';
     try {
@@ -120,7 +136,7 @@ export function formatDisplayValue(value: string, includeTime = true): string {
         if (includeTime) {
             options.hour = '2-digit';
             options.minute = '2-digit';
-            options.hour12 = true;
+            options.hourCycle = 'h23';
         }
         return new Intl.DateTimeFormat('en-US', options).format(date);
     } catch {
@@ -128,58 +144,32 @@ export function formatDisplayValue(value: string, includeTime = true): string {
     }
 }
 
-// Parse freeform user time input like "2:30 pm", "14:30", "9am", "1700", "08:15"
+/** Reads typed time such as "14:30", "1430", "2:30 pm" or "9am". */
 export function parseTimeString(
     raw: string,
-): { hours: number; minutes: number; ampm: 'AM' | 'PM' } | null {
-    const str = raw.trim().toLowerCase();
-    if (!str) return null;
+): { hours: number; minutes: number } | null {
+    const match = raw
+        .trim()
+        .toLowerCase()
+        .match(/^(\d{1,2}?)(?::?(\d{2}))?(?:\s*([ap])\.?m\.?)?$/);
 
-    // Pattern 1: 14:30 or 02:30 or 2:30 or 2:30pm or 2:30 am
-    const matchTime = str.match(/^(\d{1,2}):(\d{2})(?:\s*([ap]\.?m\.?))?$/);
-    if (matchTime) {
-        let h = parseInt(matchTime[1], 10);
-        const m = parseInt(matchTime[2], 10);
-        const period = matchTime[3];
-
-        if (m < 0 || m > 59) return null;
-
-        if (period) {
-            const isPm = period.startsWith('p');
-            if (h < 1 || h > 12) return null;
-            return { hours: h, minutes: m, ampm: isPm ? 'PM' : 'AM' };
-        } else {
-            if (h >= 0 && h <= 23) {
-                const isPm = h >= 12;
-                let h12 = h % 12;
-                if (h12 === 0) h12 = 12;
-                return { hours: h12, minutes: m, ampm: isPm ? 'PM' : 'AM' };
-            }
-        }
+    if (!match) {
+        return null;
     }
 
-    // Pattern 2: 9am, 5pm, 12pm
-    const matchSimpleHr = str.match(/^(\d{1,2})\s*([ap]\.?m\.?)$/);
-    if (matchSimpleHr) {
-        const h = parseInt(matchSimpleHr[1], 10);
-        const isPm = matchSimpleHr[2].startsWith('p');
-        if (h >= 1 && h <= 12) {
-            return { hours: h, minutes: 0, ampm: isPm ? 'PM' : 'AM' };
-        }
+    const [, hourText, minuteText, period] = match;
+    const hours = Number(hourText);
+    const minutes = Number(minuteText ?? '0');
+    // A bare number is not yet a time; an "am"/"pm" hour runs from 1 to 12.
+    const hasTime = minuteText !== undefined || period !== undefined;
+    const isHourValid = period ? hours >= 1 && hours <= 12 : hours <= 23;
+
+    if (!hasTime || !isHourValid || minutes > 59) {
+        return null;
     }
 
-    // Pattern 3: 4-digit military 1430 -> 14:30
-    const matchMilitary = str.match(/^(\d{2})(\d{2})$/);
-    if (matchMilitary) {
-        const h = parseInt(matchMilitary[1], 10);
-        const m = parseInt(matchMilitary[2], 10);
-        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
-            const isPm = h >= 12;
-            let h12 = h % 12;
-            if (h12 === 0) h12 = 12;
-            return { hours: h12, minutes: m, ampm: isPm ? 'PM' : 'AM' };
-        }
-    }
-
-    return null;
+    return {
+        hours: period ? (hours % 12) + (period === 'p' ? 12 : 0) : hours,
+        minutes,
+    };
 }

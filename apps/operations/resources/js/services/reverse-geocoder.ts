@@ -316,7 +316,7 @@ export function usePreciseLocation(
 
     const jobSite = location?.job?.site?.trim();
 
-    if (jobSite) {
+    if (jobSite && location?.job?.at_site !== false) {
         return `Job site: ${jobSite} (no live GPS)`;
     }
 

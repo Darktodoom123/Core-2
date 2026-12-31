@@ -1,23 +1,31 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Menu, RefreshCw } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { ActiveSosContext } from '@/components/sos/active-sos';
 import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
-import { Button } from '@/components/ui';
+import { useSosWatch } from '@/components/sos/use-sos-watch';
 import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
+import { dispatchNeedParts } from '@/components/workspace/dispatch-needs';
 import { HelpDrawer } from '@/components/workspace/help-drawer';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
+import { OpenShiftNotices } from '@/components/workspace/open-shift-notices';
+import { WorkspaceHeaderAction } from '@/components/workspace/workspace-header-action';
+import type { WorkspacePrimaryAction } from '@/components/workspace/workspace-header-action';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
+import { useCloseForSos } from '@/hooks/use-aside-for-sos';
+import { followSkipLink } from '@/lib/skip-link';
+import { takeSosFocus } from '@/lib/sos-visit';
 import { cn } from '@/lib/utils';
 import { activeNavigationItem, navKey } from '@/lib/workspace-navigation';
 import type {
     NotificationViewModel,
     SosIncidentViewModel,
     WorkspaceNavigationItem,
+    WorkspacePageProps,
     WorkspaceSection,
 } from '@/types/workspace';
 
@@ -33,16 +41,6 @@ const SECTION_TITLES: Partial<Record<WorkspaceSection, string>> = {
     approvals: 'Approvals',
     reports: 'Reports',
 };
-
-export interface WorkspacePrimaryAction {
-    id?: string;
-    label: string;
-    icon?: LucideIcon;
-    variant?: 'primary' | 'secondary';
-    ariaExpanded?: boolean;
-    ariaControls?: string;
-    onClick: () => void;
-}
 
 /** "13:50" in local time, for the header's data freshness. */
 function freshnessTime(value: string | null | undefined): string | null {
@@ -70,6 +68,7 @@ function urlSearch(url: string): string {
 export function LiveWorkspaceShell({
     navigation,
     section,
+    helpPage,
     stale,
     refreshing,
     updatedAt = null,
@@ -99,6 +98,8 @@ export function LiveWorkspaceShell({
 }: PropsWithChildren<{
     navigation: WorkspaceNavigationItem[];
     section: WorkspaceSection | null;
+    /** A page with its own help inside its section. */
+    helpPage?: 'job';
     stale: boolean;
     refreshing: boolean;
     /** When the workspace data was last refreshed; shown in the header when stale or refreshing. */
@@ -157,9 +158,16 @@ export function LiveWorkspaceShell({
         sosIncidentsProp ??
         (page.props.sos_strip as SosIncidentViewModel[] | undefined) ??
         EMPTY_SOS;
+    // The workspace sections refresh themselves; every other page is watched here.
+    useSosWatch(
+        sosIncidentsProp === undefined &&
+            page.component !== 'error' &&
+            Boolean(page.props.auth?.permissions?.includes('sos.view')),
+    );
     const [mobileOpen, setMobileOpen] = useState(false);
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
+    const mainRef = useRef<HTMLElement>(null);
     const helpButtonRef = useRef<HTMLButtonElement>(null);
     const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
     const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
@@ -171,12 +179,41 @@ export function LiveWorkspaceShell({
         section,
         urlSearch(page.url ?? ''),
     );
+    const canCreateDispatch =
+        Boolean(page.props.auth?.permissions?.includes('dispatch.create')) &&
+        navigation.some((item) => item.id === 'dispatch');
+    /** The booking form, from any screen (Ctrl+K). */
+    const openNewDispatch = () => {
+        setCommandPaletteOpen(false);
+        const event = new CustomEvent('core2:dispatch-create-direct', {
+            cancelable: true,
+        });
+
+        // An open desk switches to the form itself and keeps its state.
+        if (section === 'dispatch' && !window.dispatchEvent(event)) {
+            return;
+        }
+
+        router.visit(
+            '/?view=dispatch&dispatch_view=incoming&dispatch_intake=1&dispatch_intake_mode=manual',
+        );
+    };
     const title =
         titleOverride ??
         activeItem?.label ??
         (section ? SECTION_TITLES[section] : undefined) ??
         'Workspace';
     const updated = freshnessTime(updatedAt);
+
+    const dispatchNeeds = (
+        page.props.badges as WorkspacePageProps['badges'] | undefined
+    )?.dispatch_needs_action;
+    // The server counts approved requests only for someone who may release them.
+    const releasesFuel =
+        (
+            page.props.capabilities as
+                WorkspacePageProps['capabilities'] | undefined
+        )?.verify_fuel === true;
 
     const badges = useMemo(() => {
         const result: Record<string, NavigationBadge | undefined> = {};
@@ -189,12 +226,19 @@ export function LiveWorkspaceShell({
                 result[key] = {
                     count: pendingFuelCount,
                     label: 'fuel requests waiting',
+                    detail: releasesFuel
+                        ? 'Requests to decide or release'
+                        : 'Requests to decide',
                     tone: 'warning',
                 };
             } else if (key === 'dispatch') {
                 result[key] = {
                     count: pendingApprovalCount,
-                    label: 'approvals waiting',
+                    label:
+                        pendingApprovalCount === 1 ? 'needs you' : 'need you',
+                    detail:
+                        dispatchNeedParts(dispatchNeeds).join(', ') ||
+                        undefined,
                     tone: 'neutral',
                 };
             } else if (item.id === 'assets') {
@@ -217,6 +261,8 @@ export function LiveWorkspaceShell({
         navigation,
         pendingFuelCount,
         pendingApprovalCount,
+        dispatchNeeds,
+        releasesFuel,
         blockingAssetCount,
         blockingAssetsByScope,
     ]);
@@ -229,6 +275,24 @@ export function LiveWorkspaceShell({
     const closeMobileNavigation = useCallback(() => {
         setMobileOpen(false);
     }, []);
+
+    // The shell stays while the page inside it changes, so its own overlays
+    // would still cover the SOS page.
+    useCloseForSos(
+        () => {
+            previouslyFocusedElementRef.current = null;
+            setMobileOpen(false);
+            setHelpOpen(false);
+            setCommandPaletteOpen(false);
+        },
+        { isShellPopup: true },
+    );
+
+    useEffect(() => {
+        if (section === 'sos' && takeSosFocus()) {
+            mainRef.current?.focus({ preventScroll: true });
+        }
+    }, [section]);
 
     const openCommandPalette = useCallback(() => {
         setMobileOpen(false);
@@ -274,10 +338,6 @@ export function LiveWorkspaceShell({
         closeMobileNavigation,
     );
 
-    const PrimaryIcon = primaryAction?.icon;
-    const primaryActionVariant =
-        primaryAction?.variant ?? (detailOpen ? 'secondary' : 'primary');
-
     const stripHeight = sosStripHeight(sosIncidents);
     const shellStyle = {
         '--sos-strip-h': stripHeight,
@@ -316,319 +376,349 @@ export function LiveWorkspaceShell({
     }, [navigation, sosIncidents.length]);
 
     return (
-        <MotionConfig reducedMotion="user">
-            <div
-                className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]"
-                style={shellStyle}
-            >
-                {sosIncidents.length > 0 && (
+        <ActiveSosContext.Provider value={sosIncidents}>
+            <MotionConfig reducedMotion="user">
+                <div
+                    className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]"
+                    style={shellStyle}
+                >
+                    {sosIncidents.length > 0 && (
+                        <a
+                            href="#sos-alert-strip"
+                            onClick={followSkipLink}
+                            className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                        >
+                            Go to active SOS
+                        </a>
+                    )}
+
                     <a
-                        href="#sos-alert-strip"
+                        href="#workspace-content"
+                        onClick={followSkipLink}
                         className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                     >
-                        Go to active SOS
+                        Skip to workspace
                     </a>
-                )}
 
-                <a
-                    href="#workspace-content"
-                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-surface focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-                >
-                    Skip to workspace
-                </a>
+                    <SosTopStrip
+                        incidents={sosIncidents}
+                        onOpen={() => onSectionChange('sos')}
+                        onOpenHidden={section === 'sos'}
+                    />
 
-                <SosTopStrip
-                    incidents={sosIncidents}
-                    onOpen={() => onSectionChange('sos')}
-                    onOpenHidden={section === 'sos'}
-                />
-
-                <AnimatePresence>
-                    {mobileOpen && (
-                        <motion.button
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.15, ease: 'easeOut' }}
-                            type="button"
-                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[35] bg-(--scrim) min-[840px]:hidden"
-                            onClick={closeMobileNavigation}
-                            aria-label="Close navigation"
-                            tabIndex={-1}
-                        />
-                    )}
-                </AnimatePresence>
-
-                <WorkspaceSidebar
-                    ref={navigationRef}
-                    closeButtonRef={mobileCloseButtonRef}
-                    navigation={navigation}
-                    activeKey={activeItem ? navKey(activeItem) : null}
-                    isAccountActive={isAccountActive}
-                    badges={badges}
-                    mobileOpen={mobileOpen}
-                    onNavigate={onNavigate}
-                    onCloseMobile={closeMobileNavigation}
-                    onOpenCommandPalette={openCommandPalette}
-                />
-
-                <div
-                    className="min-w-0 pt-[var(--sos-strip-offset,var(--sos-strip-h,0px))] min-[840px]:col-start-2"
-                    inert={mobileOpen || undefined}
-                    aria-hidden={mobileOpen ? true : undefined}
-                >
-                    <header
-                        data-open-canvas-header="true"
-                        className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
-                    >
-                        <button
-                            type="button"
-                            ref={mobileMenuButtonRef}
-                            onClick={openMobileNavigation}
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface/70 min-[840px]:hidden"
-                            aria-label="Open navigation"
-                            aria-expanded={mobileOpen}
-                            aria-controls="workspace-navigation"
-                        >
-                            <Menu className="h-5 w-5" aria-hidden="true" />
-                        </button>
-
-                        {back && (
-                            <Link
-                                href={back.href}
-                                onClick={back.onClick}
-                                aria-label={back.label}
-                                className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-control bg-surface text-base font-bold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11 min-[840px]:mt-1 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                            >
-                                <span aria-hidden="true">←</span>
-                            </Link>
+                    <AnimatePresence>
+                        {mobileOpen && (
+                            <motion.button
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.15, ease: 'easeOut' }}
+                                type="button"
+                                className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[35] bg-(--scrim) min-[840px]:hidden"
+                                onClick={closeMobileNavigation}
+                                aria-label="Close navigation"
+                                tabIndex={-1}
+                            />
                         )}
-                        <div className="relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0">
-                            {breadcrumb &&
-                                (typeof breadcrumb === 'string' ? (
-                                    <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
-                                        {breadcrumb}
-                                    </p>
-                                ) : (
-                                    <nav
-                                        aria-label="Breadcrumb"
-                                        className="min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0"
-                                    >
-                                        <ol className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-                                            {breadcrumb.map((item, index) => {
-                                                const isLast =
-                                                    index ===
-                                                    breadcrumb.length - 1;
-                                                const hasAction =
-                                                    Boolean(item.href) ||
-                                                    Boolean(item.onClick);
+                    </AnimatePresence>
 
-                                                return (
-                                                    <li
-                                                        key={`${item.label}-${index}`}
-                                                        className="inline-flex min-w-0 items-center gap-1.5"
-                                                    >
-                                                        {index > 0 && (
-                                                            <span
-                                                                aria-hidden="true"
-                                                                className="text-ink-soft/70 select-none"
+                    <WorkspaceSidebar
+                        ref={navigationRef}
+                        closeButtonRef={mobileCloseButtonRef}
+                        navigation={navigation}
+                        activeKey={activeItem ? navKey(activeItem) : null}
+                        isAccountActive={isAccountActive}
+                        badges={badges}
+                        mobileOpen={mobileOpen}
+                        onNavigate={onNavigate}
+                        onCloseMobile={closeMobileNavigation}
+                        onOpenCommandPalette={openCommandPalette}
+                    />
+
+                    <div
+                        className="min-w-0 pt-[var(--sos-strip-offset,var(--sos-strip-h,0px))] min-[840px]:col-start-2"
+                        inert={mobileOpen || undefined}
+                        aria-hidden={mobileOpen ? true : undefined}
+                    >
+                        <header
+                            data-open-canvas-header="true"
+                            className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-(--z-header) flex min-h-16 flex-wrap items-center gap-2 border-b border-line/80 bg-canvas px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:flex-nowrap min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
+                        >
+                            <button
+                                type="button"
+                                ref={mobileMenuButtonRef}
+                                onClick={openMobileNavigation}
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface/70 min-[840px]:hidden"
+                                aria-label="Open navigation"
+                                aria-expanded={mobileOpen}
+                                aria-controls="workspace-navigation"
+                            >
+                                <Menu className="h-5 w-5" aria-hidden="true" />
+                            </button>
+
+                            {back && (
+                                <Link
+                                    href={back.href}
+                                    onClick={back.onClick}
+                                    aria-label={back.label}
+                                    className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-control bg-surface text-base font-bold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11 min-[840px]:mt-1 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                                >
+                                    <span aria-hidden="true">←</span>
+                                </Link>
+                            )}
+                            {/* On a phone the subtitle takes its own full row under
+                                the title and the buttons, so it is never cut. */}
+                            <div
+                                className={cn(
+                                    'relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0',
+                                    !breadcrumb && 'max-[839px]:contents',
+                                )}
+                            >
+                                {breadcrumb &&
+                                    (typeof breadcrumb === 'string' ? (
+                                        <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
+                                            {breadcrumb}
+                                        </p>
+                                    ) : (
+                                        <nav
+                                            aria-label="Breadcrumb"
+                                            className="min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0"
+                                        >
+                                            <ol className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+                                                {breadcrumb.map(
+                                                    (item, index) => {
+                                                        const isLast =
+                                                            index ===
+                                                            breadcrumb.length -
+                                                                1;
+                                                        const hasAction =
+                                                            Boolean(
+                                                                item.href,
+                                                            ) ||
+                                                            Boolean(
+                                                                item.onClick,
+                                                            );
+
+                                                        return (
+                                                            <li
+                                                                key={`${item.label}-${index}`}
+                                                                className="inline-flex min-w-0 items-center gap-1.5"
                                                             >
-                                                                /
-                                                            </span>
-                                                        )}
-                                                        {item.href ? (
-                                                            <Link
-                                                                href={item.href}
-                                                                onClick={
-                                                                    item.onClick
-                                                                }
-                                                                aria-current={
-                                                                    isLast &&
-                                                                    breadcrumb.length >
-                                                                        1
-                                                                        ? 'page'
-                                                                        : undefined
-                                                                }
-                                                                className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                                            >
-                                                                {item.label}
-                                                            </Link>
-                                                        ) : item.onClick ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={
-                                                                    item.onClick
-                                                                }
-                                                                className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                                            >
-                                                                {item.label}
-                                                            </button>
-                                                        ) : (
-                                                            <span
-                                                                aria-current={
-                                                                    isLast &&
-                                                                    !hasAction
-                                                                        ? 'page'
-                                                                        : undefined
-                                                                }
-                                                                className="truncate font-medium text-ink"
-                                                            >
-                                                                {item.label}
-                                                            </span>
-                                                        )}
-                                                    </li>
-                                                );
-                                            })}
-                                        </ol>
-                                    </nav>
-                                ))}
-                            <div className="flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
-                                <h1 className="text-xl leading-tight font-bold text-ink sm:text-[28px] sm:leading-[34px]">
-                                    {title}
-                                </h1>
-                                {subtitle && (
-                                    <p className="truncate text-sm text-ink-soft">
-                                        {subtitle}
+                                                                {index > 0 && (
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="text-ink-soft/70 select-none"
+                                                                    >
+                                                                        /
+                                                                    </span>
+                                                                )}
+                                                                {item.href ? (
+                                                                    <Link
+                                                                        href={
+                                                                            item.href
+                                                                        }
+                                                                        onClick={
+                                                                            item.onClick
+                                                                        }
+                                                                        aria-current={
+                                                                            isLast &&
+                                                                            breadcrumb.length >
+                                                                                1
+                                                                                ? 'page'
+                                                                                : undefined
+                                                                        }
+                                                                        className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                                    >
+                                                                        {
+                                                                            item.label
+                                                                        }
+                                                                    </Link>
+                                                                ) : item.onClick ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={
+                                                                            item.onClick
+                                                                        }
+                                                                        className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                                    >
+                                                                        {
+                                                                            item.label
+                                                                        }
+                                                                    </button>
+                                                                ) : (
+                                                                    <span
+                                                                        aria-current={
+                                                                            isLast &&
+                                                                            !hasAction
+                                                                                ? 'page'
+                                                                                : undefined
+                                                                        }
+                                                                        className="truncate font-medium text-ink"
+                                                                    >
+                                                                        {
+                                                                            item.label
+                                                                        }
+                                                                    </span>
+                                                                )}
+                                                            </li>
+                                                        );
+                                                    },
+                                                )}
+                                            </ol>
+                                        </nav>
+                                    ))}
+                                <div
+                                    className={cn(
+                                        'flex flex-wrap items-baseline gap-x-[26px] gap-y-1',
+                                        !breadcrumb && 'max-[839px]:contents',
+                                    )}
+                                >
+                                    <h1 className="min-w-0 text-xl leading-tight font-bold text-ink max-[839px]:flex-1 sm:text-[28px] sm:leading-[34px]">
+                                        {title}
+                                    </h1>
+                                    {subtitle && (
+                                        <p className="text-sm text-ink-soft max-[839px]:order-last max-[839px]:basis-full max-[839px]:pb-2">
+                                            {subtitle}
+                                        </p>
+                                    )}
+                                    {headerBadge}
+                                </div>
+                                {(stale || refreshing) && updated !== null && (
+                                    <p
+                                        className={cn(
+                                            // Out of the page flow, so nothing moves
+                                            // when a refresh starts or ends.
+                                            'flex items-center gap-1 text-xs whitespace-nowrap min-[840px]:absolute min-[840px]:top-full min-[840px]:left-0',
+                                            stale
+                                                ? 'font-medium text-warning-strong max-[839px]:order-last max-[839px]:basis-full'
+                                                : 'text-ink-soft max-[839px]:sr-only',
+                                        )}
+                                    >
+                                        <time dateTime={updatedAt ?? undefined}>
+                                            Updated {updated}
+                                        </time>
+                                        {stale && (
+                                            <span className="hidden sm:inline">
+                                                · may be out of date
+                                            </span>
+                                        )}
+                                        <span aria-hidden="true">·</span>
+                                        <button
+                                            type="button"
+                                            onClick={onRefresh}
+                                            disabled={refreshing}
+                                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:no-underline disabled:opacity-60 min-[840px]:min-h-0 min-[840px]:min-w-0"
+                                            aria-label={
+                                                refreshing
+                                                    ? 'Refreshing workspace'
+                                                    : 'Refresh workspace'
+                                            }
+                                        >
+                                            <RefreshCw
+                                                className={cn(
+                                                    'h-3 w-3',
+                                                    refreshing &&
+                                                        'animate-spin',
+                                                )}
+                                                aria-hidden="true"
+                                            />
+                                            {refreshing
+                                                ? 'Refreshing'
+                                                : 'Refresh'}
+                                        </button>
                                     </p>
                                 )}
-                                {headerBadge}
                             </div>
-                            {(stale || refreshing) && updated !== null && (
-                                <p
-                                    className={cn(
-                                        'mt-0.5 flex items-center gap-1 truncate text-xs',
-                                        stale
-                                            ? 'font-medium text-warning-strong'
-                                            : 'text-ink-soft',
-                                    )}
-                                >
-                                    <time dateTime={updatedAt ?? undefined}>
-                                        Updated {updated}
-                                    </time>
-                                    {stale && (
-                                        <span className="hidden sm:inline">
-                                            · may be out of date
-                                        </span>
-                                    )}
-                                    <span aria-hidden="true">·</span>
-                                    <button
-                                        type="button"
-                                        onClick={onRefresh}
-                                        disabled={refreshing}
-                                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:no-underline disabled:opacity-60 min-[840px]:min-h-0 min-[840px]:min-w-0"
-                                        aria-label={
-                                            refreshing
-                                                ? 'Refreshing workspace'
-                                                : 'Refresh workspace'
-                                        }
-                                    >
-                                        <RefreshCw
-                                            className={cn(
-                                                'h-3 w-3',
-                                                refreshing && 'animate-spin',
-                                            )}
-                                            aria-hidden="true"
-                                        />
-                                        {refreshing ? 'Refreshing' : 'Refresh'}
-                                    </button>
-                                </p>
-                            )}
-                        </div>
 
-                        <div className="ml-auto flex shrink-0 items-center gap-3">
-                            {headerExtras}
-                            {primaryAction && (
-                                <Button
-                                    id={primaryAction.id}
-                                    variant={primaryActionVariant}
-                                    size="lg"
-                                    onClick={primaryAction.onClick}
-                                    aria-expanded={primaryAction.ariaExpanded}
-                                    aria-controls={primaryAction.ariaControls}
-                                    className="gap-2 px-4"
-                                >
-                                    {PrimaryIcon && (
-                                        <PrimaryIcon
-                                            className="h-4 w-4"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                    <span className="sr-only sm:not-sr-only">
-                                        {primaryAction.label}
-                                    </span>
-                                </Button>
-                            )}
-                            <div className="flex items-center gap-2">
-                                <button
-                                    ref={helpButtonRef}
-                                    type="button"
-                                    onClick={() => setHelpOpen(true)}
-                                    aria-label="Help"
-                                    aria-haspopup="dialog"
-                                    aria-expanded={helpOpen}
-                                    className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-ink hover:bg-surface/70 max-md:h-11 max-md:w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                                >
-                                    <span aria-hidden="true">?</span>
-                                </button>
-                                {showNotifications && (
-                                    <NotificationCenterPopover
-                                        notifications={notifications}
-                                        unreadCount={unreadNotificationCount}
-                                        loading={notificationsLoading}
-                                        availableSections={
-                                            notificationAvailableSections
-                                        }
-                                        onOpen={onRefreshNotifications}
-                                        onViewAll={() =>
-                                            onSectionChange('notifications')
-                                        }
-                                        onNavigate={onSectionChange}
+                            <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+                                {headerExtras}
+                                {primaryAction && (
+                                    <WorkspaceHeaderAction
+                                        action={primaryAction}
+                                        isQuiet={detailOpen}
+                                        isBesideBackLink={Boolean(back)}
                                     />
                                 )}
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        ref={helpButtonRef}
+                                        type="button"
+                                        onClick={() => setHelpOpen(true)}
+                                        aria-label="Help"
+                                        aria-haspopup="dialog"
+                                        aria-expanded={helpOpen}
+                                        className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-ink hover:bg-surface/70 max-md:h-11 max-md:w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                                    >
+                                        <span aria-hidden="true">?</span>
+                                    </button>
+                                    {showNotifications && (
+                                        <NotificationCenterPopover
+                                            notifications={notifications}
+                                            unreadCount={
+                                                unreadNotificationCount
+                                            }
+                                            loading={notificationsLoading}
+                                            availableSections={
+                                                notificationAvailableSections
+                                            }
+                                            onOpen={onRefreshNotifications}
+                                            onViewAll={() =>
+                                                onSectionChange('notifications')
+                                            }
+                                            onNavigate={onSectionChange}
+                                        />
+                                    )}
+                                </div>
                             </div>
-                        </div>
-                    </header>
+                        </header>
 
-                    <main
-                        id="workspace-content"
-                        className="min-w-0"
-                        tabIndex={-1}
-                    >
-                        <ErrorBoundary name="Workspace Section">
-                            {children}
-                        </ErrorBoundary>
-                    </main>
+                        <main
+                            ref={mainRef}
+                            id="workspace-content"
+                            className="min-w-0"
+                            tabIndex={-1}
+                        >
+                            <OpenShiftNotices />
+                            <ErrorBoundary name="Workspace Section">
+                                {children}
+                            </ErrorBoundary>
+                        </main>
+                    </div>
+
+                    <HelpDrawer
+                        open={helpOpen}
+                        onClose={() => setHelpOpen(false)}
+                        pageTitle={title}
+                        section={isAccountActive ? 'account' : section}
+                        page={helpPage}
+                    />
+
+                    <CommandPaletteModal
+                        open={commandPaletteOpen}
+                        onClose={() => setCommandPaletteOpen(false)}
+                        navigation={navigation}
+                        canViewTracking={allowTracking}
+                        onNewDispatch={
+                            canCreateDispatch ? openNewDispatch : undefined
+                        }
+                        onNavigate={(item) => {
+                            setCommandPaletteOpen(false);
+                            onNavigate(item);
+                        }}
+                        onNavigateUrl={(url) => {
+                            setCommandPaletteOpen(false);
+                            router.visit(url);
+                        }}
+                        onOpenNotifications={
+                            showNotifications
+                                ? () => onSectionChange('notifications')
+                                : undefined
+                        }
+                        canOpenNotifications={navigation.length > 0}
+                    />
                 </div>
-
-                <HelpDrawer
-                    open={helpOpen}
-                    onClose={() => setHelpOpen(false)}
-                    pageTitle={title}
-                    section={isAccountActive ? 'account' : section}
-                />
-
-                <CommandPaletteModal
-                    open={commandPaletteOpen}
-                    onClose={() => setCommandPaletteOpen(false)}
-                    navigation={navigation}
-                    canViewTracking={allowTracking}
-                    onNavigate={(item) => {
-                        setCommandPaletteOpen(false);
-                        onNavigate(item);
-                    }}
-                    onNavigateUrl={(url) => {
-                        setCommandPaletteOpen(false);
-                        router.visit(url);
-                    }}
-                    onOpenNotifications={
-                        showNotifications
-                            ? () => onSectionChange('notifications')
-                            : undefined
-                    }
-                    canOpenNotifications={navigation.length > 0}
-                />
-            </div>
-        </MotionConfig>
+            </MotionConfig>
+        </ActiveSosContext.Provider>
     );
 }
 

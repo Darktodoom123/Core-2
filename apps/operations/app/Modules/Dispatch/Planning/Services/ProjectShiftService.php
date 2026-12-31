@@ -5,6 +5,7 @@ namespace App\Modules\Dispatch\Planning\Services;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Models\EquipmentHandover;
+use App\Modules\Assignment\Services\CraneTypeConfirmations;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Actions\CreateManualDispatchHandoff;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
@@ -38,6 +39,7 @@ final class ProjectShiftService
         private readonly DispatchResourceEligibility $eligibility,
         private readonly OperationalAssetAvailability $availability,
         private readonly RecordAuditEvent $audit,
+        private readonly CraneTypeConfirmations $craneTypes,
         private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
@@ -141,7 +143,7 @@ final class ProjectShiftService
             abort_if($isLocked && ! PlanningAccess::confirm($actor), 403);
             $roster = $this->rosterData($data);
             $this->validateRoster($shift, $roster);
-            $this->applyRoster($actor, $shift, $roster, $isLocked ? $actor->id : (int) $locked->approved_by, (string) $data['reason']);
+            $this->applyRoster($actor, $shift, $roster, $isLocked ? $actor->id : (int) $locked->approved_by, (string) $data['reason'], $data['crane_type_confirmations'] ?? []);
             if ($isLocked) {
                 $this->audit->handle($actor, $shift, 'project_shift.locked_change_applied', null, ['personnel' => $roster], (string) $data['reason']);
             }
@@ -214,6 +216,11 @@ final class ProjectShiftService
                     'new_asset_id' => "{$newAsset->code} cannot replace {$oldAsset?->code}: ".implode(' ', $assessment['reasons']),
                 ]);
             }
+            $confirmed = $this->craneTypes->assertSave($job, $this->craneTypes->afterSave(
+                $job,
+                assets: [['operational_asset_id' => $newAssetId, 'assignment_type' => $oldAssignment->assignment_type]],
+                endedAssetAssignmentIds: [(int) $oldAssignment->id],
+            ), $data['crane_type_confirmations'] ?? []);
 
             $now = now();
             $oldAssignment->update(['active_until' => $now, 'approved_by' => $actor->id]);
@@ -287,6 +294,7 @@ final class ProjectShiftService
                 ['version' => $job->version, 'new_personnel' => [], 'new_assets' => [['operational_asset_id' => $newAsset->id, 'assignment_type' => $newAssignment->assignment_type]]],
                 $reason,
             );
+            $this->craneTypes->recordConfirmed($actor, $job, $confirmed, 'project_swap_asset');
             $this->audit->handle($actor, $lockedPlan, 'project_plan.coverage_changed', $beforePlan, $lockedPlan->fresh()->toArray(), $reason);
         });
     }
@@ -344,8 +352,11 @@ final class ProjectShiftService
         return $roster;
     }
 
-    /** @param list<array{user_id:int,assignment_type:string}> $roster */
-    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId, string $reason): void
+    /**
+     * @param  list<array{user_id:int,assignment_type:string}>  $roster
+     * @param  list<array{user_id: int, crane_type: string}>  $craneTypeConfirmations
+     */
+    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId, string $reason, array $craneTypeConfirmations): void
     {
         $job = $shift->job;
         $phase = $shift->phase;
@@ -370,6 +381,8 @@ final class ProjectShiftService
 
         $removedAssetIds = [];
         $removedAssetCodes = [];
+        $removedAssetAssignmentIds = [];
+        $addedAssets = collect();
         $assets = collect();
         if (! $isActive) {
             $reservations = $phase->allocations()->where('kind', 'reservation')->where('starts_at', '<=', $job->scheduled_start)->where('ends_at', '>=', $job->scheduled_end)->get();
@@ -394,9 +407,20 @@ final class ProjectShiftService
                 ), 'assets');
             }
             $removedAssetAssignments = $currentAssetAssignments->whereNotIn('operational_asset_id', $assets->keys());
+            $removedAssetAssignmentIds = array_values($removedAssetAssignments->map(static fn (DispatchAssetAssignment $assignment): int => (int) $assignment->id)->all());
+            $addedAssets = $assets->except($currentAssetAssignments->pluck('operational_asset_id')->all());
             $removedAssetIds = $removedAssetAssignments->pluck('operational_asset_id')->map(static fn (mixed $id): int => (int) $id)->unique()->values()->all();
             $removedAssetCodes = $lockedAssets->only($removedAssetIds)->pluck('code')->filter()->values()->all();
         }
+
+        $keptKeys = $existing->diff($removedAssignments)->map(static fn (DispatchPersonnelAssignment $assignment): string => $assignment->user_id.':'.$assignment->assignment_type)->all();
+        $confirmed = $this->craneTypes->assertSave($job, $this->craneTypes->afterSave(
+            $job,
+            array_values(array_filter($roster, static fn (array $entry): bool => ! in_array($entry['user_id'].':'.$entry['assignment_type'], $keptKeys, true))),
+            array_values($addedAssets->map(static fn (OperationalAsset $asset): array => ['operational_asset_id' => (int) $asset->id, 'assignment_type' => $asset->kind])->all()),
+            array_values($removedAssignments->map(static fn (DispatchPersonnelAssignment $assignment): int => (int) $assignment->id)->all()),
+            $removedAssetAssignmentIds,
+        ), $craneTypeConfirmations);
 
         $now = now();
         foreach ($removedAssignments as $assignment) {
@@ -449,6 +473,7 @@ final class ProjectShiftService
 
         $shift->update(['pending_roster' => null, 'requested_by' => null, 'confirmed_plan_version' => $plan->approved_version, 'version' => $shift->version + 1]);
         $job->increment('version');
+        $this->craneTypes->recordConfirmed($actor, $job, $confirmed, 'project_roster');
 
         $this->syncV2ExecutionPlan(
             $actor,

@@ -663,6 +663,11 @@ it('consolidates scheduled jobs with zero duplicates and overlapping protection'
     expect($integrationIdempotencyPrune->expression)->toBe('30 3 * * *');
     expect($integrationIdempotencyPrune->withoutOverlapping)->toBeTrue();
 
-    // Verify exactly 11 events are registered in schedule (no duplicates)
-    expect($events->count())->toBe(11);
+    $fleetDueAlerts = $events->first(fn ($e) => str_contains((string) $e->description, 'fleet:due-alerts'));
+    expect($fleetDueAlerts)->not->toBeNull();
+    expect($fleetDueAlerts->expression)->toBe('0 6 * * *');
+    expect($fleetDueAlerts->withoutOverlapping)->toBeTrue();
+
+    // Verify exactly 12 events are registered in schedule (no duplicates)
+    expect($events->count())->toBe(12);
 });

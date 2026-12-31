@@ -1,6 +1,6 @@
 # Core Transaction 2 — HTTP API
 
-**Last updated:** 2026-12-06  
+**Last updated:** 2026-12-31  
 **Current style:** Inertia page delivery with redirect/error/typed-flash mutations for the live workspace slice; REST API v2 (`/api/v2`) for next-gen dispatch domain commands; REST API v1 (`/api/v1`) for field mobile clients; Rental unrouted `/operations` controllers are transitional session-authenticated JSON-only boundaries.
 
 ## Conventions
@@ -102,20 +102,23 @@ The operations routes implement the **5 core operational modules** and **2 inbou
 | --- | --- | --- | --- |
 | GET | `/operations/dispatch-jobs` | Dispatch view policy | Scoped, 25/page |
 | POST | `/operations/dispatch-jobs` | `dispatch.create` | Reference/schedule plus direct details or `service_request_id`; linked fields are derived from the request |
-| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data |
+| GET | `/operations/dispatch-jobs/{dispatchJob}` | Visible scope + view policy | Inertia detail workspace; current assignments plus role-scoped eligibility/conflict data. Optional `personnel` (one user ID) and `assignment_type` return `personnel_prefill` `{person, notice}` with `assignments.view_all`; nothing is assigned. Crane operators carry `crane_certificate` `{status, types, names}`, units `crane_type`, the job `crane_types`; `activation.warnings` may hold `crane_type_mismatch` and `crane_type_not_covered` (BR-ASG-009) |
+| GET | `/operations/dispatch-resources/operators` | `assignments.view_all` | Operator roster, 25/page: `search` (≤80), `state` (`all`, `ready`, `check`, `unavailable`, `blocked`), `date` (`Y-m-d`, Manila), `page`; returns `{data, meta, counts}` (`meta` repeats `search` and `state` and adds `roster_total`); invalid values are `422` |
+| GET | `/operations/dispatch-resources/operators/{user}/open-jobs` | `assignments.create` + `assignments.view_all` | Jobs short of crew for one Operator, at most 20: `{data, total}`; `404` when the user is not an Operator |
+| GET | `/operations/hos-shifts` | Any of `dispatch.view_all`, `fleet.view_all`, `equipment.view_all`, `assignments.create` | Duty log; `operator_id`, `flag`, `search`, `days` or `from`/`to`; `meta.operator` is `{id, name}` for the filtered Operator, else `null`; a list or non-number `operator_id`/`days` is `422` |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/site-coordinates` | `dispatch.update` | `site_latitude`, `site_longitude`; updates job site geocoordinates |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/crane-slots` | `dispatch.update` | `planned_crane_slots` JSON array for crane pad positioning |
 | PATCH | `/operations/dispatch-jobs/{dispatchJob}/assets/{assetAssignment}/site-coordinates` | `dispatch.update` | Asset-specific `site_latitude`, `site_longitude` positioning |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/assignments` | `assignments.create` + job policy | `personnel[]`, `assets[]`; redirects to detail with typed flash or validation errors |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/reassign` | `assignments.reassign` + visible-job policy | `end_personnel_assignment_ids[]`, `end_asset_assignment_ids[]`, replacement resources, required `version`, optional `reason` |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/assignments` | `assignments.create` + job policy | `personnel[]`, `assets[]`, optional `crane_type_confirmations[]` `{user_id, crane_type}` (`mobile_cranes`, `tower_cranes`, `mobile_cranes+tower_cranes`; `version` is then required); a missing tick is the error `crane_type_confirmations.{user_id}.{crane_type}`; redirects to detail with typed flash or validation errors |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/reassign` | `assignments.reassign` + visible-job policy | `end_personnel_assignment_ids[]`, `end_asset_assignment_ids[]`, replacement resources, required `version`, optional `reason` and `crane_type_confirmations[]`; the flash may hold `open_shifts[]` `{user_id, name, hours_url, can_close}` (BR-HOS-007) |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/assignments/{assignment}/response` | Assigned worker + `dispatch.respond_own` | `response` (accepted/rejected), required `reason` on rejection, `version`; redirects to detail with typed flash |
-| POST | `/operations/dispatch-jobs/{dispatchJob}/activate` | Activate policy | `version`; rechecks safety, locks resources, and redirects to dispatch detail |
+| POST | `/operations/dispatch-jobs/{dispatchJob}/activate` | Activate policy | `version`, optional `crane_type_confirmations[]`; rechecks safety, locks resources, and redirects to dispatch detail |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/status` | Active assigned worker + status permission | `status`, `version`; redirects to detail with typed flash, validation error, or stale-version recovery |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/cancel` | `dispatch.cancel` or `dispatch.approve_cancel` | Required `reason` and `version`; closes active assignments, increments version, and redirects with typed flash |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/reopen` | `dispatch.approve_cancel` or `archive.manage` | Optional `reason` and `version`; only cancelled jobs return to `draft` |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/archive` | `archive.manage` | Optional `reason`; soft-deletes non-active-field jobs, closes active assignment intervals, and increments version |
 | POST | `/operations/dispatch-jobs/{dispatchJob}/restore` | `archive.manage` | Optional `reason`; restores soft-deleted job while preserving lifecycle status |
-| POST | `/operations/approval-requests/{approvalRequest}/decision` | Approval permission + independent actor | `decision` (approved/rejected) and required `reason` |
+| POST | `/operations/approval-requests/{approvalRequest}/decision` | Approval permission + independent actor | `status` (approved/rejected) and required `reason`; the flash may hold `open_shifts[]` as for a reassignment |
 
 Assignment accepts operators, support equipment, trucks, cranes,
 and rigging gear. It rejects repeated resource IDs, role/type mismatches,
@@ -302,7 +305,14 @@ Asset-document write routes stand in until Core 4 (`IF-C4-001`) connects, and pe
 | GET | `/operations/notifications` | List the authenticated user's notifications | Transitional JSON |
 | POST | `/operations/notifications/{notification}/read` | Mark an authorized notification as read | Redirect/flash or JSON |
 | GET | `/operations/reports/daily-summary` | Generate an authorized daily operations summary | Transitional JSON |
-| GET | `/operations/reports/weekly-fuel-summary` | Weekly aggregate fuel consumption, burn rate variances, and anomalies | Transitional JSON |
+| GET | `/operations/reports/weekly-fuel-summary` | Fuel consumption, burn rate variances, and anomalies of a week (`date`) or of any report period (`from`, `to`); refuel rows give `recorded_at` (logged), `pumped_at` (null unless pumped on an earlier Manila day) and `is_proxy_recorded`; judged units and refuels give `over_litres` (negative when under) and `over_cost` (null without a price), per [BR-FUL-034](../srs/m5-fuel.md) | Transitional JSON |
+| GET | `/operations/reports/overview` | One line per module for a period (`from`, `to`; [FR-RPT-002](../srs/shared-services.md)) | JSON |
+| GET | `/operations/reports/dispatch` | Dispatch outcomes, delay causes and cancellations (`from`, `to`, `outcome`, `page`; FR-RPT-003) | JSON |
+| GET | `/operations/reports/operators` | Jobs, hours and qualifications per Operator (`from`, `to`, `page`; FR-RPT-004) | JSON |
+| GET | `/operations/reports/utilization` | Used and scheduled hours per unit (`from`, `to`, `scope`, `sort`, `page`; FR-RPT-005) | JSON |
+| GET | `/operations/reports/exports/estimate` | Row count, limits and date basis of an export before it is requested (FR-EXP-003) | JSON |
+| GET | `/operations/assets/{operationalAsset}/snapshot` | Next job, fuel and utilization of one asset this week ([FR-AST-008](../srs/m3-fleet.md)) | JSON |
+| GET | `/operations/dvir-defect-causes` | DVIR defects by stored category, last 90 days ([FR-DVR-005](../srs/m3-fleet.md)) | JSON |
 | POST | `/operations/gpt-recommendations` | Queue an authorized bounded recommendation | Redirect/flash |
 | POST | `/operations/gpt-recommendations/{recommendation}/accept` | Revalidate and accept a recommendation | Redirect/flash |
 | POST | `/operations/gpt-recommendations/{recommendation}/reject` | Reject a recommendation with an optional reason | Redirect/flash |
@@ -338,8 +348,8 @@ Long-term project phase allocation, equipment reservation, and weekly shift cove
 | GET | `/operations/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}` | `dispatch.view_all` | Preview allocation conflicts and affected dispatches |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}` | `dispatch.create` | Reserve crane/equipment asset for phase timeline |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/shifts` | `dispatch.create` | Generate linked daily shift dispatch jobs |
-| GET | `/operations/project-plans/{projectPlan}/shifts/{shift}/candidates` | `assignments.create` | Search eligible qualified crew candidates |
-| POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/roster` | `assignments.create` | Fill shift roster; creates exception within 24-hr lock |
+| GET | `/operations/project-plans/{projectPlan}/shifts/{shift}/candidates` | `assignments.create` | Search eligible qualified crew candidates, each with `crane_certificate` and `warnings` |
+| POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/roster` | `assignments.create` | Fill shift roster; creates exception within 24-hr lock; optional `crane_type_confirmations[]`; for a running shift the flash may hold `open_shifts[]` as for a reassignment |
 | POST | `/operations/project-plans/{projectPlan}/shifts/{shift}/decision` | `assignments.approve` | Approve or reject 24-hour shift roster exception |
 
 ### Proactive GPT Advisory & Governance (`/operations/gpt-*`)
@@ -406,6 +416,10 @@ The `/api/v1` prefix is composed from module- and platform-owned route files. Al
 - `GET /api/v1/unit-link`: The unit the authenticated operator is bound to, or `null`.
 - `POST /api/v1/unit-link`: Bind the operator to an assigned unit (`operational_asset_id`, optional `dispatch_job_id`; idempotent with `X-Command-Id`). Returns `409` when another operator holds the unit or the operator holds a different one, and `422` when the unit is out of service or not assigned to them.
 - `POST /api/v1/unit-link/release`: Release the operator's unit; releasing when nothing is linked returns `data: null`.
+
+### Workshop inspections and maintenance release
+- `POST /api/v1/assets/{operationalAsset}/inspections`: Record an inspection. `passed` is refused with `422 validation_failed` on `checklist` when an item is not OK or a repaired blocking order is not confirmed (BR-AST-004). `checklist` is the web's `{item: true}` form or a list of `{id, label, status}`; an item `work_order_{id}` confirms a repair.
+- `POST /api/v1/maintenance/{maintenanceWorkOrder}/release`: Release a work order. Refused with `422 validation_failed` on `inspection` under the same rules as the web release (BR-AST-005).
 
 ### Driver Vehicle Inspection Report (DVIR) (`/api/v1/dvir`)
 - `GET /api/v1/dvir/inspections` (`throttle:60,1`): List inspection history for operator/asset.

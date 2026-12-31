@@ -2,11 +2,14 @@ import { usePage } from '@inertiajs/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useActivation } from '@/components/dispatch-detail/use-activation';
 import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
+import { useFlash } from '@/hooks/use-flash';
+import { useKeptDraft } from '@/hooks/use-kept-draft';
 import type {
     AssetCandidateViewModel,
     GptRecommendationViewModel,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { usePersonnelArrival } from '../use-personnel-arrival';
 import {
     ASSIGN_HASHES,
     candidateData,
@@ -23,13 +26,16 @@ export function useDispatchDetailPageState({
     personnelCandidatePage,
     assetCandidatePage,
     capabilities,
+    execution,
     advice_prefill,
     suggestion_prefill,
+    personnel_prefill,
 }: DispatchDetailPageInputs) {
     // React Compiler cannot compile the dispatch detail page's conditional value blocks, so it has never been memoised; keep it opted out until that is tested.
     'use no memo';
 
-    const { flash, errors, auth } = usePage().props;
+    const { errors, auth } = usePage().props;
+    const flash = useFlash();
     const pageUrl = usePage().url;
     const personnelCandidates = candidateData<PersonnelCandidateViewModel>(
         personnelCandidatePage,
@@ -70,6 +76,7 @@ export function useDispatchDetailPageState({
         candidatePageError(personnelCandidatePage) ??
         candidatePageError(assetCandidatePage);
 
+    const arrival = usePersonnelArrival(personnel_prefill, candidatesReady);
     const {
         form,
         hasPendingSelections,
@@ -82,7 +89,15 @@ export function useDispatchDetailPageState({
         togglePersonnel,
         toggleAsset,
         submit,
+        isDraftRestored,
+        droppedChoices,
+        shouldReviewRestored,
+        reviewRestoredPersonnel,
+        reviewRestoredAssets,
         clearSelections,
+        unchecked,
+        savedCount,
+        leaveQuestion,
         confirmAndLeave,
     } = useDispatchAssignment(
         job.id,
@@ -94,11 +109,22 @@ export function useDispatchDetailPageState({
         job.version,
         advice_prefill,
         suggestion_prefill,
+        capabilities.assign_resources &&
+            execution == null &&
+            job.status.value !== 'cancelled',
+        {
+            personnel: job.personnel_assignments.map(({ user_id }) => user_id),
+            assets: job.asset_assignments.map(
+                ({ operational_asset_id }) => operational_asset_id,
+            ),
+        },
+        arrival?.person,
     );
     const [leaveTarget, setLeaveTarget] = useState<
         'origin' | 'overview' | null
     >(null);
     const [reopenRequestKey, setReopenRequestKey] = useState(0);
+    const [cancelRequestKey, setCancelRequestKey] = useState(0);
     const activationRequest = useActivation(job);
     const [activateConfirmOpen, setActivateConfirmOpen] = useState(false);
     const activationBlocked =
@@ -107,8 +133,11 @@ export function useDispatchDetailPageState({
     // the picker (M04) on the same page, so the assignment form is unchanged.
     const [assignMode, setAssignMode] = useState(
         () =>
+            // Unsaved choices came back: they belong to the assign view.
+            isDraftRestored ||
             Boolean(advice_prefill) ||
             Boolean(suggestion_prefill) ||
+            Boolean(arrival?.person) ||
             ASSIGN_HASHES.includes(extractHash(pageUrl)),
     );
     const [prevJobId, setPrevJobId] = useState(job.id);
@@ -177,9 +206,22 @@ export function useDispatchDetailPageState({
         null,
     );
     const [rescheduleOpen, setRescheduleOpen] = useState(false);
-    const [rescheduleStart, setRescheduleStart] = useState('');
-    const [rescheduleEnd, setRescheduleEnd] = useState('');
-    const [rescheduleReason, setRescheduleReason] = useState('');
+    const rescheduleKey = `dispatch-reschedule:${job.id}/${job.version}/`;
+    const [rescheduleStart, setRescheduleStart] = useKeptDraft(
+        `${rescheduleKey}start`,
+        '',
+    );
+    const [rescheduleEnd, setRescheduleEnd] = useKeptDraft(
+        `${rescheduleKey}end`,
+        '',
+    );
+    const [rescheduleReason, setRescheduleReason] = useKeptDraft(
+        `${rescheduleKey}reason`,
+        '',
+    );
+    // The version the open form was filled from. A refused save brings the newer
+    // version with it; sending that one would overwrite the other change.
+    const [rescheduleVersion, setRescheduleVersion] = useState(job.version);
     const [rescheduleError, setRescheduleError] = useState<string | null>(null);
     const [rescheduleFieldErrors, setRescheduleFieldErrors] = useState<
         Record<string, string>
@@ -200,6 +242,7 @@ export function useDispatchDetailPageState({
     const anotherEndId = useId();
 
     return {
+        arrival,
         flash,
         errors,
         auth,
@@ -225,12 +268,22 @@ export function useDispatchDetailPageState({
         togglePersonnel,
         toggleAsset,
         submit,
+        isDraftRestored,
+        droppedChoices,
+        shouldReviewRestored,
+        reviewRestoredPersonnel,
+        reviewRestoredAssets,
         clearSelections,
+        unchecked,
+        savedCount,
         confirmAndLeave,
         leaveTarget,
         setLeaveTarget,
+        leaveQuestion,
         reopenRequestKey,
         setReopenRequestKey,
+        cancelRequestKey,
+        setCancelRequestKey,
         activationRequest,
         activateConfirmOpen,
         setActivateConfirmOpen,
@@ -278,6 +331,8 @@ export function useDispatchDetailPageState({
         setRescheduleEnd,
         rescheduleReason,
         setRescheduleReason,
+        rescheduleVersion,
+        setRescheduleVersion,
         rescheduleError,
         setRescheduleError,
         rescheduleFieldErrors,

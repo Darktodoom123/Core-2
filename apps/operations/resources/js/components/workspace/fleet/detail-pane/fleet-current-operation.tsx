@@ -212,16 +212,22 @@ export function FleetCurrentOperation({
             </div>
 
             {asset.hos && (
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs @xl:grid-cols-4">
-                    {durationBreakdown.map(([label, minutes]) => (
-                        <div key={label} className="bg-surface px-4 py-3">
-                            <p className="text-ink-soft">{label}</p>
-                            <p className="mt-1 text-sm font-semibold text-ink tabular-nums">
-                                {formatDurationMinutes(minutes)}
-                            </p>
-                        </div>
-                    ))}
-                </div>
+                <figure className="space-y-1.5">
+                    <figcaption className="text-xs text-ink-soft">
+                        This operator&apos;s current shift, not the unit&apos;s
+                        week
+                    </figcaption>
+                    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs @xl:grid-cols-4">
+                        {durationBreakdown.map(([label, minutes]) => (
+                            <div key={label} className="bg-surface px-4 py-3">
+                                <p className="text-ink-soft">{label}</p>
+                                <p className="mt-1 text-sm font-semibold text-ink tabular-nums">
+                                    {formatDurationMinutes(minutes)}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+                </figure>
             )}
 
             {asset.hos && (

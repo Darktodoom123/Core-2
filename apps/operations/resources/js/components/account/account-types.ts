@@ -1,8 +1,13 @@
-import type { WorkspaceNavigationItem } from '@/types/workspace';
+import type {
+    DispatchNeedsActionBadge,
+    WorkspaceNavigationItem,
+} from '@/types/workspace';
 
 export interface ActiveSession {
     id: string;
     is_current: boolean;
+    /** A field app sign-in: no browser, address or place to show. */
+    is_phone?: boolean;
     ip_address: string;
     browser: string;
     platform: string;
@@ -80,6 +85,7 @@ export interface AccountPageProps {
     badges?: {
         jobs: number;
         pending_approvals: number;
+        dispatch_needs_action?: DispatchNeedsActionBadge;
         unread_notifications: number;
         blocking_assets: number;
         blocking_assets_by_scope?: Record<string, number>;

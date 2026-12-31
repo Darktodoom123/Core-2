@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import {
     fireEvent,
     render,
@@ -14,11 +15,14 @@ import type {
     WorkspaceSection,
 } from '@/types/workspace';
 
+const dispatches = vi.hoisted(() => ({
+    today: { status: 'ready', jobs: [] as unknown[] },
+    tomorrow: { status: 'ready', jobs: [] as unknown[] },
+}));
+
 vi.mock('@/components/dashboards/manager/use-today-dispatches', () => ({
-    useTodayDispatches: () => ({
-        status: 'ready',
-        jobs: [],
-    }),
+    useTodayDispatches: ({ dayStart }: { dayStart: number }) =>
+        dayStart > Date.now() ? dispatches.tomorrow : dispatches.today,
 }));
 
 const hosAsset: AssetViewModel = {
@@ -55,6 +59,7 @@ const hosAsset: AssetViewModel = {
                 new_duty_status_label: 'Operating',
                 duration_minutes: 120,
                 occurred_at: '2026-11-19T05:30:00Z',
+                dispatch_job_id: 77,
             },
         ],
     },
@@ -114,6 +119,15 @@ describe('ManagerToday HoS modal', () => {
         expect(
             within(dialog).getByText('Standby → Operating'),
         ).toBeInTheDocument();
+
+        const visit = vi.spyOn(router, 'visit').mockImplementation(() => {});
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Open job' }),
+        );
+        expect(visit).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/77?return_to=%2F',
+        );
+        visit.mockRestore();
 
         const closeButton = within(dialog).getByRole('button', {
             name: 'Close',
@@ -262,7 +276,7 @@ describe('ManagerToday HoS modal', () => {
         );
 
         const toggle = screen.getByRole('button', {
-            name: 'Handled today · 2 done',
+            name: 'Handled today · 2 actions by you',
         });
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
         expect(
@@ -314,8 +328,9 @@ describe('ManagerToday HoS modal', () => {
                         id: 99,
                         code: 'CRN-99',
                         name: '50T Tadano Crane',
-                        kind: 'crane',
+                        kind: 'tower_crane',
                         status: { value: 'available', label: 'Available' },
+                        is_dispatchable: true,
                         blocking_work_orders_count: 0,
                     } as AssetViewModel,
                 ]}
@@ -483,6 +498,226 @@ describe('ManagerToday HoS modal', () => {
         expect(readiness).toHaveTextContent(
             'Showing 1 of 75 assets in this snapshot. Open Fleet for all units.',
         );
+    });
+});
+
+describe('ManagerToday decisions about dispatches', () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(23, 59, 0, 0);
+    const declinedJob = {
+        id: 6,
+        reference: 'DSP-6',
+        title: 'Rooftop chiller lift at the north annex',
+        client: 'Arcwell Corp.',
+        site: 'Pier 4',
+        status: { value: 'scheduled', label: 'Scheduled' },
+        priority: { value: 'routine', label: 'Routine' },
+        requirements: [],
+        scheduled_start: start.toISOString(),
+        scheduled_end: end.toISOString(),
+        personnel_assignments: [],
+        asset_assignments: [
+            { id: 1, operational_asset_id: 5, code: 'CRN-1', name: 'Crane' },
+        ],
+        declined_assignments: [
+            {
+                assignment_id: 1,
+                user_id: 9,
+                name: 'Noel Castillo',
+                type: 'crane_operator',
+                type_label: 'Crane operator',
+                reason: 'Sick today',
+                responded_at: null,
+            },
+        ],
+        attention_causes: ['crew_declined', 'crew_missing'],
+    };
+    const show = (onNeedCountChange = vi.fn()) => {
+        render(
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+                onNeedCountChange={onNeedCountChange}
+            />,
+        );
+
+        return onNeedCountChange;
+    };
+
+    afterEach(() => {
+        dispatches.today = { status: 'ready', jobs: [] };
+        dispatches.tomorrow = { status: 'ready', jobs: [] };
+    });
+
+    it('puts a declined crew first, once, and counts what it lists', () => {
+        dispatches.today = { status: 'ready', jobs: [declinedJob] };
+        const onNeedCountChange = show();
+
+        const hero = screen.getByRole('region', {
+            name: /^Noel Castillo declined · DSP-6 should have started 00:00$/,
+        });
+        expect(hero).toHaveTextContent('Next decision · 1 of 2');
+        expect(hero).toHaveTextContent('Sick today');
+        expect(
+            within(hero).getByRole('link', { name: 'Replace crew on DSP-6' }),
+        ).toHaveAttribute('href', expect.stringMatching(/#replace-crew$/));
+        expect(screen.queryByText(/needs crew/i)).not.toBeInTheDocument();
+        expect(
+            within(
+                screen.getByRole('list', { name: 'Also waiting' }),
+            ).getAllByRole('listitem'),
+        ).toHaveLength(1);
+        expect(onNeedCountChange).toHaveBeenLastCalledWith(2);
+    });
+
+    it('never cuts a waiting title, and says which days it checked', () => {
+        dispatches.today = { status: 'ready', jobs: [declinedJob] };
+        show();
+
+        const title = screen.getByText('Operator past 9 h DOLE-OSHC warning');
+        expect(title).not.toHaveClass('truncate');
+        expect(
+            screen.getByText(/Dispatch lists every date/),
+        ).toBeInTheDocument();
+    });
+
+    it.each([
+        ['loading', 'Checking what needs you…'],
+        ['error', 'Some dispatches could not be checked'],
+        ['ready', 'Nothing needs you right now'],
+    ])('never says all clear when tomorrow is %s', (status, heading) => {
+        dispatches.tomorrow = { status, jobs: [] };
+        render(
+            <ManagerToday
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', { name: heading }),
+        ).toBeInTheDocument();
+    });
+
+    it.each(['today', 'tomorrow'] as const)(
+        'never says all clear when a later check of %s failed',
+        (day) => {
+            dispatches[day] = {
+                status: 'ready',
+                jobs: [],
+                error: 'failed',
+            } as (typeof dispatches)[typeof day];
+            show();
+
+            expect(
+                screen.queryByText(/Dispatches are checked for today/),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByText(/Some dispatches could not be checked, so/),
+            ).toBeInTheDocument();
+        },
+    );
+
+    it('puts nothing to press where a row may move until both days are in', () => {
+        const handledToday: HandledTodayItemViewModel[] = [
+            {
+                id: 1,
+                action: 'approval.decided',
+                label: 'Approval decided',
+                subject_type: 'App\\Models\\DispatchJob',
+                subject_id: 42,
+                summary: 'DSP-42 · Approved',
+                occurred_at: '2026-11-19T07:15:00Z',
+            },
+        ];
+        const view = () => (
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+                handledToday={handledToday}
+            />
+        );
+        dispatches.today = { status: 'ready', jobs: [declinedJob] };
+        dispatches.tomorrow = { status: 'loading', jobs: [] };
+        const { rerender } = render(view());
+
+        // A safety item that is already known is said at once.
+        expect(
+            within(
+                screen.getByRole('list', { name: 'Already known' }),
+            ).getByText('Operator past 9 h DOLE-OSHC warning'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /View hours/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', { name: 'Also waiting' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('heading', { name: /declined/ }),
+        ).not.toBeInTheDocument();
+
+        // It sits below the list, which would push it down.
+        expect(
+            screen.queryByRole('button', { name: /Handled today/ }),
+        ).not.toBeInTheDocument();
+
+        dispatches.tomorrow = { status: 'ready', jobs: [] };
+        rerender(view());
+        expect(
+            screen.getByRole('button', { name: /Handled today/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', { name: 'Already known' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { name: /declined/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+
+        // A later check, such as after midnight, never takes the list away.
+        dispatches.tomorrow = { status: 'loading', jobs: [] };
+        rerender(view());
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows the list with a note when a day could not be checked', () => {
+        dispatches.tomorrow = { status: 'error', jobs: [] };
+        show();
+
+        expect(
+            screen.getByRole('button', { name: /View hours/ }),
+        ).toBeInTheDocument();
+    });
+
+    it('gives no count while tomorrow is still being checked', () => {
+        dispatches.tomorrow = { status: 'loading', jobs: [] };
+        const onNeedCountChange = show();
+
+        expect(screen.getByRole('status')).toHaveTextContent(/^Checking/);
+        expect(screen.getByText('Next decision')).toBeInTheDocument();
+        expect(onNeedCountChange).toHaveBeenLastCalledWith(0);
     });
 });
 

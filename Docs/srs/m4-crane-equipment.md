@@ -44,6 +44,9 @@ specific to cranes and equipment.
   `POST /api/v1/tower-crane-shift-logs` (UUID-idempotent) and listed via
   `GET /api/v1/tower-crane-shift-logs` and
   `GET /operations/equipment/assets/{operationalAsset}/tower-crane-shift-logs`.
+  On the web, a tower crane's **Inspections** tab lists them, read only, with
+  paging. A check the request did not send (harness, ladder, anemometer, free
+  slew) is stored as false, so it reads "No", not "Not recorded".
   `RecordTowerCraneShiftLog`, `TowerCraneShiftLogPolicy`
 - **FR-CEQ-012** · Deferred — outside capstone scope. Pre-lift checklists
   (outrigger pads, ground bearing, power-line clearance, wind speed) as

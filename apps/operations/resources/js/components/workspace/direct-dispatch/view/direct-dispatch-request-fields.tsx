@@ -1,8 +1,12 @@
 import { Check } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 import { DateTimePicker } from '@/components/ui';
+import { oneHourAfter } from '@/components/ui/date-time-picker/date-time-picker-helpers';
 import { cn } from '@/lib/utils';
+import { pastWindowWarning, windowOrderError } from '../booking-validation';
 import { PRIORITIES, V3_FIELD } from '../direct-dispatch-constants';
 import { ErrorSummary, FieldError, InputField } from '../form-fields';
+import { KeptDraftNotice } from '../kept-draft-notice';
 import type { DirectDispatchViewState } from './use-direct-dispatch-view';
 
 export function DirectDispatchRequestFields({
@@ -10,18 +14,50 @@ export function DirectDispatchRequestFields({
 }: {
     state: DirectDispatchViewState;
 }) {
-    const { clients, form, intakeData, errorList } = state;
+    const {
+        clients,
+        form,
+        intakeData,
+        errorList,
+        isRestored,
+        isDirty,
+        startOver,
+        waitingCount,
+        onShowWaiting,
+    } = state;
+    const errorSpaceRef = useRef<HTMLDivElement>(null);
+
+    // Holds the tallest the error box has been, so a field being fixed does not
+    // move up under the pointer as its line leaves the list.
+    useLayoutEffect(() => {
+        const space = errorSpaceRef.current;
+
+        if (space && errorList.length > 0) {
+            space.style.minHeight = `${space.offsetHeight}px`;
+        }
+    }, [errorList.length]);
 
     return (
         <>
-            {errorList.length > 0 ? (
-                <ErrorSummary errors={errorList} />
-            ) : (
-                <p className="text-xs font-semibold text-muted">
-                    Direct dispatch — a dispatch number is created when you
-                    save.
-                </p>
+            {isRestored && isDirty && (
+                <KeptDraftNotice onStartOver={startOver} />
             )}
+            {waitingCount > 0 && onShowWaiting && (
+                <WaitingRequestsLink
+                    count={waitingCount}
+                    onOpen={onShowWaiting}
+                />
+            )}
+            <div ref={errorSpaceRef} data-error-space>
+                {errorList.length > 0 ? (
+                    <ErrorSummary errors={errorList} />
+                ) : (
+                    <p className="text-xs font-semibold text-muted">
+                        Direct dispatch — a dispatch number is created when you
+                        save.
+                    </p>
+                )}
+            </div>
             <div className="mt-[13px] space-y-3">
                 <div className="min-w-0">
                     <label
@@ -129,13 +165,28 @@ export function DirectDispatchRequestFields({
                         id="direct-dispatch-scheduled-end"
                         label="Window end"
                         value={form.data.scheduled_end}
-                        error={form.errors.scheduled_end}
+                        suggestedValue={oneHourAfter(form.data.scheduled_start)}
+                        error={
+                            form.errors.scheduled_end ??
+                            windowOrderError(
+                                form.data.scheduled_start,
+                                form.data.scheduled_end,
+                            )
+                        }
                         onChange={(value) =>
                             form.setData('scheduled_end', value)
                         }
                         required
                     />
                 </div>
+                {pastWindowWarning(form.data.scheduled_end) && (
+                    <p
+                        role="status"
+                        className="text-xs font-semibold text-warning-strong"
+                    >
+                        {pastWindowWarning(form.data.scheduled_end)}
+                    </p>
+                )}
 
                 <InputField
                     id="direct-dispatch-site"
@@ -148,5 +199,31 @@ export function DirectDispatchRequestFields({
                 />
             </div>
         </>
+    );
+}
+
+/** A Core 1 request must not be booked twice, so waiting ones are named here. */
+function WaitingRequestsLink({
+    count,
+    onOpen,
+}: {
+    count: number;
+    onOpen: () => void;
+}) {
+    return (
+        <p className="mb-2">
+            <a
+                href="/?view=dispatch&dispatch_view=incoming"
+                onClick={(event) => {
+                    event.preventDefault();
+                    onOpen();
+                }}
+                className="inline-flex min-h-7 items-center rounded-xs text-[13px] font-semibold text-brand-link underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
+            >
+                {count === 1
+                    ? '1 request is waiting in Incoming'
+                    : `${count} requests are waiting in Incoming`}
+            </a>
+        </p>
     );
 }

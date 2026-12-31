@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import {
+    CircleAlert,
     AlertTriangle,
     Ban,
     CalendarDays,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
+import { useSosJobIds } from '@/components/sos/active-sos';
 import {
     Button,
     EmptyState,
@@ -18,16 +20,20 @@ import {
     Skeleton,
 } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
+import type { DerivedConflict } from '@/components/workspace/live-dispatch/live-dispatch-helpers';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
-import { formatDeskTime, jobGroup } from './dispatch-desk-helpers';
-
-function delayLabel(job: DispatchJobViewModel): string {
-    const delay = job.latest_delay!;
-
-    return `View reported delay for ${job.reference}: ${delay.reason_label}${delay.estimated_minutes ? `, estimated impact ${delay.estimated_minutes} minutes` : ''}`;
-}
+import {
+    currentDelay,
+    declinedNames,
+    delayLength,
+    formatDeskTime,
+    isLateOrDelayed,
+    lateReason,
+    missingTag,
+    needsAttention,
+    notSentTag,
+} from './dispatch-desk-helpers';
 
 const CHIP_STYLE: Record<ReadinessCheck['state'], string> = {
     done: 'border-line bg-surface-subtle text-success-strong',
@@ -69,7 +75,7 @@ export function ReadinessChips({ checks }: { checks: ReadinessCheck[] }) {
                         key={check.id}
                         title={check.detail}
                         className={cn(
-                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
                             CHIP_STYLE[check.state],
                         )}
                     >
@@ -96,11 +102,11 @@ export interface DeskJobTableProps {
     onSelectJob: (id: number) => void;
     /** Group heading for `jobs` ("Today · Tue 10 Nov"); none hides the group row. */
     groupLabel?: string | null;
+    /** Total behind that heading when the rows are one page of it. */
+    groupCount?: number;
     /** Later dispatches shown as a second "Coming up" group (v3 M02). */
     upcoming?: DispatchJobViewModel[];
     onSelectUpcoming?: (job: DispatchJobViewModel) => void;
-    /** Dispatches with an unresolved SOS; their row is tinted and tagged. */
-    sosJobIds?: ReadonlySet<number>;
     /** Current desk URL so detail links can return to the same view/filters. */
     returnTo?: string;
     /** v3 column set: Schedule (M02), In progress (T03) or History (T04). */
@@ -109,9 +115,9 @@ export interface DeskJobTableProps {
 
 const COLUMNS = {
     schedule: [
-        ['Status', 'w-[116px] pl-3 @lg:w-[198px] @lg:pl-6'],
+        ['Status', 'w-[148px] pl-3 @lg:w-[198px] @lg:pl-6'],
         ['Dispatch', ''],
-        ['When', 'hidden @md:table-cell @md:w-[146px]'],
+        ['When', 'hidden @md:table-cell @md:w-[164px]'],
     ],
     'in-progress': [
         ['Status', 'w-[124px] pl-3 @[680px]:w-[220px] @[680px]:pl-4'],
@@ -120,7 +126,7 @@ const COLUMNS = {
         ['Last event', 'hidden @md:table-cell @md:w-[116px]'],
     ],
     history: [
-        ['Outcome', 'w-[108px] pl-3 @lg:w-[148px] @lg:pl-4'],
+        ['Outcome', 'w-[120px] pl-3 @lg:w-[148px] @lg:pl-4'],
         ['Dispatch', ''],
         ['Client & unit', 'hidden @[660px]:table-cell @[660px]:w-[206px]'],
         ['Closed', 'hidden @md:table-cell @md:w-[120px]'],
@@ -177,13 +183,16 @@ function crewAndUnit(
     return [first, unit].filter(Boolean).join(' · ') || '—';
 }
 
-/** T03: delayed or clashing jobs first ("Needs attention"), then by stage. */
+/** T03: jobs that need attention first, then by stage. */
 function progressGroups(
     jobs: DispatchJobViewModel[],
-    overlapIds: ReadonlySet<number>,
 ): Array<{ label: string; dot: string; jobs: DispatchJobViewModel[] }> {
+    // Rows from before the server's answer carry no causes, but do show their tag.
     const attention = jobs.filter(
-        (job) => job.latest_delay || overlapIds.has(job.id),
+        (job) =>
+            needsAttention(job) ||
+            declinedNames(job) !== null ||
+            isLateOrDelayed(job),
     );
     const rest = jobs.filter((job) => !attention.includes(job));
     const groups = [
@@ -228,23 +237,10 @@ function upcomingWhen(job: DispatchJobViewModel): string {
     return `${day} · ${time}`;
 }
 
-/** "Needs crew" / "Needs equipment" while a draft is still missing people or kit. */
-function missingTag(job: DispatchJobViewModel): string | null {
-    if (jobGroup(job) !== 'preparation') {
-        return null;
-    }
-
-    if (job.personnel_assignments.length === 0) {
-        return 'Needs crew';
-    }
-
-    return job.asset_assignments.length === 0 ? 'Needs equipment' : null;
-}
-
 /**
  * v3 M02 dispatch list: Status · Dispatch · When, grouped by day, 64 px rows.
- * The status pill is the lifecycle; SOS, missing crew, priority and overlap
- * are separate tags beside it, never a status of their own.
+ * The status pill is the lifecycle; SOS, declined or missing crew, delay,
+ * priority and overlap are separate tags beside it, never a status of their own.
  */
 export function DeskJobTable({
     jobs,
@@ -255,12 +251,13 @@ export function DeskJobTable({
     empty,
     onSelectJob,
     groupLabel = null,
+    groupCount,
     upcoming = [],
     onSelectUpcoming,
-    sosJobIds,
     returnTo,
     variant = 'schedule',
 }: DeskJobTableProps) {
+    const sosJobIds = useSosJobIds();
     const columns = COLUMNS[variant];
     const idsOf = (type: DerivedConflict['type']) =>
         new Set(
@@ -294,8 +291,20 @@ export function DeskJobTable({
         rowDateKey: string | null | typeof UPCOMING,
     ) => {
         const selected = selectedJobId === job.id;
-        const sos = sosJobIds?.has(job.id) ?? false;
+        const sos = sosJobIds.has(job.id);
         const missing = missingTag(job);
+        const declined = declinedNames(job);
+        const delay = currentDelay(job);
+        const late = lateReason(job);
+        const unsent = notSentTag(job);
+        const lastCell =
+            variant === 'history'
+                ? closedDay(job)
+                : variant === 'in-progress'
+                  ? clock(job.updated_at)
+                  : rowDateKey === UPCOMING
+                    ? upcomingWhen(job)
+                    : formatDeskTime(job, rowDateKey);
 
         return (
             <tr
@@ -303,37 +312,45 @@ export function DeskJobTable({
                 onClick={onSelect}
                 className={cn(
                     'h-16 cursor-pointer border-b border-divider align-middle transition-colors',
+                    // Ink, as on the boards: amber reads as a warning here.
                     selected
-                        ? 'ui-table-row-selected shadow-(--shadow-panel)'
+                        ? 'bg-surface-inset shadow-[inset_0_0_0_2px_var(--color-ink)]'
                         : sos
                           ? 'bg-danger-row'
                           : 'hover:bg-surface-subtle',
                 )}
             >
-                <td className={cn('pr-2', columns[0][1])}>
+                <td className={cn('py-2 pr-2', columns[0][1])}>
                     <span className="flex flex-wrap items-center gap-1.5">
                         <CanonicalStatusBadge status={job.status} />
-                        {variant === 'in-progress' && job.latest_delay && (
-                            <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger">
-                                Delayed
+                        {declined !== null && (
+                            <span className="inline-flex min-h-[22px] items-center rounded-[11px] bg-danger-soft px-2 py-[3px] text-xs leading-4 font-semibold text-danger">
+                                Crew declined
                             </span>
                         )}
                         {sos && (
                             <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger">
-                                SOS
+                                SOS active
                             </span>
                         )}
                         {missing && (
-                            <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
+                            <span className="inline-flex min-h-[22px] items-center rounded-[11px] bg-warning-soft px-2 py-[3px] text-xs leading-4 font-semibold text-warning">
                                 {missing}
                             </span>
                         )}
-                        {job.priority.value !== 'routine' && !missing && (
-                            <PriorityBadge
-                                priority={job.priority.value}
-                                label={job.priority.label}
-                            />
+                        {unsent && (
+                            <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
+                                {unsent}
+                            </span>
                         )}
+                        {job.priority.value !== 'routine' &&
+                            !missing &&
+                            declined === null && (
+                                <PriorityBadge
+                                    priority={job.priority.value}
+                                    label={job.priority.label}
+                                />
+                            )}
                         {approvalIds.has(job.id) && (
                             <span className="text-xs font-semibold text-info">
                                 Review approval
@@ -342,23 +359,28 @@ export function DeskJobTable({
                         {overlapIds.has(job.id) && (
                             <ReadinessChip tone="warning" label="Overlap" />
                         )}
-                        {variant === 'schedule' && job.latest_delay && (
+                        {delay !== null && (
                             <Link
                                 href={
                                     returnTo
                                         ? `/operations/dispatch-jobs/${job.id}?${new URLSearchParams({ return_to: returnTo })}#reported-delays`
                                         : `/operations/dispatch-jobs/${job.id}#reported-delays`
                                 }
-                                aria-label={delayLabel(job)}
+                                aria-label={`Delayed: ${delay.reason_label}, ${delayLength(delay)}. Open the delay on ${job.reference}`}
                                 onClick={(event) => event.stopPropagation()}
-                                className="text-xs font-semibold text-warning hover:underline"
+                                className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
-                                Delay
+                                Delayed
                             </Link>
+                        )}
+                        {late !== null && (
+                            <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
+                                Late
+                            </span>
                         )}
                     </span>
                 </td>
-                <td className="min-w-0 pr-4">
+                <td className="min-w-0 py-2 pr-4">
                     <button
                         type="button"
                         id={`dispatch-row-${job.id}`}
@@ -379,16 +401,25 @@ export function DeskJobTable({
                         >
                             {job.reference}
                         </span>
-                        <span className="mt-[3px] block truncate text-sm leading-[17px] font-semibold text-ink">
+                        <span
+                            className="mt-[3px] block text-sm leading-[17px] font-semibold break-words text-ink @md:truncate"
+                            title={job.title}
+                        >
                             {job.title}
+                        </span>
+                        {late !== null && (
+                            <span className="mt-1 block text-xs leading-4 font-semibold text-warning-strong tabular-nums">
+                                {late}
+                            </span>
+                        )}
+                        <span className="mt-1 block text-xs leading-4 text-ink-soft tabular-nums @md:hidden">
+                            {lastCell}
                         </span>
                     </button>
                 </td>
                 {variant === 'schedule' ? (
-                    <td className="hidden pr-6 text-[13px] whitespace-nowrap text-ink-soft tabular-nums @md:table-cell">
-                        {rowDateKey === UPCOMING
-                            ? upcomingWhen(job)
-                            : formatDeskTime(job, rowDateKey)}
+                    <td className="hidden pr-4 text-[13px] leading-[17px] text-ink-soft tabular-nums @md:table-cell">
+                        {lastCell}
                     </td>
                 ) : (
                     <>
@@ -406,9 +437,7 @@ export function DeskJobTable({
                             )}
                         </td>
                         <td className="hidden pr-4 text-[13px] whitespace-nowrap text-ink-soft tabular-nums @md:table-cell">
-                            {variant === 'history'
-                                ? closedDay(job)
-                                : clock(job.updated_at)}
+                            {lastCell}
                         </td>
                     </>
                 )}
@@ -418,8 +447,9 @@ export function DeskJobTable({
 
     const groupRow = (label: string, count: number, dot?: string) => (
         <tr key={`group-${label}`} className="h-9 bg-surface-subtle">
+            {/* A cell per extra column, hidden with it: a wider span would keep an empty column on a phone. */}
             <th
-                colSpan={columns.length}
+                colSpan={2}
                 scope="rowgroup"
                 className="pl-6 text-left text-[13px] font-bold text-ink"
             >
@@ -437,6 +467,9 @@ export function DeskJobTable({
                     {count}
                 </span>
             </th>
+            {columns.slice(2).map(([name, width]) => (
+                <td key={name} className={width} />
+            ))}
         </tr>
     );
 
@@ -445,7 +478,10 @@ export function DeskJobTable({
             className="@container min-w-0 bg-surface"
             aria-label="Dispatch list"
         >
-            <table className="w-full table-fixed border-collapse">
+            <table
+                aria-label="Dispatches"
+                className="w-full table-fixed border-collapse"
+            >
                 <thead className="sticky top-0 z-[1] bg-surface shadow-[0_2px_4px_0_rgb(16_24_40/0.08)]">
                     <tr className="h-9 border-b border-line text-left text-xs font-bold text-ink-soft">
                         {columns.map(([label, width]) => (
@@ -456,13 +492,14 @@ export function DeskJobTable({
                     </tr>
                 </thead>
                 <tbody>
-                    {groupLabel && groupRow(groupLabel, jobs.length)}
+                    {groupLabel &&
+                        groupRow(groupLabel, groupCount ?? jobs.length)}
                     {jobs.length === 0 ? (
                         <tr>
                             <td colSpan={columns.length}>{empty}</td>
                         </tr>
                     ) : variant === 'in-progress' ? (
-                        progressGroups(jobs, overlapIds).flatMap((group) => [
+                        progressGroups(jobs).flatMap((group) => [
                             groupRow(group.label, group.jobs.length, group.dot),
                             ...group.jobs.map((job) =>
                                 row(job, () => onSelectJob(job.id), dateKey),
@@ -491,7 +528,8 @@ export function DeskJobTable({
     );
 }
 
-export type DeskEmptyCause = 'filters' | 'day' | 'in-progress' | 'history';
+export type DeskEmptyCause =
+    'unchecked' | 'filters' | 'day' | 'in-progress' | 'history';
 
 /** One empty state per cause, each with the action that moves the user on. */
 export function DeskEmptyState({
@@ -500,6 +538,7 @@ export function DeskEmptyState({
     isToday,
     incomingCount,
     onClearFilters,
+    onRetry,
     onIncoming,
     onToday,
     onSchedule,
@@ -509,10 +548,33 @@ export function DeskEmptyState({
     isToday: boolean;
     incomingCount: number;
     onClearFilters: () => void;
+    onRetry: () => void;
     onIncoming: () => void;
     onToday: () => void;
     onSchedule: () => void;
 }) {
+    if (cause === 'unchecked') {
+        return (
+            <EmptyState
+                compact
+                announce
+                icon={CircleAlert}
+                title="Could not check which dispatches need attention"
+                message="Some may still need you. Try again, or clear the filter to see the day's dispatches."
+                primaryAction={
+                    <Button variant="secondary" onClick={onRetry}>
+                        Try again
+                    </Button>
+                }
+                secondaryAction={
+                    <Button variant="secondary" onClick={onClearFilters}>
+                        Clear filters
+                    </Button>
+                }
+            />
+        );
+    }
+
     if (cause === 'filters') {
         return (
             <EmptyState
@@ -539,8 +601,8 @@ export function DeskEmptyState({
                 title={`Nothing scheduled for ${isToday ? 'today' : dayLabel}`}
                 message={
                     incomingCount > 0
-                        ? `${incomingCount} order${incomingCount === 1 ? ' is' : 's are'} waiting in incoming work.`
-                        : 'No orders are waiting in incoming work either.'
+                        ? `${incomingCount} request${incomingCount === 1 ? '' : 's'} to schedule in Incoming.`
+                        : 'No requests are waiting in Incoming either.'
                 }
                 primaryAction={
                     <Button variant="secondary" onClick={onIncoming}>
@@ -610,6 +672,7 @@ export function DeskPager({
     page,
     shown,
     pending,
+    scope = null,
     snapshotNote,
     onPage,
 }: {
@@ -621,6 +684,8 @@ export function DeskPager({
     } | null;
     shown: number;
     pending: boolean;
+    /** What the total covers, e.g. "on Sun 27 Dec". */
+    scope?: string | null;
     snapshotNote: string | null;
     onPage: (page: number) => void;
 }) {
@@ -633,7 +698,7 @@ export function DeskPager({
     return (
         <div className="flex min-h-row flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-4 py-2 text-xs text-ink-soft sm:px-5 lg:px-7">
             <span role="status" aria-live="polite">
-                {summary}
+                {[summary, scope].filter(Boolean).join(' ')}
                 {snapshotNote && (
                     <span className="ml-2 text-warning-strong">
                         {snapshotNote}

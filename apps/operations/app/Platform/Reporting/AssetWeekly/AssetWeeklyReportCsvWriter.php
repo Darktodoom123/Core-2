@@ -93,10 +93,10 @@ final class AssetWeeklyReportCsvWriter
         ], $report['shifts']));
 
         $this->section($handle, 'Fuel', [
-            'Recorded At', 'Request Ref', 'PO Number', 'External PO', 'Fuel Source', 'Authorized Station',
+            'Logged At', 'Request Ref', 'PO Number', 'External PO', 'Fuel Source', 'Authorized Station',
             'Job', 'Fuel Type', 'Requested (L)', 'Dispensed (L)', 'Variance (L)',
             'Price per Litre (PHP)', 'Total Cost (PHP)', 'Burn Rate', 'Burn Rate Unit', 'Is Anomaly',
-            'Actual Station', 'Receipt No.', 'Receipt State', 'Recorded By',
+            'Actual Station', 'Receipt No.', 'Receipt State', 'Recorded By', 'Pumped At',
         ], array_map(fn (array $log) => [
             $log['recorded_at'],
             $log['request_reference'] ?? null,
@@ -118,6 +118,7 @@ final class AssetWeeklyReportCsvWriter
             $log['receipt_number'] ?? null,
             $log['receipt_state'] ?? null,
             $log['recorded_by'],
+            $log['pumped_at'] ?? null,
         ], $report['fuel']));
 
         $this->section($handle, 'Jobs', ['Reference', 'Title', 'Client', 'Site', 'Status', 'Scheduled Start', 'Scheduled End'], array_map(fn (array $job) => [

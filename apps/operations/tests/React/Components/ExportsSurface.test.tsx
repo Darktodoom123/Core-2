@@ -182,31 +182,11 @@ describe('ExportsSurface', () => {
         );
     });
 
-    it('gates system_audit option in embedded RequestExportForm on capabilities.view_audit', () => {
-        const { rerender } = render(
-            <ExportsSurface
-                embedded
-                capabilities={{ ...capabilities, view_audit: false }}
-                exports={[]}
-            />,
-        );
+    it('lists files only: the one export form lives in its dialog', () => {
+        render(<ExportsSurface capabilities={capabilities} exports={[]} />);
 
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Request data export' }),
-        );
-        expect(
-            screen.queryByRole('option', { name: 'System audit' }),
-        ).not.toBeInTheDocument();
-
-        rerender(
-            <ExportsSurface
-                embedded
-                capabilities={{ ...capabilities, view_audit: true }}
-                exports={[]}
-            />,
-        );
-        expect(
-            screen.getByRole('option', { name: 'System audit' }),
-        ).toBeInTheDocument();
+        expect(screen.getByText('No files yet')).toBeInTheDocument();
+        expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+        expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     });
 });

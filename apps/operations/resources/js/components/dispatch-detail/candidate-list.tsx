@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { HourLimitChip } from './crew-caution';
 
 /*
  * Shared presentation for the job page's candidate lists: one compact row per
@@ -12,12 +13,15 @@ export function CandidateStateChip({
     eligible,
     warning,
     warningNote,
+    hourLimit = null,
 }: {
     eligible: boolean;
     /** Eligible to assign, but a caution or activation check applies. */
     warning?: boolean;
     /** Optional visible suffix when warning is true (e.g. "Caution"). */
     warningNote?: string;
+    /** Still selectable, but at or past the 10 h limit with this job. */
+    hourLimit?: string | null;
 }) {
     if (!eligible) {
         return (
@@ -26,6 +30,10 @@ export function CandidateStateChip({
                 Can't assign
             </span>
         );
+    }
+
+    if (hourLimit) {
+        return <HourLimitChip label={hourLimit} />;
     }
 
     return (
@@ -56,11 +64,11 @@ export function CandidateStateChip({
 
 export function RowTag({ state }: { state: 'selected' | 'saved' }) {
     return state === 'selected' ? (
-        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-strong">
+        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-strong">
             Selected
         </span>
     ) : (
-        <span className="rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink">
+        <span className="rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink">
             Saved
         </span>
     );
@@ -85,10 +93,13 @@ export function summarizeReasons(
     );
     const shown = sorted
         .slice(0, limit)
-        .map(([reason, count]) => `${count} ${reason}`);
+        .map(([reason, count]) =>
+            count > 1 ? `${reason} (${count})` : reason,
+        );
 
     if (sorted.length > limit) {
-        shown.push(`${sorted.length - limit} other reasons`);
+        const others = sorted.length - limit;
+        shown.push(`${others} other ${others === 1 ? 'reason' : 'reasons'}`);
     }
 
     return shown.join('; ');
@@ -171,7 +182,14 @@ export function CandidateGroup<
 }
 
 /** One sentence for every category with no candidates at all. */
-export function EmptyCategories({ labels }: { labels: string[] }) {
+export function EmptyCategories({
+    labels,
+    filtered = false,
+}: {
+    labels: string[];
+    /** A search is on, so an empty category says nothing about availability. */
+    filtered?: boolean;
+}) {
     if (labels.length === 0) {
         return null;
     }
@@ -187,7 +205,9 @@ export function EmptyCategories({ labels }: { labels: string[] }) {
             className="px-4 py-2.5 text-[0.8125rem] text-ink-soft"
             data-empty-categories
         >
-            No {list} are available for this window.
+            {filtered
+                ? `No ${list} match this search.`
+                : `No ${list} are available for this window.`}
         </p>
     );
 }

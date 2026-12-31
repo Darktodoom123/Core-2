@@ -31,6 +31,50 @@ const location: LocationUpdateViewModel = {
     freshness_status: 'offline',
 };
 
+describe('LiveTrackingMap unit status', () => {
+    const listed = (asset: Partial<NonNullable<typeof location.asset>>) =>
+        render(
+            <LiveTrackingMap
+                locations={[
+                    { ...location, asset: { ...location.asset!, ...asset } },
+                ]}
+            />,
+        );
+
+    it('never calls a unit Available when it cannot be dispatched', () => {
+        listed({
+            status: 'available',
+            status_label: 'Available',
+            cannot_be_dispatched: true,
+        });
+
+        expect(screen.getByText(/Can't be dispatched/)).toBeInTheDocument();
+        expect(screen.queryByText(/Available/)).not.toBeInTheDocument();
+    });
+
+    it('says what an open unit is committed to, like the fleet list', () => {
+        listed({
+            status: 'available',
+            status_label: 'Available',
+            cannot_be_dispatched: false,
+            commitment_label: 'Scheduled',
+        });
+
+        expect(screen.getByText(/Scheduled/)).toBeInTheDocument();
+        expect(screen.queryByText(/Available/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the recorded status of a unit that can go out', () => {
+        listed({
+            status: 'available',
+            status_label: 'Available',
+            cannot_be_dispatched: false,
+        });
+
+        expect(screen.getByText(/Available/)).toBeInTheDocument();
+    });
+});
+
 describe('LiveTrackingMap controlled selection', () => {
     it('respects an explicit cleared selection even after a unit was selected', () => {
         const onSelect = vi.fn();
@@ -145,7 +189,7 @@ describe('LiveTrackingMap controlled selection', () => {
             screen.getByRole('button', { name: 'Show asset list' }),
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /^list$/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Units' }));
 
         const search = screen.getByRole('searchbox', {
             name: 'Search fleet map',

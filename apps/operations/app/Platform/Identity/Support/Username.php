@@ -12,6 +12,8 @@ final class Username
 
     public const string PATTERN = '/\A[a-z0-9][a-z0-9._-]{1,48}[a-z0-9]\z/';
 
+    public const string RULE_MESSAGE = 'Use letters, numbers, dots, dashes or underscores, with no spaces. Start and end with a letter or number.';
+
     public static function normalize(?string $value): string
     {
         return strtolower(trim((string) $value));

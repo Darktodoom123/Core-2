@@ -8,7 +8,7 @@ import { MaintenanceCompleteModal } from './maintenance/maintenance-complete-mod
 import { MaintenanceOpenOrderModal } from './maintenance/maintenance-open-order-modal';
 import type { FleetMaintenanceSectionProps } from './maintenance/maintenance-order-action';
 import { MaintenanceOrderList } from './maintenance/maintenance-order-list';
-import { MaintenanceReleaseModal } from './maintenance/maintenance-release-modal';
+import { ReleaseToServiceDialog } from './maintenance/release-to-service-dialog';
 import { useFleetMaintenance } from './maintenance/use-fleet-maintenance';
 
 export type { FleetMaintenanceSectionProps } from './maintenance/maintenance-order-action';
@@ -25,6 +25,11 @@ export function FleetMaintenanceSection(props: FleetMaintenanceSectionProps) {
         openCount,
         blockingOpenCount,
         openWorkOrderDialog,
+        setSuccessMessage,
+        releasingOrder,
+        releasingOrderVerified,
+        hasOverduePmBlocker,
+        closeReleaseDialog,
     } = state;
 
     return (
@@ -82,7 +87,25 @@ export function FleetMaintenanceSection(props: FleetMaintenanceSectionProps) {
 
             <MaintenanceCompleteModal state={state} />
 
-            <MaintenanceReleaseModal state={state} />
+            {releasingOrder && canMaintain && (
+                <ReleaseToServiceDialog
+                    key={releasingOrder.id}
+                    assetCode={asset.code}
+                    order={releasingOrder}
+                    verified={releasingOrderVerified}
+                    canOverride={asset.lockout?.can_override !== false}
+                    hasOverduePmBlocker={hasOverduePmBlocker}
+                    onClose={closeReleaseDialog}
+                    onReleased={(path) => {
+                        setSuccessMessage(
+                            path === 'override'
+                                ? 'Work order released by managerial override.'
+                                : 'Work order released after verification.',
+                        );
+                        props.onStepSaved?.();
+                    }}
+                />
+            )}
         </div>
     );
 }

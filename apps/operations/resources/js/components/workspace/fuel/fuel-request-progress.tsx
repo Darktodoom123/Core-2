@@ -7,7 +7,7 @@ const STAGES = [
     'Submitted',
     'Forwarded',
     'Approved',
-    'Verified',
+    'Released',
     'Logged',
 ] as const;
 
@@ -77,12 +77,12 @@ export function FuelRequestProgress({
             />
             <ol className="relative grid grid-cols-5">
                 {STAGES.map((stage, index) => {
-                    const declined = isRejected && index === 2;
+                    const rejected = isRejected && index === 2;
                     const completed = index <= lastCompleted;
-                    const label = declined ? 'Declined' : stage;
+                    const label = rejected ? 'Rejected' : stage;
                     const date = dates[index];
-                    const state = declined
-                        ? 'declined'
+                    const state = rejected
+                        ? 'rejected'
                         : completed
                           ? 'complete'
                           : isWithdrawn || isRejected || isCancelled
@@ -95,14 +95,14 @@ export function FuelRequestProgress({
                             aria-current={
                                 index === current ? 'step' : undefined
                             }
-                            aria-label={`${label}: ${state}${date && (completed || declined) ? `, ${formatWhen(date)}` : ''}`}
+                            aria-label={`${label}: ${state}${date && (completed || rejected) ? `, ${formatWhen(date)}` : ''}`}
                             className="flex min-w-0 flex-col items-center text-center"
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
                                     'flex h-6 w-6 items-center justify-center rounded-full border-2 bg-surface',
-                                    declined
+                                    rejected
                                         ? 'border-danger bg-danger text-surface'
                                         : index === current
                                           ? status === 'logged'
@@ -113,7 +113,7 @@ export function FuelRequestProgress({
                                             : 'border-line-strong text-ink-soft',
                                 )}
                             >
-                                {declined ? (
+                                {rejected ? (
                                     <X className="h-3 w-3" />
                                 ) : completed ? (
                                     <Check className="h-3 w-3" />
@@ -123,7 +123,7 @@ export function FuelRequestProgress({
                                 aria-hidden="true"
                                 className={cn(
                                     'mt-1.5 text-[11px] leading-tight font-medium',
-                                    declined
+                                    rejected
                                         ? 'text-danger'
                                         : completed
                                           ? 'text-ink'

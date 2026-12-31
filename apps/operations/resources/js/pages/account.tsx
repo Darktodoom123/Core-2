@@ -51,7 +51,7 @@ export default function AccountSettings(props: AccountPageProps) {
                 stale={false}
                 refreshing={false}
                 title="Account"
-                pendingApprovalCount={badges?.pending_approvals ?? 0}
+                pendingApprovalCount={badges?.dispatch_needs_action?.total ?? 0}
                 pendingFuelCount={badges?.pending_fuel ?? 0}
                 blockingAssetCount={badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={badges?.blocking_assets_by_scope}
@@ -101,7 +101,10 @@ export default function AccountSettings(props: AccountPageProps) {
                     {/* Two Columns on Desktop (Rail + Content) */}
                     <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start lg:gap-8">
                         {/* Navigation & Identity Rail */}
-                        <aside className="space-y-4 lg:sticky lg:top-20">
+                        <aside
+                            aria-label="Account"
+                            className="space-y-4 lg:sticky lg:top-20"
+                        >
                             {/* Profile Summary Card */}
                             <div className="rounded-xl border border-line bg-surface p-4">
                                 <div className="flex items-center gap-3">
@@ -144,7 +147,7 @@ export default function AccountSettings(props: AccountPageProps) {
                                         handleTabKeyDown(e, 'profile')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring max-md:min-h-11 sm:text-sm lg:w-full pointer-coarse:min-h-11',
                                         activeTab === 'profile'
                                             ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
@@ -176,7 +179,7 @@ export default function AccountSettings(props: AccountPageProps) {
                                         handleTabKeyDown(e, 'security')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring max-md:min-h-11 sm:text-sm lg:w-full pointer-coarse:min-h-11',
                                         activeTab === 'security'
                                             ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
@@ -208,7 +211,7 @@ export default function AccountSettings(props: AccountPageProps) {
                                         handleTabKeyDown(e, 'activity')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring max-md:min-h-11 sm:text-sm lg:w-full pointer-coarse:min-h-11',
                                         activeTab === 'activity'
                                             ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',

@@ -54,6 +54,12 @@ enum DispatchStatus: string
         };
     }
 
+    /** The crew recorded that it reached the site, and has not finished there. */
+    public function isOnSite(): bool
+    {
+        return $this === self::Arrived || $this === self::Working;
+    }
+
     /**
      * Explicit state transition table for legacy/canonical DispatchJob records.
      *

@@ -3,21 +3,26 @@
 namespace App\Platform\Notifications\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Platform\Notifications\Enums\NotificationCategory;
 use App\Platform\Notifications\Models\Notification;
+use App\Platform\Notifications\Queries\UserNotificationsQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class NotificationController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, UserNotificationsQuery $query): JsonResponse
     {
+        $filters = $request->validate([
+            'category' => ['nullable', Rule::enum(NotificationCategory::class)],
+        ]);
         $pageSize = min(100, max(1, $request->integer('per_page', 25)));
 
-        $notifications = Notification::query()
-            ->where('notifiable_type', $request->user()->getMorphClass())
-            ->where('notifiable_id', $request->user()->id)
+        $notifications = $query
+            ->for($request->user(), NotificationCategory::tryFrom((string) ($filters['category'] ?? '')))
             ->with(['dispatchJob:id,reference,title'])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -34,6 +39,7 @@ class NotificationController extends Controller
             ...$notifications->toArray(),
             'has_more' => $notifications->hasMorePages(),
             'unread_count' => $unreadCount,
+            'category_counts' => $query->categoryCounts($request->user()),
         ]);
     }
 

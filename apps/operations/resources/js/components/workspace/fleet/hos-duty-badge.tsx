@@ -62,6 +62,11 @@ export function HosDutyBadge({
     };
 
     const DutyIcon = duty.icon;
+    // The limit counts operating plus driving, so that is the number to show beside it.
+    const countedHours =
+        hos.limit_counter_minutes != null
+            ? hos.limit_counter_minutes / 60
+            : hos.hours_elapsed;
 
     const isViolation = hos.fatigue_status === 'violation';
     const isCritical = hos.fatigue_status === 'critical';
@@ -104,7 +109,7 @@ export function HosDutyBadge({
                     <DutyIcon className="h-3 w-3" />
                     <span>{duty.label}</span>
                     <span className="font-mono text-[10px] tabular-nums opacity-80">
-                        {hos.hours_elapsed.toFixed(1)}h
+                        {countedHours.toFixed(1)}h
                     </span>
                 </span>
                 {fatigueAlert && (
@@ -135,9 +140,14 @@ export function HosDutyBadge({
                     <DutyIcon className="h-3.5 w-3.5" />
                     <span>{duty.label}</span>
                     <span className="ml-1 rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] font-bold tabular-nums dark:bg-white/10">
-                        {hos.hours_elapsed.toFixed(1)} hrs
+                        {countedHours.toFixed(1)} hrs
                     </span>
                 </span>
+                {hos.limit_counter_minutes != null && (
+                    <span className="text-xs text-ink-soft">
+                        operating + driving
+                    </span>
+                )}
 
                 {fatigueAlert && (
                     <span

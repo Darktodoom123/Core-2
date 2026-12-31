@@ -38,7 +38,7 @@ export function AccountRevokeDialogs({
                 open={revokeOthersModalOpen}
                 onClose={() => setRevokeOthersModalOpen(false)}
                 title="Sign Out Other Sessions"
-                consequence="Sign out of all other browsers and devices. Enter your current password to confirm."
+                consequence="Sign out of all other browsers and phones, including the field app. Enter your current password to confirm."
                 confirmLabel={
                     revokeOthersForm.processing
                         ? 'Signing out…'
@@ -110,21 +110,27 @@ export function AccountRevokeDialogs({
                                 {sessionToRevoke.device_label}
                             </span>
                         </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-ink-soft">IP Address:</span>
-                            <span className="font-mono text-ink">
-                                {sessionToRevoke.ip_address}
-                            </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-ink-soft">
-                                Approximate Location:
-                            </span>
-                            <LocationBadge
-                                location={sessionToRevoke.location}
-                                ip={sessionToRevoke.ip_address}
-                            />
-                        </div>
+                        {!sessionToRevoke.is_phone && (
+                            <>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-ink-soft">
+                                        IP Address:
+                                    </span>
+                                    <span className="font-mono text-ink">
+                                        {sessionToRevoke.ip_address}
+                                    </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-ink-soft">
+                                        Approximate Location:
+                                    </span>
+                                    <LocationBadge
+                                        location={sessionToRevoke.location}
+                                        ip={sessionToRevoke.ip_address}
+                                    />
+                                </div>
+                            </>
+                        )}
                         <div className="flex items-center justify-between">
                             <span className="text-ink-soft">Last Active:</span>
                             <span className="text-ink">

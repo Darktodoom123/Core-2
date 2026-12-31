@@ -1,3 +1,4 @@
+import { ExportDraftNote } from '@/components/workspace/reports/export/report-export-dialog';
 import { cn } from '@/lib/utils';
 import { FuelSurfaceDetail } from './surface/fuel-surface-detail';
 import { FuelSurfaceExports } from './surface/fuel-surface-export-dialogs';
@@ -21,6 +22,16 @@ export function FuelSurface(props: FuelSurfaceProps) {
     return (
         <div className="space-y-4 p-4 md:px-6 md:pt-4 md:pb-6">
             <FuelSurfaceHeader surface={surface} />
+
+            {!surface.exportOpen && (
+                <ExportDraftNote
+                    dataset={
+                        surface.isWeekly
+                            ? 'weekly_fuel_consumption'
+                            : 'fuel_logs'
+                    }
+                />
+            )}
 
             {/* Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot M07). */}
             <div

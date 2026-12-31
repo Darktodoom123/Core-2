@@ -20,6 +20,7 @@ const inertiaMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@inertiajs/react', () => ({
+    usePage: () => ({ props: { auth: { user: { id: 1 } } } }),
     router: {
         post: inertiaMocks.routerPost,
         reload: inertiaMocks.reload,
@@ -482,5 +483,35 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
 
         expect(screen.getByLabelText(/Reopen reason/i)).toBeInTheDocument();
         expect(onReopenRequestHandled).toHaveBeenCalledOnce();
+    });
+
+    it('opens the cancel dialog from a page request, without its own trigger card', () => {
+        const onCancelRequestHandled = vi.fn();
+        const panel = (key: number, canCancel = true) => (
+            <LifecycleControlsPanel
+                job={makeJob()}
+                capabilities={makeCapabilities({ cancel: canCancel })}
+                cancelRequestKey={key}
+                onCancelRequestHandled={onCancelRequestHandled}
+                hideCancelCard
+            />
+        );
+        const { rerender, unmount } = render(panel(0));
+
+        expect(
+            screen.queryByRole('button', { name: 'Cancel dispatch…' }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        rerender(panel(1));
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Keep dispatch' }),
+        ).toHaveFocus();
+        expect(onCancelRequestHandled).toHaveBeenCalledOnce();
+        unmount();
+
+        render(panel(1, false));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 });
