@@ -14,23 +14,29 @@ final class InspectionChecklist
 
     private const NOT_OK_STATUSES = ['critical', 'attention', 'failed', 'bad', 'pending'];
 
+    private const OK_STATUSES = ['good', 'ok', 'pass', 'passed'];
+
     private const WORK_ORDER_KEY = '/^work_order_(\d+)$/';
 
     /**
      * Why this checklist cannot support a Passed result, or null when it can.
+     * A phone may send its own list of items instead; the standard ones are not expected there.
      *
      * @param  array<array-key, mixed>  $checklist
      * @param  list<int>  $repairedOrderIds  blocking orders whose repair this inspection must confirm
      */
-    public static function passedProblem(array $checklist, array $repairedOrderIds = []): ?string
+    public static function passedProblem(array $checklist, array $repairedOrderIds = [], bool $allowsPhoneList = false): ?string
     {
+        $isPhoneList = $allowsPhoneList && array_is_list($checklist);
         $expected = [
-            ...array_fill_keys(self::STANDARD_ITEMS, null),
+            ...($isPhoneList ? [] : array_fill_keys(self::STANDARD_ITEMS, null)),
             ...array_fill_keys(array_map(static fn (int $id): string => "work_order_{$id}", $repairedOrderIds), null),
         ];
         $notTicked = array_filter(
-            array_replace($expected, $checklist),
-            static fn (mixed $value): bool => $value !== true,
+            array_replace($expected, $isPhoneList ? self::byItem($checklist) : $checklist),
+            $isPhoneList
+                ? static fn (mixed $value): bool => ! self::isPhoneItemOk($value)
+                : static fn (mixed $value): bool => $value !== true,
         );
 
         if ($notTicked === []) {
@@ -53,6 +59,21 @@ final class InspectionChecklist
     }
 
     /**
+     * Whether the checklist says that this order's defect is fixed.
+     *
+     * @param  array<array-key, mixed>|null  $checklist
+     */
+    public static function confirmsRepair(?array $checklist, int $workOrderId): bool
+    {
+        $items = $checklist ?? [];
+        $key = "work_order_{$workOrderId}";
+
+        return array_is_list($items)
+            ? self::isPhoneItemOk(self::byItem($items)[$key] ?? null)
+            : ($items[$key] ?? null) === true;
+    }
+
+    /**
      * Items recorded as not OK. A checklist that was never recorded has none.
      *
      * @param  array<array-key, mixed>|null  $checklist
@@ -66,6 +87,34 @@ final class InspectionChecklist
             return $status === false
                 || (is_string($status) && in_array(strtolower($status), self::NOT_OK_STATUSES, true));
         }));
+    }
+
+    /** Only a status known to mean OK counts; an unknown or missing one does not. */
+    private static function isPhoneItemOk(mixed $item): bool
+    {
+        $status = is_array($item) ? ($item['status'] ?? null) : null;
+
+        return is_string($status) && in_array(strtolower($status), self::OK_STATUSES, true);
+    }
+
+    /**
+     * The phone's list by item id. When an id comes twice, the entry that is not OK counts.
+     *
+     * @param  list<mixed>  $checklist
+     * @return array<array-key, mixed>
+     */
+    private static function byItem(array $checklist): array
+    {
+        $items = [];
+        foreach ($checklist as $index => $item) {
+            $id = is_array($item) ? ($item['id'] ?? null) : null;
+            $key = is_string($id) && $id !== '' ? $id : $index;
+            if (! array_key_exists($key, $items) || self::isPhoneItemOk($items[$key])) {
+                $items[$key] = $item;
+            }
+        }
+
+        return $items;
     }
 
     /**

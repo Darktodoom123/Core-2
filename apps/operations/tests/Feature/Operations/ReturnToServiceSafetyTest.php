@@ -79,6 +79,8 @@ describe('recording a workshop inspection on the web', function (): void {
         'a missing key' => [array_diff_key(RETURN_TO_SERVICE_ITEMS, ['brakes' => true]), 'Brakes'],
         'an own item' => [[...RETURN_TO_SERVICE_ITEMS, 'boom_pins' => false], 'Boom pins'],
         'a value that is not a tick' => [[...RETURN_TO_SERVICE_ITEMS, 'steering' => 'critical'], 'Steering'],
+        'a phone status' => [[...RETURN_TO_SERVICE_ITEMS, 'steering' => 'good'], 'Steering'],
+        'only phone items' => [[['id' => 'boom', 'label' => 'Boom crack', 'status' => 'good']], 'Brakes, Steering, Tires or tracks, Hydraulics, Lights and signals, Boom crack'],
         'phone items' => [[...RETURN_TO_SERVICE_ITEMS, ['id' => 'boom', 'label' => 'Boom crack', 'status' => 'good']], 'Boom crack'],
     ]);
 
@@ -138,19 +140,6 @@ describe('recording a workshop inspection on the web', function (): void {
     });
 });
 
-it('leaves the phone API as it was', function (array $checklist): void {
-    repairedOrder($this->asset);
-    $this->withToken($this->manager->createToken('Phone')->plainTextToken)
-        ->postJson("/api/v1/assets/{$this->asset->id}/inspections", [
-            'type' => 'post_repair', 'result' => 'passed', 'checklist' => $checklist,
-        ])->assertCreated()
-        ->assertJsonPath('data.checklist', $checklist)
-        ->assertJsonPath('data.result', 'passed');
-})->with([
-    'phone list' => [[['id' => 'boom', 'status' => 'good']]],
-    'an item that is not OK' => [['brakes' => false]],
-]);
-
 describe('releasing on a verification with items not ticked', function (): void {
     it('refuses the web release and names the items', function (array $checklist, string $items): void {
         $order = repairedOrder($this->asset);
@@ -179,12 +168,14 @@ describe('releasing on a verification with items not ticked', function (): void 
         $this->actingAs($this->manager)->postJson("/operations/maintenance/{$order->id}/release", ['work_performed' => ['New hose']])->assertOk();
     })->with([[[]], [['brakes' => true]], [[['id' => 'boom', 'status' => 'good']]]]);
 
-    it('does not change the API release', function (): void {
+    it('refuses the API release too', function (): void {
         $order = repairedOrder($this->asset);
         postRepairInspection($this->asset, ['hydraulics' => false]);
 
         $this->withToken($this->manager->createToken('Phone')->plainTextToken)
-            ->postJson("/api/v1/maintenance/{$order->id}/release", ['work_performed' => ['New hose']])->assertOk();
+            ->postJson("/api/v1/maintenance/{$order->id}/release", ['work_performed' => ['New hose']])
+            ->assertUnprocessable()->assertJsonValidationErrors('inspection');
+        expect($order->refresh()->released_at)->toBeNull();
     });
 });
 
@@ -372,11 +363,13 @@ describe('a repair that reached the server after the inspection, through the pho
         ($this->release)()->assertOk();
     });
 
-    it('does not change the API release', function (): void {
+    it('refuses the API release too', function (): void {
         ($this->syncLate)(RETURN_TO_SERVICE_ITEMS);
 
         $this->withToken($this->manager->createToken('Phone')->plainTextToken)
-            ->postJson("/api/v1/maintenance/{$this->order->id}/release", ['work_performed' => ['New hose']])->assertOk();
+            ->postJson("/api/v1/maintenance/{$this->order->id}/release", ['work_performed' => ['New hose']])
+            ->assertUnprocessable()->assertJsonValidationErrors('inspection');
+        expect($this->order->refresh()->released_at)->toBeNull();
     });
 
     it('still allows the managerial override', function (): void {

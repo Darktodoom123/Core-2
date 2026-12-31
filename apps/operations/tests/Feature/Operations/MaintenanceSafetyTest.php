@@ -42,7 +42,7 @@ it('requires dedicated post-repair verification instead of a routine or workshop
     $this->postJson("{$prefix}/maintenance/{$workId}/complete", [
         'work_performed' => ['Replaced brakes'],
     ])->assertOk();
-    $checklist = $prefix === '/api/v1' ? ['brakes' => true] : array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true);
+    $checklist = array_fill_keys(InspectionChecklist::STANDARD_ITEMS, true);
     $this->postJson("{$prefix}/assets/{$asset->id}/inspections", [
         'type' => $type, 'result' => 'passed', 'checklist' => $checklist,
     ])->assertCreated();
@@ -54,7 +54,7 @@ it('requires dedicated post-repair verification instead of a routine or workshop
     expect($asset->maintenanceWorkOrders()->findOrFail($workId)->released_at)->toBeNull();
 
     $this->postJson("{$prefix}/assets/{$asset->id}/inspections", [
-        'type' => 'post_repair', 'result' => 'passed', 'checklist' => $prefix === '/api/v1' ? $checklist : [...$checklist, "work_order_{$workId}" => true],
+        'type' => 'post_repair', 'result' => 'passed', 'checklist' => [...$checklist, "work_order_{$workId}" => true],
     ])->assertCreated();
     $this->postJson("{$prefix}/maintenance/{$workId}/release", [
         'work_performed' => ['Replaced brakes'],
