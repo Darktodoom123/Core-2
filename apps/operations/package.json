@@ -27,10 +27,10 @@
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "image-size": "file:../../third_party/image-size",
-        "laravel-echo": "^2.6.3",
-        "laravel-vite-plugin": "^3.2.1",
-        "lucide-react": "^1.94.0",
-        "maplibre-gl": "^6.23.0",
+        "laravel-echo": "^2.6.4",
+        "laravel-vite-plugin": "^3.2.2",
+        "lucide-react": "^1.96.0",
+        "maplibre-gl": "^6.23.1",
         "motion": "^15.0.3",
         "pusher-js": "^8.6.0",
         "react": "19.2.3",
@@ -38,11 +38,11 @@
         "tailwind-merge": "^3.7.3",
         "tailwindcss": "^4.0.0",
         "typescript": "^5.7.2",
-        "vite": "^8.4.4"
+        "vite": "^8.4.5"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@laravel/vite-plugin-wayfinder": "^0.1.11",
+        "@laravel/vite-plugin-wayfinder": "^0.1.15",
         "@playwright/test": "^1.66.1",
         "@testing-library/jest-dom": "^8.0.0",
         "@testing-library/react": "^16.3.3",
@@ -50,7 +50,7 @@
         "babel-plugin-react-compiler": "^1.0.0",
         "concurrently": "^10.1.0",
         "fontaine": "^1.1.1",
-        "globals": "^17.15.0",
+        "globals": "^17.15.1",
         "jsdom": "^29.1.1",
         "vitest": "^5.1.2"
     }
