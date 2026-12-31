@@ -75,7 +75,7 @@ final class HandleInertiaRequests extends Middleware
             : ! $request->expectsJson();
 
         if (! $showsFlash) {
-            $request->session()->keep(['flash']);
+            $request->session()->flash('flash', $request->session()->get('flash'));
         }
     }
 
