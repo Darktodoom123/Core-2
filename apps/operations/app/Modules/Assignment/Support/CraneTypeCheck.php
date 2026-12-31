@@ -23,12 +23,19 @@ final class CraneTypeCheck
 {
     public const string TOWER = 'tower_cranes';
 
+    /** A mobile crane whose kind is not stated; it fits every kind below. */
     public const string MOBILE = 'mobile_cranes';
+
+    public const string TRUCK = 'truck_cranes';
+
+    public const string ROUGH_TERRAIN = 'rough_terrain_cranes';
+
+    public const string CRAWLER = 'crawler_cranes';
 
     public const string OTHER = 'other_cranes';
 
-    /** What a confirmation may name; a job type is never "other". */
-    public const array CONFIRMABLE = [self::MOBILE, self::TOWER, self::MOBILE.'+'.self::TOWER];
+    /** TESDA certifies each of these on its own. */
+    private const array MOBILE_KINDS = [self::CRAWLER, self::ROUGH_TERRAIN, self::TRUCK];
 
     /** Every assignment that needs an operator certificate; the v2 API uses all of them. */
     public const array OPERATING_TYPES = ['crane_operator', 'operator', ...self::SUPERVISING_TYPES];
@@ -39,6 +46,9 @@ final class CraneTypeCheck
     private const array WORDS = [
         self::TOWER => 'a tower crane',
         self::MOBILE => 'a mobile crane',
+        self::TRUCK => 'a truck-mounted crane',
+        self::ROUGH_TERRAIN => 'a rough terrain crane',
+        self::CRAWLER => 'a crawler crane',
         self::OTHER => 'a gantry, overhead or bridge crane',
     ];
 
@@ -70,7 +80,10 @@ final class CraneTypeCheck
 
     private const array CERTIFICATE_WORDS = [
         self::TOWER => '/\b(?:tower|towercranes?|hammerhead|topless)\b/',
-        self::MOBILE => '/\b(?:mobile|crawler|rough terrain|all terrain|truck mounted|truck cranes?|boom trucks?)\b/',
+        self::MOBILE => '/\b(?:mobile|all terrain)\b/',
+        self::TRUCK => '/\b(?:truck mounted|truck cranes?|boom trucks?)\b/',
+        self::ROUGH_TERRAIN => '/\brough terrain\b/',
+        self::CRAWLER => '/\bcrawler\b/',
         self::OTHER => '/\b(?:gantry|overhead|bridge)\b/',
     ];
 
@@ -79,6 +92,12 @@ final class CraneTypeCheck
     private const string ASSET_WITHOUT_TYPE = '/\b(?:gantry|overhead|bridge)\b/';
 
     private const string ASSET_MOBILE = '/\b(?:mobile|crawler|rough terrain|all terrain|truck|telescopic|loader)\b/';
+
+    private const array ASSET_MOBILE_KINDS = [
+        self::CRAWLER => '/\bcrawler\b/',
+        self::ROUGH_TERRAIN => '/\brough terrain\b/',
+        self::TRUCK => '/\btruck\b/',
+    ];
 
     private const string ASSET_TOWER = '/\b(?:tower|towercranes?|topless|flat ?top|self erect(?:ing|or)|hammerhead|luffing)\b/';
 
@@ -102,10 +121,15 @@ final class CraneTypeCheck
             return $found[0];
         }, self::CRANE_WITH_TYPE)));
 
-        return self::types(array_keys(array_filter(
+        $types = self::types(array_keys(array_filter(
             self::CERTIFICATE_WORDS,
             static fn (string $words): bool => preg_match($words, $cranes) === 1,
         )));
+
+        // "Mobile crane (crawler)" states its kind, so it is not for every mobile crane.
+        return array_intersect($types, self::MOBILE_KINDS) === []
+            ? $types
+            : array_values(array_diff($types, [self::MOBILE]));
     }
 
     public static function operatesCrane(?string $assignmentType): bool
@@ -143,10 +167,36 @@ final class CraneTypeCheck
             $kind === 'tower crane' => self::TOWER,
             preg_match(self::ASSET_WITHOUT_TYPE, $both) === 1 => null,
             AssetCategory::fromAsset($kind, $subtype) === AssetCategory::TowerCranes => self::TOWER,
-            preg_match(self::ASSET_MOBILE, $both) === 1 => self::MOBILE,
+            preg_match(self::ASSET_MOBILE, $both) === 1 => self::mobileKind($both),
             preg_match(self::ASSET_TOWER, $both) === 1 => self::TOWER,
             default => self::MOBILE,
         };
+    }
+
+    /** The one kind of mobile crane a unit's words state, or a plain mobile crane. */
+    private static function mobileKind(string $words): string
+    {
+        $kinds = array_keys(array_filter(
+            self::ASSET_MOBILE_KINDS,
+            static fn (string $pattern): bool => preg_match($pattern, $words) === 1,
+        ));
+
+        return count($kinds) === 1 ? $kinds[0] : self::MOBILE;
+    }
+
+    /**
+     * What a confirmation may name: any set of job types. A job type is never "other".
+     *
+     * @return list<string>
+     */
+    public static function confirmable(): array
+    {
+        $keys = [];
+        foreach (self::types([self::TOWER, self::MOBILE, ...self::MOBILE_KINDS]) as $type) {
+            $keys = [...$keys, $type, ...array_map(static fn (string $key): string => "{$key}+{$type}", $keys)];
+        }
+
+        return $keys;
     }
 
     /**
@@ -181,9 +231,32 @@ final class CraneTypeCheck
         return match (true) {
             $named === [] => 'not_stated',
             $jobTypes === [] => 'not_compared',
-            array_intersect($named, $jobTypes) !== [] => 'match',
+            count(self::notNamed($jobTypes, $named)) < count($jobTypes) => 'match',
             default => 'mismatch',
         };
+    }
+
+    /**
+     * The job's crane types that no named type fits.
+     *
+     * @param  list<string>  $jobTypes
+     * @param  list<string>  $named
+     * @return list<string>
+     */
+    public static function notNamed(array $jobTypes, array $named): array
+    {
+        return array_values(array_filter(
+            $jobTypes,
+            static fn (string $jobType): bool => ! array_any($named, static fn (string $type): bool => self::fits($type, $jobType)),
+        ));
+    }
+
+    /** Kinds of mobile crane differ, but a plain "mobile crane" does not say which it is. */
+    private static function fits(string $named, string $jobType): bool
+    {
+        return $named === $jobType
+            || ($named === self::MOBILE && in_array($jobType, self::MOBILE_KINDS, true))
+            || ($jobType === self::MOBILE && in_array($named, self::MOBILE_KINDS, true));
     }
 
     /**

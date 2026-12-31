@@ -7,6 +7,7 @@ import {
     craneTypesOnJob,
     withServerAsks,
 } from '@/lib/crane-type';
+import type { CraneType } from '@/types/workspace-planning';
 
 const mobileUnit = {
     id: 5,
@@ -74,6 +75,21 @@ describe('a person against the job', () => {
         expect(craneStatus(null, ['mobile_cranes'])).toBeNull();
     });
 
+    it('keeps the kinds of mobile crane apart, but not from a plain "mobile crane"', () => {
+        const status = (named: CraneType, job: CraneType) =>
+            craneStatus(
+                { status: 'not_compared', types: [named], names: ['anything'] },
+                [job],
+            );
+
+        expect(status('crawler_cranes', 'crawler_cranes')).toBe('match');
+        expect(status('crawler_cranes', 'truck_cranes')).toBe('mismatch');
+        expect(status('rough_terrain_cranes', 'truck_cranes')).toBe('mismatch');
+        expect(status('mobile_cranes', 'truck_cranes')).toBe('match');
+        expect(status('crawler_cranes', 'mobile_cranes')).toBe('match');
+        expect(status('tower_cranes', 'crawler_cranes')).toBe('mismatch');
+    });
+
     it('asks for a picked mismatch, with person, certificate and crane in the words', () => {
         const [ask] = craneAsks({
             people: [ramon],
@@ -127,6 +143,22 @@ describe('the server refusal', () => {
                 message: 'Server says tick it.',
             },
         ]);
+    });
+
+    it('reads every kind of crane, alone or together', () => {
+        const keys = ['crawler_cranes', 'rough_terrain_cranes+truck_cranes'];
+
+        expect(
+            keys.map(
+                (key) =>
+                    craneErrors({
+                        [`crane_type_confirmations.3.${key}`]: 'Tick it.',
+                    })[0]?.craneType,
+            ),
+        ).toEqual(keys);
+        expect(
+            craneErrors({ 'crane_type_confirmations.3.other_cranes': 'No.' }),
+        ).toEqual([]);
     });
 
     it('opens a tick the page did not expect, for someone still on the job', () => {

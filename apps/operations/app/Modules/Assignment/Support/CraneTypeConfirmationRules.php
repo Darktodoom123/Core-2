@@ -18,7 +18,7 @@ final class CraneTypeConfirmationRules
             'crane_type_confirmations' => ['sometimes', 'array', 'max:'.self::MOST],
             'crane_type_confirmations.*' => ['array:user_id,crane_type'],
             'crane_type_confirmations.*.user_id' => ['required', 'integer', 'min:1'],
-            'crane_type_confirmations.*.crane_type' => ['required', 'string', Rule::in(CraneTypeCheck::CONFIRMABLE)],
+            'crane_type_confirmations.*.crane_type' => ['required', 'string', Rule::in(CraneTypeCheck::confirmable())],
         ];
     }
 }

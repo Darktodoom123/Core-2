@@ -85,10 +85,16 @@ export interface AssignmentScheduleConflictViewModel {
 }
 
 /** The type of a crane; a unit with no or an unknown type has null. */
-export type CraneType = 'mobile_cranes' | 'tower_cranes';
+export type CraneType =
+    | 'crawler_cranes'
+    /** A mobile crane whose kind is not stated; it fits every kind. */
+    | 'mobile_cranes'
+    | 'rough_terrain_cranes'
+    | 'tower_cranes'
+    | 'truck_cranes';
 
 /** The job's crane types after the save, sorted and joined with "+". */
-export type CraneTypeKey = CraneType | 'mobile_cranes+tower_cranes';
+export type CraneTypeKey = CraneType | `${CraneType}+${string}`;
 
 /** What a person's valid operator certificates name (BR-ASG-009). Compare `types` as sets; never read `names`. */
 export interface CraneCertificateViewModel {

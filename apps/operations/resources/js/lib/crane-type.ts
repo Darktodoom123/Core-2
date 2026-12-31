@@ -61,7 +61,7 @@ const CERTIFIED_ROLES = new Set([
 export const needsCraneCertificate = ({ role }: { role: string }) =>
     CERTIFIED_ROLES.has(role);
 
-/** "a mobile crane", or either type of a job that has two. */
+/** "a mobile crane", or any type of a job that has several. */
 export const craneTypeWords = (key: CraneTypeKey) =>
     (key.split('+') as CraneType[]).map((type) => WORDS[type]).join(' or ');
 
@@ -73,11 +73,29 @@ const PLANNED = [
 const WORDS = {
     tower_cranes: 'a tower crane',
     mobile_cranes: 'a mobile crane',
+    truck_cranes: 'a truck-mounted crane',
+    rough_terrain_cranes: 'a rough terrain crane',
+    crawler_cranes: 'a crawler crane',
     other_cranes: 'a gantry, overhead or bridge crane',
 } as const;
 
-const ERROR_KEY =
-    /^crane_type_confirmations\.(\d+)\.(mobile_cranes(?:\+tower_cranes)?|tower_cranes)$/;
+const MOBILE_KINDS: ReadonlySet<string> = new Set([
+    'crawler_cranes',
+    'rough_terrain_cranes',
+    'truck_cranes',
+]);
+
+const JOB_TYPE = '(?:crawler|mobile|rough_terrain|tower|truck)_cranes';
+
+const ERROR_KEY = new RegExp(
+    `^crane_type_confirmations\\.(\\d+)\\.(${JOB_TYPE}(?:\\+${JOB_TYPE})*)$`,
+);
+
+/** Kinds of mobile crane differ, but a plain "mobile crane" does not say which it is. */
+const fits = (named: string, jobType: string) =>
+    named === jobType ||
+    (named === 'mobile_cranes' && MOBILE_KINDS.has(jobType)) ||
+    (jobType === 'mobile_cranes' && MOBILE_KINDS.has(named));
 
 /** The job's units after the save, with planned cranes no unit fills yet. */
 export function craneTypesOnJob(
@@ -125,7 +143,7 @@ export function craneStatus(
     }
 
     return certificate.types.some((type) =>
-        (jobTypes as string[]).includes(type),
+        jobTypes.some((jobType) => fits(type, jobType)),
     )
         ? 'match'
         : 'mismatch';
