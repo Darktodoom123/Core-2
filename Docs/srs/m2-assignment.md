@@ -123,6 +123,12 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   plan's cranes no unit fills yet. It never blocks, never changes who is eligible or whether a job is
   ready, and never ends a saved assignment. Drivers and trucks are not
   checked. `CraneTypeCheck`, `CraneTypeConfirmations`
+  - The types are tower, truck-mounted, rough terrain, crawler, and
+    gantry/overhead/bridge; TESDA certifies each separately. A certificate,
+    unit or plan that only says "mobile crane" (or "all terrain") does not
+    state its kind and fits any of the three mobile kinds. A loader crane's
+    kind is not stated either. A confirmation recorded for "a mobile crane"
+    does not cover a stated kind, so activation asks again.
   - *Match*: a named type is on the job. Nothing extra is shown, and nobody is
     called qualified.
   - *Mismatch*: types are named and none is on the job. The person's row warns.

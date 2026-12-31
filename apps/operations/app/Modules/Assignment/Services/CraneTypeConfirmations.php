@@ -321,7 +321,7 @@ final class CraneTypeConfirmations
         return $this->unanswered(
             array_map(
                 static fn (string $type): CraneTypeQuestion => CraneTypeQuestion::notCovered($type, $operators, $state),
-                array_values(array_diff($state->jobTypes, $named)),
+                CraneTypeCheck::notNamed($state->jobTypes, $named),
             ),
             $recorded,
         );

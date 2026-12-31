@@ -167,6 +167,21 @@ it('asks nothing when a certificate names the crane, or names none', function (s
     'tower on tower' => ['Tower crane', 'crane', 'Topless'],
 ]);
 
+it('keeps truck-mounted, rough terrain and crawler cranes apart', function (): void {
+    $crawler = craneTypeOperator('Cara Crawler', 'HEO (Crawler Crane) NC III');
+    $truckCrane = craneTypeUnit('MC-9', 'mobile_crane', 'Truck Crane');
+    $job = craneTypeJob($this->manager);
+    $payload = ['personnel' => [cranePerson($crawler)], 'assets' => [craneUnit($truckCrane)]];
+
+    craneAssign($job, $payload)->assertSessionHasErrors([
+        "crane_type_confirmations.{$crawler->id}.truck_cranes" => "Cara Crawler's certificate names a crawler crane; this job is for a truck-mounted crane. Tick that you checked they may operate it.",
+    ]);
+    craneAssign($job, [...$payload, 'crane_type_confirmations' => [craneTick($crawler, 'truck_cranes')]])->assertSessionHasNoErrors();
+
+    expect(craneAudit())->toHaveCount(1)
+        ->and(craneAudit()[0])->toMatchArray(['certificate_types' => ['crawler_cranes'], 'job_crane_types' => ['truck_cranes']]);
+});
+
 it('counts every valid certificate and no expired one', function (): void {
     $both = craneTypeOperator('Both Named', 'Tower crane', 'Mobile crane');
     $expired = craneTypeOperator('Expired Mobile', 'Tower crane');
