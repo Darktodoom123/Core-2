@@ -820,6 +820,49 @@ describe('CommandOutboxManager', () => {
         await slowRun;
     });
 
+    test('a Passed inspection the server refuses is kept, never resent, and does not hold up the job', async () => {
+        const outbox = await createOutbox(27);
+        const reason =
+            'Passed needs every checklist item ticked. Not ticked: Load indicator.';
+        let attempts = 0;
+        const sent: string[] = [];
+        const apiClient = {
+            submitEquipmentInspection: async () => {
+                attempts += 1;
+
+                throw new ApiClientError(reason, 422, {
+                    errorCode: 'validation_failed',
+                });
+            },
+            transitionStatus: async () => {
+                sent.push('status');
+
+                return { id: 10, version: 2 };
+            },
+        } as unknown as FieldApiClient;
+        const inspection = await outbox.enqueueSubmitEquipmentInspection({
+            operational_asset_id: 5,
+            dispatch_job_id: 10,
+            type: 'post_repair',
+            result: 'passed',
+            checklist: [{ id: 'lmi', status: 'attention' }],
+            findings: null,
+            work_order_id: null,
+        } as never);
+        await outbox.enqueueTransitionStatus(10, 'accepted', 1);
+
+        await outbox.processQueue(apiClient);
+        await outbox.processQueue(apiClient);
+        await outbox.retryAllEligible(apiClient);
+        await outbox.retryCommand(inspection.id, apiClient);
+
+        const kept = outbox.getCommand(inspection.id);
+        assert.equal(kept?.state, 'failed');
+        assert.equal(kept?.error?.message, reason);
+        assert.equal(attempts, 1, 'the same refusal is not asked for again');
+        assert.deepEqual(sent, ['status'], 'the job goes on');
+    });
+
     test('withdraws a queued SOS only within the cancel window', async () => {
         let currentTime = new Date('2026-08-01T00:00:00.000Z');
         const outbox = await createOutbox(23, { now: () => currentTime });

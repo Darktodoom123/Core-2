@@ -57,7 +57,8 @@ export function projectCommandToDisplay(
         errorCode === 'AUTHENTICATION_REQUIRED' || errorCode === 'AUTH_BLOCKED';
     const isAuthorizationDenied = errorCode === 'AUTHORIZATION_DENIED';
     const isValidationFailed =
-        errorCode === 'VALIDATION_FAILED' ||
+        // The server sends this code in lower case.
+        errorCode?.toUpperCase() === 'VALIDATION_FAILED' ||
         errorCode === 'UNPROCESSABLE_ENTITY';
 
     const serverSnapshot = cmd.error?.serverSnapshot;
@@ -128,14 +129,15 @@ export function projectCommandToDisplay(
         stateLabel = 'Emergency alert expired';
         stateTone = 'expired';
         explanation =
-            'SOS delivery timed out without server acknowledgement. Do NOT wait — contact emergency dispatch or supervisor via radio or phone.';
+            'SOS delivery timed out without server acknowledgement. Do NOT wait. If you still need help, send a new SOS and contact emergency dispatch or supervisor via radio or phone.';
         retryable = false;
     } else if (isUnresolved) {
         stateLabel = 'Outcome unresolved';
         stateTone = 'unresolved';
-        explanation =
-            cmd.error?.message ||
-            'The original request may have reached central dispatch. Reconcile it before changing or discarding its evidence.';
+        explanation = meta.isEmergency
+            ? 'This alert may not have arrived. Do NOT wait. If you still need help, send a new SOS and contact emergency dispatch or supervisor via radio or phone.'
+            : cmd.error?.message ||
+              'The original request may have reached central dispatch. Reconcile it before changing or discarding its evidence.';
         // Replaying the unchanged payload with the original command ID is the
         // only safe automatic action while the outcome is unresolved.
         retryable = !cmd.error?.missingAttachmentUri;
@@ -157,6 +159,15 @@ export function projectCommandToDisplay(
             stateLabel = 'Unauthorized';
             explanation =
                 'This account lacks permission to perform this action. Contact dispatch or discard.';
+            retryable = false;
+        } else if (
+            isValidationFailed &&
+            cmd.type === 'submit_equipment_inspection'
+        ) {
+            stateLabel = 'Inspection not accepted';
+            explanation = `${
+                cmd.error?.message || 'The server did not accept it.'
+            } This inspection is saved only on this phone and does not clear the unit. Tell the Operations Manager so a new inspection can be recorded.`;
             retryable = false;
         } else if (isValidationFailed) {
             stateLabel = 'Submission rejected';

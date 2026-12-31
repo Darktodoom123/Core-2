@@ -911,6 +911,61 @@ describe('Milestone 6 Closure: Command-Specific Discard Rules & Attachment Prote
         assert.equal(manager.getCommand('eq-passed'), undefined);
     });
 
+    test('explains a refused inspection and what to do about it', () => {
+        const refused = createCommandFixture({
+            id: 'eq-refused',
+            type: 'submit_equipment_inspection',
+            jobId: 10,
+            payload: { result: 'passed', operational_asset_id: 5 },
+            state: 'failed',
+            attempts: 1,
+            error: {
+                code: 'validation_failed',
+                status: 422,
+                message:
+                    'Passed needs every checklist item ticked. Not ticked: Load indicator.',
+                retryable: false,
+            },
+        });
+        const later = createCommandFixture({
+            id: 'status-later',
+            type: 'transition_status',
+            jobId: 10,
+            createdAt: '2026-09-20T09:00:00.000Z',
+        });
+        const projection = projectOutbox([refused, later], true, true);
+        const item = projection.sections.attention[0];
+
+        assert.equal(projection.headerPill.label, '1 needs attention');
+        assert.equal(item.stateLabel, 'Inspection not accepted');
+        assert.match(item.explanation, /Not ticked: Load indicator\./);
+        assert.match(item.explanation, /saved only on this phone/);
+        assert.match(item.explanation, /does not clear the unit/);
+        assert.match(item.explanation, /Operations Manager/);
+        assert.equal(item.retryable, false);
+        assert.equal(item.canDiscard, true);
+        assert.equal(item.hasDependentWarning, false);
+    });
+
+    test('says a lost SOS does not stop a new one', () => {
+        for (const state of ['expired', 'unresolved'] as const) {
+            const { sections } = projectOutbox(
+                [
+                    createCommandFixture({
+                        id: `sos-${state}`,
+                        type: 'activate_sos',
+                        state,
+                        attempts: 5,
+                    }),
+                ],
+                true,
+                true,
+            );
+
+            assert.match(sections.attention[0].explanation, /new SOS/);
+        }
+    });
+
     test('blocks discard for signed rental handovers', async () => {
         const repo = new MemoryOutboxRepository();
         const manager = new CommandOutboxManager({

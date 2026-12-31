@@ -3,7 +3,7 @@ import type { FieldApiClient } from '../apiClient';
 import {
     isLocationPing,
     pingCanBeResent,
-    pingIsSettledAside,
+    isSettledAside,
 } from '../outboxDependencies';
 import { collectPingBatch } from '../outboxPingBatch';
 import { isCommandRetryable } from '../outboxProjection';
@@ -59,7 +59,7 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
                 }
 
                 if (command.state !== 'queued') {
-                    if (pingIsSettledAside(command)) {
+                    if (isSettledAside(command)) {
                         continue;
                     }
 
@@ -142,7 +142,7 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
 
                         return (
                             state?.state !== 'completed' &&
-                            !(state && pingIsSettledAside(state))
+                            !(state && isSettledAside(state))
                         );
                     })
                 ) {
