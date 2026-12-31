@@ -194,6 +194,33 @@ export class OutboxQueueProcessor extends OutboxExecutionLayer {
         return result;
     }
 
+    /**
+     * Marks SOS alerts that ran out of time without sending anything, so a
+     * phone with no signal stops saying that they will still go out.
+     */
+    public async expireOverdueSos(): Promise<void> {
+        const actorId = this.activeActorId;
+
+        // A run that is busy checks the time limit itself before it sends.
+        if (actorId === null || this.processingActors.has(actorId)) {
+            return;
+        }
+
+        this.processingActors.add(actorId);
+
+        try {
+            await this.mergeFromStore();
+
+            for (const command of this.getCommands()) {
+                if (command.state === 'queued') {
+                    await this.expireStaleSos(command, emptyResult());
+                }
+            }
+        } finally {
+            this.processingActors.delete(actorId);
+        }
+    }
+
     private async expireStaleSos(
         command: OutboxCommand,
         result: OutboxProcessResult,

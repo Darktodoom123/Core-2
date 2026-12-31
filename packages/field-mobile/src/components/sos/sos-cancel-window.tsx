@@ -12,6 +12,8 @@ export interface SosCancelWindowProps {
     until: number;
     /** The alert is still on the phone, waiting for signal. */
     isSavedOffline?: boolean;
+    /** This press only added to an alert that is already out. */
+    isRepeat?: boolean;
     onCancel: () => void;
     onExpire: () => void;
 }
@@ -23,11 +25,13 @@ export interface SosCancelWindowProps {
 export const SosCancelWindow: React.FC<SosCancelWindowProps> = ({
     until,
     isSavedOffline = false,
+    isRepeat = false,
     onCancel,
     onExpire,
 }) => {
     const styles = useThemedStyles(createStyles);
     const [now, setNow] = useState(() => Date.now());
+    const label = isRepeat ? 'Cancel this press' : 'Cancel alert';
     const secondsLeft = Math.max(0, Math.ceil((until - now) / 1000));
 
     useEffect(() => {
@@ -55,7 +59,7 @@ export const SosCancelWindow: React.FC<SosCancelWindowProps> = ({
                 </View>
                 <Pressable
                     accessibilityHint="Use this only if the alert was a mistake."
-                    accessibilityLabel={`Cancel alert, ${secondsLeft} seconds left`}
+                    accessibilityLabel={`${label}, ${secondsLeft} seconds left`}
                     accessibilityRole="button"
                     onPress={onCancel}
                     style={({ pressed }) => [
@@ -64,13 +68,15 @@ export const SosCancelWindow: React.FC<SosCancelWindowProps> = ({
                     ]}
                     testID="sos-cancel-alert-btn"
                 >
-                    <Text style={styles.text}>Cancel alert</Text>
+                    <Text style={styles.text}>{label}</Text>
                 </Pressable>
             </View>
             <Text style={styles.hint}>
-                {isSavedOffline
-                    ? 'Only if this was a mistake. The alert sends when signal returns.'
-                    : 'Only if this was a mistake. The alert is already on its way.'}
+                {isRepeat
+                    ? 'Only if this press was a mistake. Your first alert stays active.'
+                    : isSavedOffline
+                      ? 'Only if this was a mistake. The alert sends when signal returns.'
+                      : 'Only if this was a mistake. The alert is already on its way.'}
             </Text>
         </View>
     );
@@ -109,6 +115,8 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
             justifyContent: 'center',
             minHeight: 56,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
         },
         pressed: {
             transform: [{ scale: 0.985 }],
@@ -117,6 +125,7 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textPrimary,
             fontSize: 16,
             fontWeight: '500',
+            textAlign: 'center',
         },
         hint: {
             color: theme.textSecondary,

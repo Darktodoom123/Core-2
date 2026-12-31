@@ -1,6 +1,6 @@
 # Shared services
 
-Last reviewed: 2026-12-26.
+Last reviewed: 2026-12-31.
 
 Part of the [Core-2 SRS](README.md). These serve all five modules; none of
 them is a module. Code: `apps/operations/app/Platform/`, plus
@@ -127,6 +127,20 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   something, the alert goes out beside it.
   If the cancel fails, the phone says the alert may still be active. Details
   typed for one alert are cleared before the next.
+  The hold control is always on the SOS sheet, whatever happened to the last
+  alert; only the 5-second cancel window takes its place, and an SOS that is
+  switched off (BR-SOS-001). It does not wait for a send that hangs. After an
+  alert that expired or was never confirmed, the sheet says so, keeps the call
+  actions and is ready for a new alert; the old one stays under Saved actions.
+  An alert that runs out of its sending time expires on the phone at that moment,
+  also with no signal, so the sheet never promises to send what it will not.
+  An alert whose outcome is unknown reads **Emergency not confirmed**, never as
+  if nothing was sent.
+  While an alert is out the control reads **Hold to alert again** (BR-SOS-009)
+  and the sheet shows when SOS was pressed again and whether that press was
+  sent, is still on the phone or was not confirmed. **Cancel this press** takes
+  back only a repeat that has not left the phone; it never cancels the first
+  alert, and otherwise the phone says the alert may still be active.
   After sending, the phone shows the configured call and text actions
   (BR-SOS-007); when none are configured it offers a manual **Call 911**,
   dialled only if the operator taps it.

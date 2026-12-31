@@ -12,6 +12,7 @@ Field Emergency SOS is implemented behind `SOS_ENABLED=false`. Do not enable it 
 - Initial alerts are delivered only to active Operations Managers. Field Technicians are not recipients.
 - An unacknowledged incident escalates at the server deadline (default 180 seconds) to the configured company emergency contacts. Public authorities are never contacted automatically.
 - Mobile offline attempts are retained in the emergency-priority outbox for the bounded retry window (default 15 minutes), with deliberate call/SMS actions available to the worker.
+- The worker can always raise SOS again. When an alert expired or its outcome is unknown, the phone says so and offers a new alert at once; while an incident is open, **Hold to alert again** adds a press to that incident (BR-SOS-009). A new alert can therefore follow one that never arrived: treat it as an emergency, not as a duplicate.
 
 ## Responder workflow
 

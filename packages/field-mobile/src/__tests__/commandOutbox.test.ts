@@ -719,6 +719,38 @@ describe('CommandOutboxManager', () => {
         assert.deepEqual(ids, [emergency.id]);
     });
 
+    test('marks an overdue SOS expired without a network, and leaves one that still has time', async () => {
+        let currentTime = new Date('2026-08-01T00:00:00.000Z');
+        const repository = new MemoryOutboxRepository();
+        const outbox = await createOutbox(25, {
+            now: () => currentTime,
+            repository,
+        });
+        const first = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+        currentTime = new Date('2026-08-01T00:10:00.000Z');
+        const second = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+
+        assert.equal(outbox.getNextSosExpiryAt(), '2026-08-01T00:15:00.000Z');
+
+        currentTime = new Date('2026-08-01T00:15:00.000Z');
+        await outbox.expireOverdueSos();
+
+        const saved = await repository.listForActor(25);
+        const stateOf = (id: string) =>
+            saved.find((command) => command.id === id)?.state;
+        assert.equal(stateOf(first.id), 'expired');
+        assert.equal(stateOf(second.id), 'queued');
+        assert.equal(outbox.getNextSosExpiryAt(), '2026-08-01T00:25:00.000Z');
+    });
+
     test('sends an SOS right away while another upload is still running', async () => {
         const outbox = await createOutbox(25);
         const apiClient: {

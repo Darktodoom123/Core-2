@@ -1,3 +1,4 @@
+import type { SosRepeatPress } from '../../navigation/sosDeliveryState';
 import type {
     ActivateSosIncidentPayload,
     DispatchJob,
@@ -7,6 +8,8 @@ import type {
     SosIncidentCategory,
 } from '../../types/index';
 
+export type { SosRepeatPress };
+
 export const HOLD_DURATION_MS = 2_000;
 export const HOLD_TICK_MS = 50;
 export interface EmergencySosSheetProps {
@@ -14,6 +17,8 @@ export interface EmergencySosSheetProps {
     jobs: DispatchJob[];
     activeIncident?: SosIncident | null;
     deliveryState: SosDeliveryState;
+    /** The newest press, when it came after the one that opened the alert. */
+    repeatPress?: SosRepeatPress | null;
     sosEnabled?: boolean;
     errorMessage?: string | null;
     isOnline: boolean | null;

@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import { ListRow, ListSurface } from '../common/list-row';
+import { sosRepeatRow } from './sos-copy';
 import { SosReadySummary } from './sos-ready-summary';
 import { SosStatusBand } from './sos-status-band';
 import type { EmergencySosSheetState } from './use-emergency-sos-sheet';
@@ -7,6 +8,7 @@ import type { EmergencySosSheetState } from './use-emergency-sos-sheet';
 export function SosSheetContent({ state }: { state: EmergencySosSheetState }) {
     const {
         activeIncident,
+        repeatPress,
         errorMessage,
         isOnline,
         styles,
@@ -23,6 +25,7 @@ export function SosSheetContent({ state }: { state: EmergencySosSheetState }) {
         detailsRow,
         details,
     } = state;
+    const repeatRow = repeatPress ? sosRepeatRow(repeatPress) : null;
 
     return (
         <>
@@ -75,6 +78,20 @@ export function SosSheetContent({ state }: { state: EmergencySosSheetState }) {
 
                 {!isPreparing && !isTerminalState && !isFailedState ? (
                     <>
+                        {repeatRow ? (
+                            <View
+                                accessibilityLiveRegion="polite"
+                                style={styles.repeat}
+                            >
+                                <ListSurface testID="sos-repeat-press">
+                                    <ListRow
+                                        icon={repeatRow.icon}
+                                        subtitle={repeatRow.subtitle}
+                                        title={repeatRow.title}
+                                    />
+                                </ListSurface>
+                            </View>
+                        ) : null}
                         {steps.length > 0 ? (
                             <>
                                 <Text style={styles.section}>
