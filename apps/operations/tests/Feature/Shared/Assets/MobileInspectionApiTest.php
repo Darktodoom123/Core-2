@@ -89,6 +89,7 @@ it('allows creating and releasing a maintenance work order via mobile api', func
             'result' => 'passed',
             'checklist' => [
                 ['id' => '1', 'status' => 'good'],
+                ['id' => "work_order_{$workOrderId}", 'status' => 'good'],
             ],
             'findings' => 'Fixed',
         ]);
@@ -309,7 +310,7 @@ it('keeps asset locked in maintenance if another blocking work order exists', fu
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$wo1Id}", 'status' => 'good']],
         ]);
 
     // Release only Work Order 1
@@ -417,7 +418,7 @@ it('rejects work order release when only routine post-trip dvir is present and r
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => 'hyd-01', 'status' => 'good']],
+            'checklist' => [['id' => 'hyd-01', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
             'findings' => 'Post-repair hydraulic pressure verification passed',
         ])
         ->assertCreated();
@@ -581,7 +582,7 @@ it('blocks work order release when a subsequent defect inspection occurred after
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
             'findings' => 'Cable replaced and inspected',
         ])->assertCreated();
 
@@ -647,7 +648,7 @@ it('allows managerial override release with a subsequent defect to transition th
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
         ])
         ->assertCreated();
 
@@ -804,7 +805,7 @@ it('supports idempotent replay of inspection and maintenance endpoints', functio
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
         ]);
 
     // 4. Release twice with same command ID
@@ -885,7 +886,7 @@ it('rejects work order release when passing inspection occurred before repair co
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
             'findings' => 'Post-repair leak pressure test verified clean',
         ]);
     $insp2->assertCreated();
@@ -980,7 +981,7 @@ it('rejects release request attempting to substitute an earlier completed_at tha
         ->postJson("/api/v1/assets/{$asset->id}/inspections", [
             'type' => 'post_repair',
             'result' => 'passed',
-            'checklist' => [['id' => '1', 'status' => 'good']],
+            'checklist' => [['id' => '1', 'status' => 'good'], ['id' => "work_order_{$woId}", 'status' => 'good']],
         ])
         ->assertCreated();
 

@@ -33,6 +33,7 @@ export function useEmergencySosSheet({
     jobs,
     activeIncident,
     deliveryState,
+    repeatPress = null,
     sosEnabled = true,
     errorMessage = null,
     isOnline,
@@ -71,6 +72,7 @@ export function useEmergencySosSheet({
     const [holdProgress, setHoldProgress] = useState(0);
     const [isActivating, setIsActivating] = useState(false);
     const [isHolding, setIsHolding] = useState(false);
+    const [isRepeatPress, setIsRepeatPress] = useState(false);
     const [cancelUntil, setCancelUntil] = useState<number | null>(null);
     const [escalationNow, setEscalationNow] = useState(() => Date.now());
     const [reduceMotion, setReduceMotion] = useState(false);
@@ -80,6 +82,7 @@ export function useEmergencySosSheet({
     // this ref: a GPS fix or an incident that arrives mid-hold still counts.
     const completeHoldRef = useRef<() => void>(() => {});
     const alertShownRef = useRef(false);
+    const pressCountRef = useRef(0);
     const contextInitializedRef = useRef(jobs.length > 0);
     const [pulse] = useState(() => new Animated.Value(1));
 
@@ -128,6 +131,7 @@ export function useEmergencySosSheet({
             queueMicrotask(() => {
                 setAwaitingDelivery(false);
                 setCancelUntil(null);
+                setIsActivating(false);
                 setDetailsError(null);
             });
         }
@@ -151,38 +155,44 @@ export function useEmergencySosSheet({
         setDetailsError(null);
     }, []);
 
-    useEffect(() => {
-        if (activeIncident) {
-            alertShownRef.current = true;
-        } else if (deliveryState === 'preparing') {
-            if (alertShownRef.current) {
-                alertShownRef.current = false;
-                queueMicrotask(resetDetails);
-            }
-        } else if (deliveryState !== 'sending') {
-            // "Sending" can still fail before anything is saved; the operator
-            // then retries with the details they already typed.
-            alertShownRef.current = true;
-        }
-    }, [activeIncident, deliveryState, resetDetails]);
-
     const hasTerminalIncident =
         activeIncident?.status === 'resolved' ||
         activeIncident?.status === 'cancelled';
-    const isSosDisabled =
-        sosEnabled === false &&
-        !activeIncident &&
-        deliveryState === 'preparing';
-    const isFailedState = !activeIncident && deliveryState === 'failed';
-    const isPreparing =
-        !activeIncident &&
-        deliveryState === 'preparing' &&
-        !isActivating &&
-        !awaitingDelivery;
     const isTerminalState =
         hasTerminalIncident ||
         deliveryState === 'resolved' ||
         deliveryState === 'cancelled';
+    const isFailedState = !activeIncident && deliveryState === 'failed';
+    // An alert that expired or was never confirmed is over for this phone: the
+    // sheet says so and is ready for a new one at once.
+    const isReadyForNew =
+        !activeIncident &&
+        (deliveryState === 'preparing' ||
+            deliveryState === 'expired' ||
+            deliveryState === 'unresolved');
+    const isSosDisabled = sosEnabled === false && isReadyForNew;
+    const isPreparing = isReadyForNew && !isActivating && !awaitingDelivery;
+    const isAlertOut = !isReadyForNew && !isFailedState && !isTerminalState;
+
+    useEffect(() => {
+        if (isAlertOut) {
+            // "Sending" can still fail before anything is saved; the operator
+            // then retries with the details they already typed.
+            if (activeIncident || deliveryState !== 'sending') {
+                alertShownRef.current = true;
+            }
+        } else if (alertShownRef.current || isFailedState) {
+            alertShownRef.current = false;
+            queueMicrotask(resetDetails);
+        }
+    }, [
+        activeIncident,
+        deliveryState,
+        isAlertOut,
+        isFailedState,
+        resetDetails,
+    ]);
+
     const beacon =
         deliveryState !== 'preparing' ? SOS_BAND_COPY[deliveryState] : null;
     const beaconIsLive =
@@ -192,6 +202,10 @@ export function useEmergencySosSheet({
         !isFailedState;
 
     useEffect(() => {
+        if (hasTerminalIncident) {
+            return;
+        }
+
         if (activeIncident?.category) {
             const category = activeIncident.category;
 
@@ -212,10 +226,11 @@ export function useEmergencySosSheet({
         activeIncident?.category,
         activeIncident?.note,
         activeIncident?.worker_note,
+        hasTerminalIncident,
     ]);
 
     useEffect(() => {
-        if (!visible || !onGetLocation || activeIncident) {
+        if (!visible || !onGetLocation) {
             return;
         }
 
@@ -270,7 +285,7 @@ export function useEmergencySosSheet({
             isMounted = false;
             clearInterval(timer);
         };
-    }, [activeIncident, onGetLocation, visible]);
+    }, [onGetLocation, visible]);
 
     useEffect(() => {
         if (!beaconIsLive || reduceMotion) {
@@ -448,7 +463,7 @@ export function useEmergencySosSheet({
             return;
         }
 
-        if (sosEnabled === false || isActivating || activeIncident) {
+        if (sosEnabled === false || isActivating) {
             clearHold();
             setIsHolding(false);
             setHoldProgress(0);
@@ -457,6 +472,8 @@ export function useEmergencySosSheet({
         }
 
         holdCompletedRef.current = true;
+        pressCountRef.current += 1;
+        const press = pressCountRef.current;
         clearHold();
         setHoldProgress(1);
         setIsHolding(false);
@@ -464,6 +481,8 @@ export function useEmergencySosSheet({
         // a short window to cancel a false alarm.
         setAwaitingDelivery(true);
         setIsActivating(true);
+        setIsRepeatPress(isAlertOut);
+        setDetailsError(null);
         Vibration.vibrate(90);
         setCancelUntil(Date.now() + SOS_CANCEL_WINDOW_MS);
 
@@ -479,15 +498,20 @@ export function useEmergencySosSheet({
                 setAwaitingDelivery(false);
             })
             .finally(() => {
+                // A newer press owns the hold control by now.
+                if (pressCountRef.current !== press) {
+                    return;
+                }
+
                 setIsActivating(false);
                 setHoldProgress(0);
                 holdCompletedRef.current = false;
             });
     }, [
-        activeIncident,
         cachedLocation,
         clearHold,
         isActivating,
+        isAlertOut,
         onActivate,
         selectedAssetId,
         selectedCategory,
@@ -500,25 +524,34 @@ export function useEmergencySosSheet({
         completeHoldRef.current = completeHold;
     }, [completeHold]);
 
-    const closeCancelWindow = useCallback(() => setCancelUntil(null), []);
-    const handleCancelAlert = useCallback(() => {
+    // A send can hang for a minute on a poor connection. Once the cancel
+    // window is over the operator can press again instead of waiting for it.
+    const closeCancelWindow = useCallback(() => {
         setCancelUntil(null);
+        setIsActivating(false);
+        setHoldProgress(0);
+    }, []);
+    const handleCancelAlert = useCallback(() => {
+        closeCancelWindow();
         setAwaitingDelivery(false);
-        void Promise.resolve(onCancelAlert?.()).then(resetDetails, () => {
-            setDetailsOpen(true);
-            setDetailsError(
-                'The alert could not be cancelled and may still be active. Tell your manager it was a false alarm.',
-            );
-        });
-    }, [onCancelAlert, resetDetails]);
+        void Promise.resolve(onCancelAlert?.()).then(
+            () => {
+                // Calling off a repeat leaves the first alert and its details.
+                if (!isRepeatPress) {
+                    resetDetails();
+                }
+            },
+            () => {
+                setDetailsOpen(true);
+                setDetailsError(
+                    'The alert could not be cancelled and may still be active. Tell your manager it was a false alarm.',
+                );
+            },
+        );
+    }, [closeCancelWindow, isRepeatPress, onCancelAlert, resetDetails]);
 
     const startHold = useCallback(() => {
-        if (
-            sosEnabled === false ||
-            isActivating ||
-            activeIncident ||
-            holdTimerRef.current
-        ) {
+        if (sosEnabled === false || isActivating || holdTimerRef.current) {
             return;
         }
 
@@ -537,7 +570,7 @@ export function useEmergencySosSheet({
                 completeHoldRef.current();
             }
         }, HOLD_TICK_MS);
-    }, [activeIncident, isActivating, sosEnabled]);
+    }, [isActivating, sosEnabled]);
 
     const endHold = useCallback(() => {
         setIsHolding(false);
@@ -668,6 +701,7 @@ export function useEmergencySosSheet({
         jobs,
         activeIncident,
         deliveryState,
+        repeatPress,
         sosEnabled,
         errorMessage,
         isOnline,
@@ -732,6 +766,8 @@ export function useEmergencySosSheet({
         isFailedState,
         isPreparing,
         isTerminalState,
+        isAlertOut,
+        isRepeatPress,
         beacon,
         beaconIsLive,
         handleToggleChip,

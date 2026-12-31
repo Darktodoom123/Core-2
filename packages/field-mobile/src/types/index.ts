@@ -231,6 +231,8 @@ export type SosDeliveryState =
     | 'retrying'
     | 'failed'
     | 'expired'
+    // Only the phone says this: the alert went out, but no answer came back.
+    | 'unresolved'
     | 'resolved'
     | 'cancelled';
 

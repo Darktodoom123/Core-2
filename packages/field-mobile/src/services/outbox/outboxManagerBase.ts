@@ -173,6 +173,21 @@ export class OutboxManagerBase {
         );
     }
 
+    /** When the next SOS still waiting on this phone runs out of time. */
+    public getNextSosExpiryAt(): string | null {
+        return (
+            this.getCommands()
+                .filter(
+                    (command) =>
+                        command.type === 'activate_sos' &&
+                        command.state === 'queued' &&
+                        command.expiresAt,
+                )
+                .map((command) => command.expiresAt!)
+                .sort()[0] ?? null
+        );
+    }
+
     public getLastSuccessfulSyncAt(): string | null {
         return this.lastSuccessfulSyncAt;
     }

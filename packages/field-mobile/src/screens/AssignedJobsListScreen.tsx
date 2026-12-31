@@ -38,7 +38,6 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = (
         tapNotice,
         onDismissTapNotice,
         onSosHoldComplete,
-        sosDisabled,
         onRefresh,
         onSelectJob,
         onOpenHos,
@@ -271,7 +270,6 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = (
             <FieldBottomNav
                 activeItem={activeNavItem}
                 onSosHoldComplete={onSosHoldComplete}
-                sosDisabled={sosDisabled}
                 onSelect={handleNavSelect}
             />
 

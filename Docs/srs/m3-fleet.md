@@ -1,6 +1,6 @@
 # Module 3 — Fleet Management
 
-Last reviewed: 2026-12-30.
+Last reviewed: 2026-12-31.
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Fleet/`,
 `app/Modules/Dvir/`, `app/Shared/Assets/`.
@@ -58,8 +58,27 @@ the **shared asset rules** that also apply to cranes and equipment
   `conditional` are never held back. An item that is not fitted is ticked and
   named in the findings. Records show which items were ticked and which were
   not. This applies from 2026-12-30: until then the web form ticked every item
-  by itself, so ticks saved earlier prove little. `/api/v1` keeps its own
-  checklist format and does not apply this rule. `InspectionChecklist`
+  by itself, so ticks saved earlier prove little.
+  `/api/v1` applies the same rule from 2026-12-31. A phone may send the web's
+  form, or a list of its own items (`{id, label, status}`). In a list the
+  standard items are not expected, but every item needs the status `good`,
+  `ok`, `pass` or `passed`; any other status, or none, refuses `passed`. When an
+  id comes twice, the entry that is not OK counts. The defect of a repaired
+  blocking order is confirmed by an item with the id `work_order_{id}`. A resend
+  of an inspection that was saved before the rule gets its first answer again
+  and saves nothing new. Inspections already on file are not changed: one saved
+  as `passed` with an item that is not OK still counts for BR-AST-007 until a
+  newer inspection replaces it. `InspectionChecklist`
+- **BR-AST-009** · Implemented — An inspection the server refuses stays on the
+  phone under Saved actions as **Inspection not accepted**. It gives the
+  server's reason, says that the inspection is saved only on that phone and does
+  not clear the unit, and sends the operator to the Operations Manager. It is
+  not sent again; the operator can remove it. A refused `passed` inspection does
+  not hold up later actions for the same job. A refused `failed` or
+  `conditional` one still does, because it reports a defect. Older app versions
+  also keep a refused inspection and do not resend it, but show the reason
+  without this advice. The current app has no screen that records workshop
+  inspections; only ones saved by an older version are still sent.
 - **FR-AST-004** · Implemented — An authorised user opens a maintenance work
   order (defect, whether it blocks dispatch, parts, work performed, next due
   date). Opening it moves the asset to `under_maintenance`. Each order shows
@@ -72,7 +91,7 @@ the **shared asset rules** that also apply to cranes and equipment
   recorded first and the verification must be at or after it. Pre/post-trip
   DVIRs and general inspections never substitute for post-repair
   verification. A later failed/conditional inspection or defective DVIR
-  invalidates the verification. The web release also refuses a verification
+  invalidates the verification. The release also refuses a verification
   that marks an item as not OK (not ticked, or `critical`, `attention`,
   `failed`, `bad` or `pending`); one with no checklist is accepted. A
   managerial override keeps its reason and audit trail; the reason is stored on
@@ -85,7 +104,7 @@ the **shared asset rules** that also apply to cranes and equipment
   work order as it was, the open defect, the work performed, whether a repair
   was recorded and verified, and the latest defective DVIR
   ([BR-AUD-001](shared-services.md)).
-  The finish time of a repair comes from the client, so on the web a
+  The finish time of a repair comes from the client, so a
   verification covers a blocking order only when it confirms that order's
   defect or was made at or after the time the server first recorded the repair
   (`repair_recorded_at`, from the first `maintenance.completed` audit event).
@@ -93,10 +112,10 @@ the **shared asset rules** that also apply to cranes and equipment
   On the web, a repair cannot be recorded with a finish time earlier than a
   passed post-repair inspection that is already on file; that inspection did not
   cover it, so a new one is needed.
-  A repair can still reach the server late through `/api/v1`. The web release
+  A repair can still reach the server late through `/api/v1`. The release
   therefore accepts an inspection only when it was made after the server
-  recorded the repair, or when it confirms the defect of that work order. The
-  `/api/v1` release is unchanged.
+  recorded the repair, or when it confirms the defect of that work order. From
+  2026-12-31 the `/api/v1` release follows the same rules.
 - **BR-AST-006** · Implemented — An asset becomes `ready_for_service` only with
   a passing inspection and no open dispatch-blocking work.
 - **BR-AST-007** · Implemented — Activation requires a completed, passing

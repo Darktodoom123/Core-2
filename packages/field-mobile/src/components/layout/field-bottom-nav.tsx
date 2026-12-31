@@ -14,7 +14,6 @@ export interface FieldBottomNavProps {
     activeItem: FieldScreen;
     onSelect: (item: FieldNavItem) => void;
     onSosHoldComplete: () => void;
-    sosDisabled?: boolean;
 }
 
 interface NavTabProps {
@@ -65,7 +64,6 @@ export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
     activeItem,
     onSelect,
     onSosHoldComplete,
-    sosDisabled = false,
 }) => {
     const insets = useContext(SafeAreaInsetsContext);
     const bottomInset = insets?.bottom ?? 0;
@@ -87,10 +85,7 @@ export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
                     testID="bottom-nav-home"
                 />
                 <View style={styles.sosItem} testID="bottom-nav-sos-slot">
-                    <EmergencySosButton
-                        disabled={sosDisabled}
-                        onHoldComplete={onSosHoldComplete}
-                    />
+                    <EmergencySosButton onHoldComplete={onSosHoldComplete} />
                 </View>
                 <NavTab
                     icon="profile"

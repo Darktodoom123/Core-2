@@ -46,6 +46,9 @@ export const createStyles = (theme: ThemeColors) =>
             marginBottom: 8,
             marginTop: 24,
         },
+        repeat: {
+            marginTop: 24,
+        },
         note: {
             color: theme.textSecondary,
             fontSize: 14,

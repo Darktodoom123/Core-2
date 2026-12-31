@@ -6,24 +6,18 @@ import type { ThemeColors } from '../../theme';
 export interface EmergencySosButtonProps {
     onPress?: () => void;
     onHoldComplete?: () => void;
-    disabled?: boolean;
     floating?: boolean;
 }
 
 export const EmergencySosButton: React.FC<EmergencySosButtonProps> = ({
     onPress,
     onHoldComplete,
-    disabled = false,
     floating = false,
 }) => {
     const { isDarkHud } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     const handlePress = useCallback(() => {
-        if (disabled) {
-            return;
-        }
-
         try {
             Vibration.vibrate(50);
         } catch {
@@ -35,17 +29,13 @@ export const EmergencySosButton: React.FC<EmergencySosButtonProps> = ({
         } else if (onHoldComplete) {
             onHoldComplete();
         }
-    }, [disabled, onHoldComplete, onPress]);
+    }, [onHoldComplete, onPress]);
 
     return (
         <Pressable
             accessibilityHint="Tap to open the Emergency SOS screen."
             accessibilityLabel="Activate Emergency SOS"
             accessibilityRole="button"
-            accessibilityState={{
-                disabled,
-            }}
-            disabled={disabled}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             onPress={handlePress}
             pressRetentionOffset={{ top: 30, bottom: 30, left: 30, right: 30 }}
@@ -53,8 +43,7 @@ export const EmergencySosButton: React.FC<EmergencySosButtonProps> = ({
                 styles.button,
                 floating && styles.floatingButton,
                 isDarkHud && styles.darkButton,
-                disabled && styles.disabled,
-                pressed && !disabled && styles.pressed,
+                pressed && styles.pressed,
             ]}
             testID="open-emergency-sos"
         >
@@ -98,9 +87,6 @@ const createStyles = (theme: ThemeColors) =>
         contentWrap: {
             alignItems: 'center',
             justifyContent: 'center',
-        },
-        disabled: {
-            opacity: 0.55,
         },
         label: {
             color: theme.textInverse,

@@ -31,7 +31,6 @@ export interface AssignedJobsListScreenProps {
     tapNotice?: TapNotice | null;
     onDismissTapNotice?: () => void;
     onSosHoldComplete: () => void;
-    sosDisabled?: boolean;
     onRefresh: () => void;
     onSelectJob?: (jobId: number) => void;
     onAcceptAssignment?: (

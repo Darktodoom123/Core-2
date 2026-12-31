@@ -1,6 +1,6 @@
 # Core Transaction 2 — HTTP API
 
-**Last updated:** 2026-12-28  
+**Last updated:** 2026-12-31  
 **Current style:** Inertia page delivery with redirect/error/typed-flash mutations for the live workspace slice; REST API v2 (`/api/v2`) for next-gen dispatch domain commands; REST API v1 (`/api/v1`) for field mobile clients; Rental unrouted `/operations` controllers are transitional session-authenticated JSON-only boundaries.
 
 ## Conventions
@@ -416,6 +416,10 @@ The `/api/v1` prefix is composed from module- and platform-owned route files. Al
 - `GET /api/v1/unit-link`: The unit the authenticated operator is bound to, or `null`.
 - `POST /api/v1/unit-link`: Bind the operator to an assigned unit (`operational_asset_id`, optional `dispatch_job_id`; idempotent with `X-Command-Id`). Returns `409` when another operator holds the unit or the operator holds a different one, and `422` when the unit is out of service or not assigned to them.
 - `POST /api/v1/unit-link/release`: Release the operator's unit; releasing when nothing is linked returns `data: null`.
+
+### Workshop inspections and maintenance release
+- `POST /api/v1/assets/{operationalAsset}/inspections`: Record an inspection. `passed` is refused with `422 validation_failed` on `checklist` when an item is not OK or a repaired blocking order is not confirmed (BR-AST-004). `checklist` is the web's `{item: true}` form or a list of `{id, label, status}`; an item `work_order_{id}` confirms a repair.
+- `POST /api/v1/maintenance/{maintenanceWorkOrder}/release`: Release a work order. Refused with `422 validation_failed` on `inspection` under the same rules as the web release (BR-AST-005).
 
 ### Driver Vehicle Inspection Report (DVIR) (`/api/v1/dvir`)
 - `GET /api/v1/dvir/inspections` (`throttle:60,1`): List inspection history for operator/asset.

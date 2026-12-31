@@ -1,3 +1,5 @@
+import type { SosRepeatPress } from '../../navigation/sosDeliveryState';
+import { formatTimeShort } from '../../services/outboxProjection';
 import type { SosDeliveryState } from '../../types/index';
 import type { IconName } from '../common/Icon';
 
@@ -72,6 +74,13 @@ export const SOS_BAND_COPY: Record<SosSentState, SosBandCopy> = {
         eyebrow: 'Emergency not delivered',
         title: 'Alert could not be confirmed',
         body: 'The server did not confirm this alert in time. Get help directly now.',
+        tone: 'critical',
+        icon: 'alert',
+    },
+    unresolved: {
+        eyebrow: 'Emergency not confirmed',
+        title: 'Your alert may not have arrived',
+        body: 'The connection was lost before the server answered. Get help directly now.',
         tone: 'critical',
         icon: 'alert',
     },
@@ -207,6 +216,27 @@ export function sosNextSteps(
         default:
             return [];
     }
+}
+
+/** The operator pressed SOS again while the alert was already out. */
+export function sosRepeatRow({ pressedAt, state }: SosRepeatPress): SosStepRow {
+    const [icon, outcome, subtitle] = {
+        saved: ['cloud', 'saved here', 'Sends by itself when signal returns'],
+        sending: ['sync', 'sending', 'Adding it to your alert'],
+        sent: ['check-circle', 'sent', 'Added to your alert'],
+        unconfirmed: [
+            'alert',
+            'not confirmed',
+            'Your first alert is still active. Hold again or call for help.',
+        ],
+    }[state] as [IconName, string, string];
+
+    return {
+        key: 'repeat',
+        icon,
+        title: `Pressed again ${formatTimeShort(pressedAt)} · ${outcome}`,
+        subtitle,
+    };
 }
 
 /** How details added now travel, as the "Add details" row says it. */

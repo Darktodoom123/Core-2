@@ -7,6 +7,47 @@ import { SosCancelWindow } from './sos-cancel-window';
 import { SosHoldButton } from './sos-hold-button';
 import type { EmergencySosSheetState } from './use-emergency-sos-sheet';
 
+function FailedActions({ state }: { state: EmergencySosSheetState }) {
+    const { sosEnabled, onClose, onRetryFailed, onDismissFailed, styles } =
+        state;
+
+    return (
+        <View style={styles.failedActionsRow}>
+            {onRetryFailed && sosEnabled !== false ? (
+                <Pressable
+                    accessibilityLabel="Retry Emergency SOS"
+                    accessibilityRole="button"
+                    onPress={onRetryFailed}
+                    style={({ pressed }) => [
+                        styles.failedActionPrimary,
+                        pressed && styles.pressed,
+                    ]}
+                    testID="sos-retry-btn"
+                >
+                    <Text style={styles.failedActionPrimaryText}>Retry</Text>
+                </Pressable>
+            ) : null}
+            <Pressable
+                accessibilityLabel="Dismiss Emergency SOS error"
+                accessibilityRole="button"
+                onPress={onDismissFailed ?? onClose}
+                style={({ pressed }) => [
+                    styles.failedActionSecondary,
+                    pressed && styles.pressed,
+                ]}
+                testID="sos-dismiss-btn"
+            >
+                <Text style={styles.failedActionSecondaryText}>Dismiss</Text>
+            </Pressable>
+        </View>
+    );
+}
+
+/**
+ * The hold control is always here, whatever happened to the last alert, so an
+ * operator can raise SOS at once. Only the cancel window takes its place for
+ * five seconds, and a company that turned SOS off shows the contacts instead.
+ */
 export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
     const {
         deliveryState,
@@ -15,8 +56,6 @@ export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
         actions,
         onClose,
         onDone,
-        onRetryFailed,
-        onDismissFailed,
         onCancelAlert,
         styles,
         holdProgress,
@@ -27,6 +66,8 @@ export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
         isFailedState,
         isPreparing,
         isTerminalState,
+        isAlertOut,
+        isRepeatPress,
         closeCancelWindow,
         handleCancelAlert,
         startHold,
@@ -39,6 +80,7 @@ export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
         <>
             {cancelUntil !== null && onCancelAlert && !isFailedState ? (
                 <SosCancelWindow
+                    isRepeat={isRepeatPress}
                     isSavedOffline={deliveryState === 'not_delivered_offline'}
                     onCancel={handleCancelAlert}
                     onExpire={closeCancelWindow}
@@ -48,84 +90,54 @@ export function SosSheetFooter({ state }: { state: EmergencySosSheetState }) {
                 <EmergencyContactActions
                     actions={withEmergencyFallback(actions)}
                 />
-            ) : isFailedState ? (
+            ) : (
                 <>
-                    <View style={styles.failedActionsRow}>
-                        {onRetryFailed && sosEnabled !== false ? (
-                            <Pressable
-                                accessibilityLabel="Retry Emergency SOS"
-                                accessibilityRole="button"
-                                onPress={onRetryFailed}
-                                style={({ pressed }) => [
-                                    styles.failedActionPrimary,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="sos-retry-btn"
-                            >
-                                <Text style={styles.failedActionPrimaryText}>
-                                    Retry
-                                </Text>
-                            </Pressable>
-                        ) : null}
+                    {isFailedState ? <FailedActions state={state} /> : null}
+                    {isTerminalState ? (
                         <Pressable
-                            accessibilityLabel="Dismiss Emergency SOS error"
+                            accessibilityLabel="Close Emergency SOS"
                             accessibilityRole="button"
-                            onPress={onDismissFailed ?? onClose}
+                            onPress={onDone ?? onClose}
                             style={({ pressed }) => [
-                                styles.failedActionSecondary,
+                                styles.done,
                                 pressed && styles.pressed,
                             ]}
-                            testID="sos-dismiss-btn"
+                            testID="sos-done-btn"
                         >
-                            <Text style={styles.failedActionSecondaryText}>
-                                Dismiss
-                            </Text>
+                            <Text style={styles.doneText}>Done</Text>
                         </Pressable>
-                    </View>
-                    <EmergencyContactActions
-                        actions={withEmergencyFallback(actions)}
-                    />
+                    ) : null}
+                    {sosEnabled !== false ? (
+                        <SosHoldButton
+                            isActivating={isActivating}
+                            isHolding={isHolding}
+                            isRepeat={isAlertOut}
+                            onAccessibilityAction={handleAccessibilityAction}
+                            onPressIn={startHold}
+                            onPressOut={endHold}
+                            progress={holdProgress}
+                            secondsLeft={secondsLeft}
+                        />
+                    ) : null}
+                    {isPreparing ? (
+                        <Text
+                            style={[
+                                styles.hint,
+                                isOnline === false && styles.hintAlert,
+                            ]}
+                        >
+                            {isOnline === false
+                                ? 'No signal. The alert will be saved and sent automatically when you reconnect.'
+                                : "A quick tap won't send. You can cancel for 5 s after it goes."}
+                        </Text>
+                    ) : null}
+                    {deliveryState !== 'preparing' && !isTerminalState ? (
+                        <EmergencyContactActions
+                            actions={withEmergencyFallback(actions)}
+                            muted={deliveryState === 'acknowledged'}
+                        />
+                    ) : null}
                 </>
-            ) : isPreparing ? (
-                <>
-                    <SosHoldButton
-                        isActivating={isActivating}
-                        isHolding={isHolding}
-                        onAccessibilityAction={handleAccessibilityAction}
-                        onPressIn={startHold}
-                        onPressOut={endHold}
-                        progress={holdProgress}
-                        secondsLeft={secondsLeft}
-                    />
-                    <Text
-                        style={[
-                            styles.hint,
-                            isOnline === false && styles.hintAlert,
-                        ]}
-                    >
-                        {isOnline === false
-                            ? 'No signal. The alert will be saved and sent automatically when you reconnect.'
-                            : "A quick tap won't send. You can cancel for 5 s after it goes."}
-                    </Text>
-                </>
-            ) : isTerminalState ? (
-                <Pressable
-                    accessibilityLabel="Close Emergency SOS"
-                    accessibilityRole="button"
-                    onPress={onDone ?? onClose}
-                    style={({ pressed }) => [
-                        styles.done,
-                        pressed && styles.pressed,
-                    ]}
-                    testID="sos-done-btn"
-                >
-                    <Text style={styles.doneText}>Done</Text>
-                </Pressable>
-            ) : (
-                <EmergencyContactActions
-                    actions={withEmergencyFallback(actions)}
-                    muted={deliveryState === 'acknowledged'}
-                />
             )}
         </>
     );

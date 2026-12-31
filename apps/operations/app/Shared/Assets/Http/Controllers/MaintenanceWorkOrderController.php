@@ -345,14 +345,14 @@ final class MaintenanceWorkOrderController extends Controller
                 }
 
                 $itemsNotOk = InspectionChecklist::notOkItems($latestPassingLegacy?->checklist);
-                if ($itemsNotOk !== [] && ! $isManagerOverride && ! $request->is('api/*')) {
+                if ($itemsNotOk !== [] && ! $isManagerOverride) {
                     throw ValidationException::withMessages([
                         'inspection' => 'The post-repair verification was saved as Passed with items not ticked: '.implode(', ', $itemsNotOk).'. Record a new one before release.',
                     ]);
                 }
 
                 $coversRepair = $latestPassingLegacy === null || $this->coversRepair($latestPassingLegacy, $work);
-                if (! $coversRepair && $work->dispatch_blocking && ! $isManagerOverride && ! $request->is('api/*')) {
+                if (! $coversRepair && $work->dispatch_blocking && ! $isManagerOverride) {
                     throw ValidationException::withMessages([
                         'inspection' => 'The repair was recorded in the system after the last post-repair inspection, so that inspection may not cover it. Record a new post-repair inspection before release.',
                     ]);
@@ -475,7 +475,7 @@ final class MaintenanceWorkOrderController extends Controller
      */
     private function coversRepair(Inspection $inspection, MaintenanceWorkOrder $work): bool
     {
-        if (($inspection->checklist["work_order_{$work->id}"] ?? null) === true) {
+        if (InspectionChecklist::confirmsRepair($inspection->checklist, (int) $work->id)) {
             return true;
         }
 

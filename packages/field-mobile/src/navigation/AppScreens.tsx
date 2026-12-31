@@ -32,7 +32,6 @@ export function AppScreens({ state }: { state: AppNavigatorState }) {
         setProfileOutboxSheetOpen,
         locationSharingActive,
         locationTrackingError,
-        isSosActivating,
         activeAppView,
         setActiveAppView,
         dvirInitialMode,
@@ -437,7 +436,6 @@ export function AppScreens({ state }: { state: AppNavigatorState }) {
                             isOnline === true ? null : lastServerViewAt
                         }
                         onSosHoldComplete={handleGlobalSosHold}
-                        sosDisabled={isSosActivating}
                         error={jobsError}
                         tapNotice={tapNotice}
                         onDismissTapNotice={() => setTapNotice(null)}
