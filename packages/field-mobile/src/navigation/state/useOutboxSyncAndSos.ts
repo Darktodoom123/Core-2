@@ -16,6 +16,8 @@ import type { JobsAndPushState } from './useJobsAndPush';
 import type { NavigatorCoreState } from './useNavigatorCore';
 import type { UnitLocationAndSosState } from './useUnitLocationAndSos';
 
+const SOS_EXPIRY_RECHECK_MS = 1_000;
+
 export function useOutboxSyncAndSos({
     user,
     status,
@@ -390,14 +392,33 @@ export function useOutboxSyncAndSos({
             return;
         }
 
-        const delay = Math.max(0, Date.parse(expiresAt) - Date.now());
-        const timeout = setTimeout(() => {
-            void commandOutbox.expireOverdueSos().catch((error: unknown) => {
-                console.warn('Failed to mark an overdue SOS:', error);
-            });
-        }, delay);
+        let timeout: ReturnType<typeof setTimeout>;
+        let isStopped = false;
 
-        return () => clearTimeout(timeout);
+        const scheduleCheck = (delay: number) => {
+            timeout = setTimeout(() => void markOverdueSos(), delay);
+        };
+
+        // A timer can fire just before the time limit, or while the outbox is
+        // busy. Nothing changes then, so this has to look again by itself.
+        const markOverdueSos = async () => {
+            try {
+                await commandOutbox.expireOverdueSos();
+            } catch (error: unknown) {
+                console.warn('Failed to mark an overdue SOS:', error);
+            }
+
+            if (!isStopped && commandOutbox.getNextSosExpiryAt()) {
+                scheduleCheck(SOS_EXPIRY_RECHECK_MS);
+            }
+        };
+
+        scheduleCheck(Math.max(0, Date.parse(expiresAt) - Date.now()));
+
+        return () => {
+            isStopped = true;
+            clearTimeout(timeout);
+        };
     }, [commandOutbox, isOutboxReady, outboxCommands]);
 
     useEffect(() => {

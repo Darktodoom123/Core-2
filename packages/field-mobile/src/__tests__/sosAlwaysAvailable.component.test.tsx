@@ -262,7 +262,7 @@ describe('An operator can always raise a new SOS', () => {
 
     it('stops promising to send an alert when its time runs out with no signal', async () => {
         const server: Server = { triggers: [], cancels: [], incident: null };
-        const pressedAt = new Date(Date.now() - 15 * 60_000 + 3_000);
+        const pressedAt = new Date(Date.now() - 15 * 60_000 + 6_000);
         const { repository, view } = await startApp(
             server,
             [
@@ -270,7 +270,7 @@ describe('An operator can always raise a new SOS', () => {
                     attempts: 0,
                     createdAt: pressedAt.toISOString(),
                     updatedAt: pressedAt.toISOString(),
-                    expiresAt: new Date(Date.now() + 3_000).toISOString(),
+                    expiresAt: new Date(Date.now() + 6_000).toISOString(),
                 }),
             ],
             false,
@@ -279,16 +279,57 @@ describe('An operator can always raise a new SOS', () => {
         await waitFor(() =>
             expect(view.getByText('Emergency saved offline')).toBeTruthy(),
         );
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 3_500));
-        });
-
-        expect(view.getByText('Emergency not delivered')).toBeTruthy();
+        await waitFor(
+            () =>
+                expect(view.getByText('Emergency not delivered')).toBeTruthy(),
+            { timeout: 10_000 },
+        );
         expect(view.queryByText(/send automatically/)).toBeNull();
         expect(view.getByTestId('activate-emergency-sos')).toBeTruthy();
         expect((await repository.listForActor(operator.id))[0].state).toBe(
             'expired',
         );
+    });
+
+    it('checks again when the phone looks just before the alert runs out of time', async () => {
+        const server: Server = { triggers: [], cancels: [], incident: null };
+        const expiresAt = Date.now() + 6_000;
+        const pressedAt = new Date(expiresAt - 15 * 60_000).toISOString();
+        // The timer is set from Date.now(), so this makes it fire 100 ms early.
+        // The time limit itself is checked with new Date(), which stays right.
+        const realNow = Date.now.bind(Date);
+        const clock = jest
+            .spyOn(Date, 'now')
+            .mockImplementation(() => realNow() + 100);
+
+        try {
+            const { view } = await startApp(
+                server,
+                [
+                    savedSos('queued', {
+                        attempts: 0,
+                        createdAt: pressedAt,
+                        updatedAt: pressedAt,
+                        expiresAt: new Date(expiresAt).toISOString(),
+                    }),
+                ],
+                false,
+            );
+
+            await waitFor(() =>
+                expect(view.getByText('Emergency saved offline')).toBeTruthy(),
+            );
+            await waitFor(
+                () =>
+                    expect(
+                        view.getByText('Emergency not delivered'),
+                    ).toBeTruthy(),
+                { timeout: 10_000 },
+            );
+            expect(server.triggers).toHaveLength(0);
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     it('can press SOS again while a manager is already responding', async () => {
